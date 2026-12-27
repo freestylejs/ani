@@ -1,115 +1,55 @@
-import { type LayoutOptions, ownsRadius } from '../../motion'
-import type { Capture, FrameNode, Participant, Retained } from '../model'
-import { isLiveHold } from '../track_math'
-
-interface DepartureParticipants {
-    get(element: HTMLElement): Participant | undefined
-    remove(p: Participant): void
-    releaseClaim(element: HTMLElement): void
-    readonly document: Document | null
-    values(): IterableIterator<Participant>
-    connected(): Participant[]
-}
-
-interface DepartureRoots {
-    dropRoot(p: Participant): void
-    share(options: LayoutOptions, sign: 1 | -1): void
-    sync(): void
-}
-
-interface DepartureDev {
-    removed(element: HTMLElement): void
-}
-
-interface DepartureHistory {
-    lead(id: string): Participant | undefined
-    dropLead(id: string): void
-    retain(id: string, entry: Retained): void
-    forget(id: string): void
-}
-
-interface DepartureConfig {
-    readonly retain: number
-    readonly clock: { now(): number }
-}
-
-interface DepartureCapture {
-    readonly current: Capture | null
-    forgetCaptured(p: Participant): void
-}
-
-interface DepartureSettling {
-    invalidateHold(p: Participant): void
-    settle(p: Participant, cancelled: boolean): void
-}
-
-interface DepartureFrame {
-    readonly nodes: readonly FrameNode[]
-    readonly holding: ReadonlySet<Participant>
-    release(p: Participant): void
-    rebuild(): void
-    readonly tracks: number
-    markKeyRestored(p: Participant): void
-}
-
-interface DepartureWrites {
-    discardFor(element: HTMLElement): void
-    commit(): void
-}
-
-interface DepartureStats {
-    tracks: number
-}
-
-interface DepartureRealizer {
-    stop(): void
-}
-
-interface DepartureRuns {
-    readonly deferring: boolean
-    defer(): void
-    undefer(): boolean
-    flushDeferred(): void
-    activeRunId(frame: readonly FrameNode[]): number | null
-}
-
-interface DepartureTransaction {
-    abort(
-        error: unknown,
-        id: number | null,
-        affected: readonly Participant[]
-    ): void
-}
-
-interface DepartureDiagnostics {
-    setParticipants(count: number): void
-    diagnose(
-        code: 'document-mismatch',
-        action: 'finish',
-        detail: { readonly element: HTMLElement }
-    ): void
-}
-
-interface DepartureRetention {
-    releaseDeparted(p: Participant): void
-}
+import type { LayoutDevChecks } from '../../dev'
+import { ownsRadius } from '../../motion'
+import type { Realizer } from '../../realize/raf'
+import type { FrameList } from '../execution/frame_list'
+import type { Settling } from '../execution/settling'
+import type { Transaction } from '../execution/transaction'
+import type { ConfigView } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { Participant } from '../model'
+import type { CaptureController } from '../read/capture'
+import type { RootWatch } from '../read/root_watch'
+import { isLiveHold, needsClock } from '../track_math'
+import type { ScratchRetention } from './retention'
 
 interface DeparturePorts {
-    readonly participants: DepartureParticipants
-    readonly roots: DepartureRoots
-    readonly dev: DepartureDev | null
-    readonly history: DepartureHistory
-    readonly config: DepartureConfig
-    readonly capture: DepartureCapture
-    readonly settling: DepartureSettling
-    readonly frame: DepartureFrame
-    readonly writes: DepartureWrites
-    readonly stats: DepartureStats
-    readonly realizer: DepartureRealizer
-    readonly runs: DepartureRuns
-    readonly transaction: DepartureTransaction
-    readonly diagnostics: DepartureDiagnostics
-    readonly retention: DepartureRetention
+    readonly participants: Pick<
+        Participants,
+        'get' | 'remove' | 'releaseClaim' | 'document' | 'values' | 'connected'
+    >
+    readonly roots: Pick<RootWatch, 'dropRoot' | 'share' | 'sync'>
+    readonly dev: Pick<LayoutDevChecks, 'removed'> | null
+    readonly history: Pick<
+        LeadHistory,
+        'lead' | 'dropLead' | 'retain' | 'forget'
+    >
+    readonly config: ConfigView<'retain'>
+    readonly capture: Pick<CaptureController, 'current' | 'forgetCaptured'>
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly frame: Pick<
+        FrameList,
+        | 'nodes'
+        | 'holding'
+        | 'release'
+        | 'rebuild'
+        | 'tracks'
+        | 'markKeyRestored'
+    >
+    readonly writes: Pick<OwnedWrites, 'discardFor' | 'commit'>
+    readonly stats: Pick<ReadCounts, 'tracks'>
+    readonly realizer: Pick<Realizer, 'stop'>
+    readonly runs: Pick<
+        RunLedger,
+        'deferring' | 'defer' | 'undefer' | 'flushDeferred' | 'activeRunId'
+    >
+    readonly transaction: Pick<Transaction, 'abort'>
+    readonly diagnostics: Pick<Diagnostics, 'setParticipants' | 'diagnose'>
+    readonly retention: Pick<ScratchRetention, 'releaseDeparted'>
 }
 
 /** A participant leaves or restarts its drive, with its cause and its write boundary; owns no value. */
@@ -120,33 +60,38 @@ export class Departures {
         this.#ports = ports
     }
 
+    #unregister(p: Participant): void {
+        const { participants, dev, roots } = this.#ports
+        participants.remove(p)
+        dev?.removed(p.element)
+        participants.releaseClaim(p.element)
+        roots.dropRoot(p)
+        roots.share(p.options, -1)
+        roots.sync()
+    }
+
     remove(self: Participant, element: HTMLElement): void {
-        if (self.removed || this.#ports.participants.get(element) !== self)
-            return
-        this.#ports.participants.remove(self)
-        this.#ports.dev?.removed(element)
-        this.#ports.participants.releaseClaim(element)
-        this.#ports.roots.dropRoot(self)
-        this.#ports.roots.share(self.options, -1)
-        this.#ports.roots.sync()
+        const { participants, history, capture, config } = this.#ports
+        if (self.removed || participants.get(element) !== self) return
+        this.#unregister(self)
         const id = self.options.layoutId
-        if (id !== undefined && this.#ports.history.lead(id) === self) {
+        if (id !== undefined && history.lead(id) === self) {
             // its last presented box, radius and velocity, in view
             // space as the fresh capture measured them (§5.8); with no
             // valid measurement nothing is retained
             const seen =
-                this.#ports.capture.current && !this.#ports.capture.current.aged
-                    ? this.#ports.capture.current
+                capture.current && !capture.current.aged
+                    ? capture.current
                     : null
             const box = seen?.rects.get(self)
-            this.#ports.history.dropLead(id)
+            history.dropLead(id)
             if (
                 seen &&
                 box &&
-                this.#ports.config.retain > 0 &&
-                element.ownerDocument === this.#ports.participants.document
+                config.retain > 0 &&
+                element.ownerDocument === participants.document
             )
-                this.#ports.history.retain(id, {
+                history.retain(id, {
                     box,
                     velocity: seen.engine.moving.has(self)
                         ? (seen.engine.rates.get(self) ?? null)
@@ -155,36 +100,13 @@ export class Departures {
                         ? (seen.radius.get(self) ?? null)
                         : null,
                     scrolling: seen.scrolling.get(self) ?? [],
-                    until:
-                        this.#ports.config.clock.now() +
-                        this.#ports.config.retain * 1000,
+                    until: config.clock.now() + config.retain * 1000,
                 })
         }
-        const d = self.drive
-        if (d || self.hold) {
+        if (self.drive || self.hold) {
             // unmount cancels its track (§9): the run reports
             // 'disposed' if nothing else of it is left
-            this.#writeLifecycle(() => {
-                this.#ports.writes.discardFor(element)
-                this.#ports.settling.invalidateHold(self)
-                if (d) this.#ports.settling.settle(self, true)
-                this.#ports.writes.commit()
-                this.#ports.frame.rebuild()
-                this.#ports.stats.tracks = this.#ports.frame.tracks
-                // unsubscribe once this task's microtasks have run,
-                // unless a flush among them (a handoff) started a run
-                queueMicrotask(() => {
-                    if (
-                        !this.#ports.frame.nodes.some(
-                            (node) =>
-                                node.p.drive !== null &&
-                                node.p.drive.kind !== 'held'
-                        )
-                    ) {
-                        this.#ports.realizer.stop()
-                    }
-                })
-            }, [self])
+            this.#stopDrive(self, true)
         }
         this.#ports.retention.releaseDeparted(self)
     }
@@ -195,40 +117,39 @@ export class Departures {
      * lets the enclosing boundary own the failure.
      */
     #writeLifecycle(work: () => void, affected: readonly Participant[]): void {
-        const nested = this.#ports.runs.deferring
-        if (!nested) this.#ports.runs.defer()
+        const { runs, transaction, frame } = this.#ports
+        if (runs.deferring) {
+            work()
+            return
+        }
+        runs.defer()
         try {
             work()
-            if (!nested) this.#ports.runs.flushDeferred()
+            runs.flushDeferred()
         } catch (error) {
-            if (nested) throw error
-            this.#ports.transaction.abort(
-                error,
-                this.#ports.runs.activeRunId(this.#ports.frame.nodes),
-                affected
-            )
+            transaction.abort(error, runs.activeRunId(frame.nodes), affected)
         } finally {
-            if (!nested) this.#ports.runs.undefer()
+            runs.undefer()
         }
     }
 
-    #stopParticipantDrive(p: Participant, cancelled: boolean): void {
-        const d = p.drive
-        if (!d) return
+    #stopDrive(p: Participant, unmounted: boolean): void {
+        const { frame, realizer, settling, stats, writes } = this.#ports
+        const idle = () => {
+            if (!needsClock(frame.nodes)) realizer.stop()
+        }
         this.#writeLifecycle(() => {
-            this.#ports.writes.discardFor(p.element)
-            this.#ports.settling.settle(p, cancelled)
-            this.#ports.writes.commit()
-            this.#ports.frame.rebuild()
-            this.#ports.stats.tracks = this.#ports.frame.tracks
-            if (
-                !this.#ports.frame.nodes.some(
-                    (node) =>
-                        node.p.drive !== null && node.p.drive.kind !== 'held'
-                )
-            ) {
-                this.#ports.realizer.stop()
-            }
+            const d = p.drive
+            writes.discardFor(p.element)
+            if (unmounted) settling.invalidateHold(p)
+            if (d) settling.settle(p, true)
+            writes.commit()
+            frame.rebuild()
+            stats.tracks = frame.tracks
+            // unsubscribe once this task's microtasks have run,
+            // unless a flush among them (a handoff) started a run
+            if (unmounted) queueMicrotask(idle)
+            else idle()
         }, [p])
     }
 
@@ -237,24 +158,16 @@ export class Departures {
      * document (§4.6, §7.2 `document-mismatch`).
      */
     documentMismatch(p: Participant): void {
-        this.#ports.participants.remove(p)
-        this.#ports.dev?.removed(p.element)
-        this.#ports.participants.releaseClaim(p.element)
-        this.#ports.roots.dropRoot(p)
-        this.#ports.roots.share(p.options, -1)
-        this.#ports.roots.sync()
+        const { participants, history, capture, diagnostics } = this.#ports
+        this.#unregister(p)
         this.#ports.settling.invalidateHold(p)
         const id = p.options.layoutId
-        if (id !== undefined && this.#ports.history.lead(id) === p) {
-            this.#ports.history.forget(id)
-        }
-        this.#ports.capture.forgetCaptured(p)
-        this.#stopParticipantDrive(p, true)
-        this.#ports.diagnostics.setParticipants(
-            this.#ports.participants.connected().length
-        )
+        if (id !== undefined && history.lead(id) === p) history.forget(id)
+        capture.forgetCaptured(p)
+        if (p.drive) this.#stopDrive(p, false)
+        diagnostics.setParticipants(participants.connected().length)
         this.#ports.retention.releaseDeparted(p)
-        this.#ports.diagnostics.diagnose('document-mismatch', 'finish', {
+        diagnostics.diagnose('document-mismatch', 'finish', {
             element: p.element,
         })
     }
@@ -278,7 +191,7 @@ export class Departures {
         // its own read (5.A R6)
         this.#ports.frame.markKeyRestored(p)
         for (const q of this.#ports.frame.holding) {
-            if (q === p || !q.hold || !isLiveHold(q.hold)) continue
+            if (q === p || !isLiveHold(q.hold)) continue
             for (let a = q.parent; a; a = a.parent) {
                 if (a === p) {
                     q.hold.keyRebase = true
@@ -287,7 +200,7 @@ export class Departures {
             }
         }
         this.#ports.capture.forgetCaptured(p)
-        this.#stopParticipantDrive(p, true)
+        if (p.drive) this.#stopDrive(p, false)
         p.lastBox = null
         p.geometry = null
     }

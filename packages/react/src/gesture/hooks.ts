@@ -18,44 +18,39 @@ import {
     Tap,
     type TapOptions,
 } from '@freestylejs/ani-gesture'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useState } from 'react'
+import { useIsoLayoutEffect } from '../ani/owned'
 
-// `useLayoutEffect` warns during SSR (React 18); effects never run there anyway.
-const useCommitEffect =
-    typeof window === 'undefined' ? useEffect : useLayoutEffect
-
-function useRecognizer<O, R extends Recognizer<unknown, O & object>>(
-    create: (options: O) => R,
+function useRecognizer<O extends object, R extends Recognizer<unknown, O>>(
+    Kind: new (options: O) => R,
     options: O
 ): R {
-    const [recognizer] = useState(() => create(options))
-    useCommitEffect(() => {
-        recognizer.update(options as Partial<O & object>)
-    })
+    const [recognizer] = useState(() => new Kind(options))
+    useIsoLayoutEffect(() => recognizer.update(options))
     return recognizer
 }
 
 /** A Pan (G-4.1) for one element: `const pan = usePan({ onChange }); <div ref={pan.attach} />`. */
 export function usePan(options: PanOptions = {}): Pan {
-    return useRecognizer((o: PanOptions) => new Pan(o), options)
+    return useRecognizer(Pan, options)
 }
 
 /** A Tap (G-4.2). Relations are instances: `useTap({ requireFailureOf: [double] })`. */
 export function useTap(options: TapOptions = {}): Tap {
-    return useRecognizer((o: TapOptions) => new Tap(o), options)
+    return useRecognizer(Tap, options)
 }
 
 /** A LongPress (G-4.3). */
 export function useLongPress(options: LongPressOptions = {}): LongPress {
-    return useRecognizer((o: LongPressOptions) => new LongPress(o), options)
+    return useRecognizer(LongPress, options)
 }
 
 /** A Pinch (G-4.4); combine with a Pan or Rotation through `simultaneousWith`. */
 export function usePinch(options: PinchOptions = {}): Pinch {
-    return useRecognizer((o: PinchOptions) => new Pinch(o), options)
+    return useRecognizer(Pinch, options)
 }
 
 /** A Rotation (G-4.5). */
 export function useRotation(options: RotationOptions = {}): Rotation {
-    return useRecognizer((o: RotationOptions) => new Rotation(o), options)
+    return useRecognizer(Rotation, options)
 }

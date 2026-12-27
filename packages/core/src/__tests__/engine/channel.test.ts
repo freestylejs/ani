@@ -207,7 +207,7 @@ describe('readings are a pure function of the plan (exact replay)', () => {
 })
 
 describe('validation (C-4.6)', () => {
-    it('rejects non-finite numbers with a RangeError and unknown motions with a TypeError, changing nothing', () => {
+    it('rejects non-finite numbers with a RangeError, changing nothing', () => {
         const c = channel(5)
         expect(() => c.retarget(Number.NaN, 0, SNAP)).toThrow(RangeError)
         expect(() => c.retarget(1, Number.POSITIVE_INFINITY, SNAP)).toThrow(
@@ -222,9 +222,6 @@ describe('validation (C-4.6)', () => {
         expect(() =>
             c.launch(1, 0, SNAP, { value: 0, velocity: Number.NaN })
         ).toThrow(RangeError)
-        expect(() =>
-            c.retarget(1, 0, { kind: 'bogus' } as unknown as ChannelMotion)
-        ).toThrow(TypeError)
         expect(() => channel(Number.NaN)).toThrow(RangeError)
         expect(() => channel(0, { position: 0, speed: 1 })).toThrow(RangeError)
         expect(c.target).toBe(5)
@@ -241,57 +238,6 @@ function planOf(c: Ch): unknown[] {
 }
 
 describe('a rejected command changes nothing, whatever ran before it (C-4.6)', () => {
-    const REMOVED = {
-        kind: 'spring',
-        spring: { duration: 0.6, bounce: 0.3, m: 1, k: 100, c: 10 },
-    } as unknown as ChannelMotion
-    const STRING = {
-        kind: 'spring',
-        spring: { duration: '0.6', bounce: 0.3 },
-    } as unknown as ChannelMotion
-    const codeOf = (run: () => void) => {
-        try {
-            run()
-        } catch (error) {
-            return [
-                (error as Error).constructor,
-                (error as { code?: string }).code,
-            ]
-        }
-        return null
-    }
-
-    it('cold and warm: the same invalid spring is rejected the same way', () => {
-        // cold: a pair no channel has used
-        const cold = channel(0)
-        const coldRemoved = codeOf(() =>
-            cold.retarget(1, 0, {
-                kind: 'spring',
-                spring: { duration: 0.613, bounce: 0.21, m: 1, k: 1, c: 1 },
-            } as unknown as ChannelMotion)
-        )
-        const coldString = codeOf(() =>
-            cold.retarget(1, 0, {
-                kind: 'spring',
-                spring: { duration: '0.613', bounce: 0.21 },
-            } as unknown as ChannelMotion)
-        )
-        expect(coldRemoved).toEqual([TypeError, 'ANI_REMOVED_API'])
-        expect(coldString).toEqual([TypeError, 'ANI_INVALID_CONFIG'])
-        // warm: SOFT's pair is shared already
-        const warm = channel(0)
-        warm.retarget(1, 0, SOFT)
-        expect(codeOf(() => warm.retarget(2, 0.1, REMOVED))).toEqual(
-            coldRemoved
-        )
-        expect(codeOf(() => warm.retarget(2, 0.1, STRING))).toEqual(coldString)
-        expect(
-            codeOf(() =>
-                warm.launch(2, 0.1, REMOVED, { value: 0, velocity: 0 })
-            )
-        ).toEqual(coldRemoved)
-    })
-
     it('an invalid spring leaves the plan, queued legs included, as it was', () => {
         const build = () => {
             const c = channel(0)
@@ -301,8 +247,6 @@ describe('a rejected command changes nothing, whatever ran before it (C-4.6)', (
         }
         const reference = planOf(build())
         const invalid: ChannelMotion[] = [
-            REMOVED,
-            STRING,
             { kind: 'spring', spring: { duration: 0, bounce: 0 } },
             { kind: 'spring', spring: { duration: 0.5, bounce: 1 } },
         ]

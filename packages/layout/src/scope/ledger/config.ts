@@ -8,7 +8,6 @@ import {
     type LayoutMotion,
     type Motion,
     resolveMotion,
-    validateReducedMotion,
 } from '../../motion'
 import type { LayoutGroupOptions } from '../../types'
 import {
@@ -17,7 +16,13 @@ import {
     DEFAULT_RETAIN,
     DEFAULT_THRESHOLD,
 } from '../constants'
-import type { Participant } from '../model'
+import type { Participant, ReducedMode } from '../model'
+
+/** What a collaborator reads of the configuration, and of its clock. */
+export type ConfigView<
+    K extends keyof ScopeConfig,
+    C extends keyof Clock = 'now',
+> = Pick<ScopeConfig, K> & { readonly clock: Pick<Clock, C> }
 
 /** Resolves and owns the immutable group configuration at construction; reduced preference stays live. */
 export class ScopeConfig {
@@ -32,7 +37,8 @@ export class ScopeConfig {
 
     constructor(options: LayoutGroupOptions) {
         this.clock = options.clock ?? defaultClock
-        this.#policy = validateReducedMotion(options.reducedMotion)
+        const policy = options.reducedMotion ?? 'jump'
+        this.#policy = typeof policy === 'object' ? { ...policy } : policy
         this.threshold = options.threshold ?? DEFAULT_THRESHOLD
         this.maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES
         this.maxParticipants =
@@ -42,13 +48,13 @@ export class ScopeConfig {
         this.waapi = options.engine === 'waapi'
     }
 
-    get reducedMode(): 'jump' | 'clamp' | 'none' {
+    get reducedMode(): ReducedMode {
         if (this.#policy === 'ignore' || !this.clock.reducedMotion)
             return 'none'
         return this.#policy === 'jump' ? 'jump' : 'clamp'
     }
 
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion {
+    motionOf(p: Participant, reduced: ReducedMode): Motion {
         if (p.motion?.mode === reduced) return p.motion.value
         const motion = resolveMotion([this.groupMotion, p.options.motion])
         const value =

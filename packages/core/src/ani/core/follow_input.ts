@@ -44,97 +44,23 @@ export const DEFAULT_FOLLOW_SPRING: SpringOptions = /*@__PURE__*/ Object.freeze(
 )
 const DEFAULT_TOLERANCE = 1e-3
 
-export function describe(value: unknown): string {
-    return Array.isArray(value)
-        ? 'array'
-        : value === null
-          ? 'null'
-          : typeof value
-}
-
-/**
- * The `completion` option of `follow`: `true` for `'rest'`, `false` for
- * `'settled'` (the default).
- */
-export function resolveFollowCompletion(
-    completion: unknown,
-    owner: FollowOwner
-): boolean {
-    if (completion === undefined || completion === 'settled') return false
-    if (completion === 'rest') return true
-    throw createAniError(
-        TypeError,
-        'ANI_INVALID_OPTIONS',
-        __ANI_DEV__
-            ? `[${owner}] \`completion\` must be 'settled' or 'rest', received ${String(completion)}.`
-            : ''
-    )
-}
-
-export function resolveFollowReducedMotion(
-    policy: unknown,
-    owner: FollowOwner
-): FollowReducedMotion {
-    if (policy === undefined || policy === 'jump') return 'jump'
-    if (policy === 'ignore') return 'ignore'
-    if (
-        typeof policy === 'object' &&
-        policy !== null &&
-        'maxDuration' in policy
-    ) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[${owner}] \`reducedMotion\` must be 'jump' or 'ignore'; a spring has no duration, received ${JSON.stringify(policy)}.`
-                : ''
-        )
-    }
-    throw createAniError(
-        TypeError,
-        'ANI_INVALID_OPTIONS',
-        __ANI_DEV__
-            ? `[${owner}] \`reducedMotion\` must be 'jump' or 'ignore', received ${String(policy)}.`
-            : ''
-    )
-}
-
 export function resolveFollowSpring(
-    source: unknown,
-    owner: FollowOwner
+    source: SpringOptions | Spring | undefined
 ): Spring {
-    return springOf(
-        (source ?? DEFAULT_FOLLOW_SPRING) as SpringOptions | Spring,
-        owner
-    )
+    return springOf(source ?? DEFAULT_FOLLOW_SPRING)
 }
 
 export function resolveFollowTolerance(
-    source: unknown,
+    source: FollowTolerance | undefined,
     owner: FollowOwner
 ): { position: number; speed: number } {
-    if (source === undefined)
-        return { position: DEFAULT_TOLERANCE, speed: DEFAULT_TOLERANCE }
-    if (typeof source !== 'object' || source === null) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[${owner}] \`tolerance\` must be { position?, speed? }, received ${describe(source)}.`
-                : ''
-        )
-    }
     const { position = DEFAULT_TOLERANCE, speed = DEFAULT_TOLERANCE } =
-        source as FollowTolerance
+        source ?? {}
     for (const [name, value] of [
         ['position', position],
         ['speed', speed],
     ] as const) {
-        if (
-            typeof value !== 'number' ||
-            !Number.isFinite(value) ||
-            value <= 0
-        ) {
+        if (!Number.isFinite(value) || value <= 0) {
             throw numericError(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
@@ -155,22 +81,9 @@ export interface FollowInitial<G extends Record<string, number>> {
 }
 
 export function parseFollowInitial<G extends Record<string, number>>(
-    initial: unknown,
+    initial: G,
     owner: FollowOwner
 ): FollowInitial<G> {
-    if (
-        typeof initial !== 'object' ||
-        initial === null ||
-        Array.isArray(initial)
-    ) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[${owner}] \`initial\` must be a record of numbers, received ${describe(initial)}.`
-                : ''
-        )
-    }
     const keys = Object.keys(initial)
     const start: Record<string, number> = {}
     const zeros: Record<string, number> = {}
@@ -184,8 +97,8 @@ export function parseFollowInitial<G extends Record<string, number>>(
                     : ''
             )
         }
-        const value = (initial as Record<string, unknown>)[key]
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
+        const value = initial[key]!
+        if (!Number.isFinite(value)) {
             throw numericError(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
@@ -214,7 +127,7 @@ export function parseFollowInitial<G extends Record<string, number>>(
  * plain record.
  */
 export function readFollowRecord(
-    input: unknown,
+    record: Readonly<Record<string, number | undefined>>,
     keys: readonly string[],
     method: string,
     what: string,
@@ -223,19 +136,7 @@ export function readFollowRecord(
     at: number,
     givenAt: number
 ): void {
-    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? `[${owner}] \`${method}()\` ${what} must be a record of numbers, received ${describe(input)}.`
-                : ''
-        )
-    }
-    const record = input as Record<string, unknown>
-    // own enumerable string keys in `Object.keys` order, without its array
     for (const key in record) {
-        if (!Object.hasOwn(record, key)) continue
         const index = keys.indexOf(key)
         if (index === -1) {
             throw createAniError(
@@ -246,8 +147,8 @@ export function readFollowRecord(
                     : ''
             )
         }
-        const entry = record[key]
-        if (typeof entry !== 'number' || !Number.isFinite(entry)) {
+        const entry = record[key]!
+        if (!Number.isFinite(entry)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__
@@ -266,7 +167,7 @@ export function readFollowRecord(
  * as a record, for the native follower, which builds a run per command).
  */
 export function validateFollowRecord(
-    input: unknown,
+    record: Readonly<Record<string, number | undefined>>,
     keys: readonly string[],
     method: string,
     what: string,
@@ -275,7 +176,7 @@ export function validateFollowRecord(
     const count = keys.length
     // the values, then whether each was given
     const lanes = filledArray(2 * count, 0)
-    readFollowRecord(input, keys, method, what, owner, lanes, 0, count)
+    readFollowRecord(record, keys, method, what, owner, lanes, 0, count)
     const changes = Object.create(null) as Record<string, number>
     for (let i = 0; i < count; i++) {
         if (lanes[count + i] !== 0) changes[keys[i]!] = lanes[i]!
@@ -286,7 +187,7 @@ export function validateFollowRecord(
 /** `base` with the validated `partial` laid over it, frozen. */
 export function mergeFollowRecord<G extends Record<string, number>>(
     base: Readonly<G>,
-    partial: unknown,
+    partial: Readonly<Record<string, number | undefined>>,
     keys: readonly string[],
     method: string,
     what: string,

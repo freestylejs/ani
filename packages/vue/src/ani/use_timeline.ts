@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose } from 'vue'
+import { onDispose } from './element'
 
 /**
  * Owner primitive: creates an object with `factory` and disposes it with the
@@ -10,8 +10,6 @@ export function useTimeline<T extends { dispose(): void }>(
     factory: () => T
 ): T {
     const owned = factory()
-    if (getCurrentScope()) {
-        onScopeDispose(() => owned.dispose())
-    }
+    onDispose(() => owned.dispose())
     return owned
 }

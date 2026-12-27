@@ -4,7 +4,7 @@
  * stands before it or on who plays it.
  */
 import { fail, OFFSET, TARGET } from './fault'
-import { type How, isHow, seconds, type Transition } from './how'
+import { type How, seconds, type Transition } from './how'
 import { alone, assertReachable, Node, owned, pose, stepOf } from './node'
 import { deal, node, read } from './read'
 
@@ -67,40 +67,25 @@ type All<C extends readonly unknown[]> = {
     ? V
     : never
 
-function stepsOf(values: unknown, who: string): Node[] {
-    if (!Array.isArray(values))
-        fail(
-            'ANI_INVALID_NODE',
-            __ANI_DEV__ ? `${who} takes an array of motions.` : ''
-        )
-    return values.map((value, i) => stepOf(value, `${who} [${i}]`))
-}
+const stepsOf = (values: readonly unknown[], who: string): Node[] =>
+    values.map((value, i) => stepOf(value, `${who} [${i}]`))
 
 /** Goes there. Around a motion: the way of every step in it that names none. */
 export function to<const T extends Step>(
     target: T & Fits<T>,
     how?: Transition
 ): Result<T> {
-    if (how !== undefined && !isHow(how))
-        fail(
-            'ANI_INVALID_NODE',
-            __ANI_DEV__
-                ? 'the second argument of to() is ani.spring(...) or ani.curve(...).'
-                : ''
-        )
     const way = how as unknown as How | undefined
     return (target instanceof Node
         ? node('to', target, way)
-        : pose(owned(target, TARGET, true), way)) as unknown as Result<T>
+        : pose(owned(target, TARGET), way)) as unknown as Result<T>
 }
 
 /** Is there, at once. */
 export function set<const T extends Step>(
     value: T & Fits<T, Leaf>
 ): Motion<Moves<T>> {
-    return node('set', owned(value, 'the value', false)) as unknown as Motion<
-        Moves<T>
-    >
+    return node('set', owned(value, 'the value')) as unknown as Motion<Moves<T>>
 }
 
 /** Waits; with a motion, waits and then plays it. */

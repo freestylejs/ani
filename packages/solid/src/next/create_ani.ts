@@ -3,8 +3,8 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
+    styled,
     styleNow,
     type ValuesOf,
     watchLooks,
@@ -74,9 +74,10 @@ export interface AniItems<P extends string = never> {
 }
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     const [counted, count] = createSignal(undefined, { equals: false })
     link.again = count
     // once the elements are there; never on a server
@@ -127,6 +128,12 @@ function elementOf(
     }
 }
 
+/** What a value is given, one by one: an engine makes the object faster than by a copy. */
+interface Given {
+    ref: AniElement['ref']
+    part: (name: string) => AniElement
+}
+
 /**
  * A value of this component: `ani.value`, disposed with it.
  *
@@ -141,15 +148,15 @@ export function createAni<const I extends Initial, P extends string = never>(
     initial: I,
     options: CreateAniOptions<ValuesOf<I>, P> = {}
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = value(initial, options as Options<ValuesOf<I>>)
     const link = new Link(made, options, true)
     follow(link, options)
     const own = elementOf(link, 0)
-    Object.defineProperty(made, 'style', { get: () => own.style })
-    return Object.assign(made, {
-        ref: own.ref,
-        part: (name: string) => elementOf(link, 0, name),
-    }) as unknown as ReturnType<typeof createAni<I, P>>
+    styled(made, () => own.style)
+    const bound = made as object as Given
+    bound.ref = own.ref
+    bound.part = (name) => elementOf(link, 0, name)
+    return made as unknown as ReturnType<typeof createAni<I, P>>
 }
 
 /**
@@ -170,7 +177,7 @@ export function createAniList<
     initial: I | ((index: number) => I),
     options: CreateAniListOptions<ValuesOf<I>, P> = {}
 ): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = list(initial, options as Options<ValuesOf<I>>)
     const link = new ListLink(made, options, true)
     follow(link, options)
     return Object.assign(made, {

@@ -97,9 +97,6 @@ describe('createPresence of Ani 3', () => {
         expect(() =>
             setup({ initial: { y: 1 }, enter: { x: 1 }, exit: { x: 0 } })
         ).toThrow('since initial moves it')
-        expect(() =>
-            setup({ enter: ani.stagger(fade.enter, 1) as never, exit: {} })
-        ).toThrow('ani.stagger')
     })
 
     it('takes what `enter` moves, whatever `exit` leaves out', () => {

@@ -105,33 +105,7 @@ describe('timing.spring: the physical spring as a timing (C-3.1, C-7)', () => {
         expect(timing.spring(spring).spring).toBe(spring)
     })
 
-    it('requires every method on a structural Spring synchronously', () => {
-        const reference = physics.spring(BOUNCY)
-        const complete = {
-            duration: reference.duration,
-            bounce: reference.bounce,
-            omega: reference.omega,
-            zeta: reference.zeta,
-            at: reference.at.bind(reference),
-            velocity: reference.velocity.bind(reference),
-            settleTime: reference.settleTime.bind(reference),
-        }
-
-        for (const missing of ['at', 'velocity', 'settleTime'] as const) {
-            const incomplete = { ...complete, [missing]: undefined }
-            let error: unknown
-            try {
-                timing.spring(incomplete as never)
-            } catch (caught) {
-                error = caught
-            }
-            expect(error, `missing ${missing}`).toBeInstanceOf(TypeError)
-            expect(
-                (error as { code?: string }).code,
-                `missing ${missing}`
-            ).toBe('ANI_INVALID_CONFIG')
-        }
-
+    it('takes a structural Spring as it is given', () => {
         const custom = {
             duration: 1,
             bounce: 0,
@@ -142,17 +116,6 @@ describe('timing.spring: the physical spring as a timing (C-3.1, C-7)', () => {
             settleTime: (_x0: number, _v0: number) => 1,
         }
         expect(timing.spring(custom).spring).toBe(custom)
-    })
-
-    it('rejects the removed { m, k, c } form with ANI_REMOVED_API', () => {
-        let error: unknown
-        try {
-            timing.spring({ m: 1, k: 100, c: 10 } as never)
-        } catch (caught) {
-            error = caught
-        }
-        expect(error).toBeInstanceOf(TypeError)
-        expect((error as { code?: string }).code).toBe('ANI_REMOVED_API')
     })
 
     it('rejects invalid springs and tolerances with ANI_INVALID_CONFIG', () => {
@@ -174,17 +137,9 @@ describe('timing.spring: the physical spring as a timing (C-3.1, C-7)', () => {
         expect(
             codeOf(() => timing.spring({ duration: 0.5, bounce: 1 }))
         ).toEqual([RangeError, 'ANI_INVALID_CONFIG'])
-        expect(codeOf(() => timing.spring({ duration: '1' as never }))).toEqual(
-            [TypeError, 'ANI_INVALID_CONFIG']
-        )
         expect(
             codeOf(() => timing.spring(BOUNCY, { tolerance: { position: 0 } }))
         ).toEqual([RangeError, 'ANI_INVALID_CONFIG'])
-        expect(
-            codeOf(() =>
-                timing.spring(BOUNCY, { tolerance: { speed: 'x' as never } })
-            )
-        ).toEqual([TypeError, 'ANI_INVALID_CONFIG'])
     })
 })
 

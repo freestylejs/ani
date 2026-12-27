@@ -4,15 +4,8 @@ import {
     follow,
     type Resolver,
 } from '@freestylejs/ani-core'
-import { createStyleSheet } from '@freestylejs/ani-core/adapter'
-import {
-    type ComputedRef,
-    computed,
-    getCurrentScope,
-    onScopeDispose,
-    type StyleValue,
-} from 'vue'
-import { createElementBinder, type ElementRef, withResolver } from './element'
+import type { ComputedRef, StyleValue } from 'vue'
+import { bindOwned, createInitialStyle, type ElementRef } from './element'
 
 /**
  * Spring follower bound to an element: `<div :ref="ref" :style="style">`.
@@ -35,17 +28,7 @@ export function useFollow<G extends Record<string, number>>(
 } {
     const { resolver, ...followOptions } = options
     const follower = follow(initial, followOptions)
-    const binder = createElementBinder((target) =>
-        follower.bind(target, withResolver(resolver))
-    )
-    const style = computed(() => createStyleSheet(initial, resolver))
-
-    if (getCurrentScope()) {
-        onScopeDispose(() => {
-            binder.dispose()
-            follower.dispose()
-        })
-    }
-
-    return { ref: binder.set, style, follower }
+    const ref = bindOwned(follower, resolver)
+    const style = createInitialStyle({ initialValue: initial, resolver })
+    return { ref, style, follower }
 }

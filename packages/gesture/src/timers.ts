@@ -1,3 +1,4 @@
+import { Dispatch } from './dispatch'
 import type { Timers } from './types'
 
 /**
@@ -12,3 +13,26 @@ export const PLATFORM_TIMERS: Timers = /*@__PURE__*/ Object.freeze({
     clearTimeout: (handle: unknown): void =>
         globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 })
+
+/** One wait of a recognizer: its duration option on its `timers`. */
+export class Timeout {
+    private pending: { readonly source: Timers; handle: unknown } | null = null
+
+    /** Runs `callback` in `seconds`, converted to ms here only (G-1.5). */
+    start(source: Timers, seconds: number, callback: () => void): void {
+        const pending = { source, handle: undefined as unknown }
+        this.pending = pending
+        pending.handle = source.setTimeout(() => {
+            // it may have been queued already when it was cleared
+            if (this.pending !== pending) return
+            this.pending = null
+            Dispatch.run(callback)
+        }, seconds * 1000)
+    }
+
+    clear(): void {
+        const pending = this.pending
+        this.pending = null
+        pending?.source.clearTimeout(pending.handle)
+    }
+}

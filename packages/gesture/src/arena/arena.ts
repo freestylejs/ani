@@ -118,14 +118,15 @@ export class GestureArena implements ArenaSink {
     private readonly byElement = new WeakMap<Element, ArenaMember[]>()
     private readonly participants = new Map<number, ArenaMember[]>()
     private readonly live = new Set<ArenaMember>()
-    private held: ArenaMember[] = []
+    /** Members whose request waits for an awaited member, in request order. */
+    private readonly held = new Set<ArenaMember>()
     /** Depth of pointer dispatches in progress: grants made inside one wait for its end. */
     private dispatching = 0
     private readonly deferred: ArenaMember[] = []
     private readonly snapshots = new Snapshots()
     /** The `pointerup` being delivered and the elements it arms (G-5.6). */
     private release: { pointer: TrackedPointer; armed: Element[] } | null = null
-    private readonly reported = new WeakMap<Element, Set<Element | null>>()
+    private readonly reported = new WeakMap<Element, Set<Element>>()
 
     private constructor(readonly tracker: TrackerCore) {
         tracker.connect(this)
@@ -154,7 +155,7 @@ export class GestureArena implements ArenaSink {
         if (!list || index < 0) return
         list.splice(index, 1)
         this.live.delete(member)
-        this.held = this.held.filter((held) => held !== member)
+        this.held.delete(member)
         for (const [id, members] of this.participants) {
             const at = members.indexOf(member)
             if (at >= 0) members.splice(at, 1)
@@ -180,7 +181,7 @@ export class GestureArena implements ArenaSink {
                 if (pointer.ended) break admission
                 if (!member.isEnabled() || joined.includes(member)) continue
                 let receives = false
-                Dispatch.isolate(() => {
+                Dispatch.run(() => {
                     receives = member.receives(pointer.target)
                 })
                 if (!receives || pointer.ended) continue
@@ -290,7 +291,7 @@ export class GestureArena implements ArenaSink {
         const awaited = member.awaited()
         if (awaited.some((other) => other.isLive())) return 'denied'
         if (awaited.some((other) => other.isPending())) {
-            if (!this.held.includes(member)) this.held.push(member)
+            this.held.add(member)
             return 'held'
         }
         this.grant(member)
@@ -303,7 +304,7 @@ export class GestureArena implements ArenaSink {
      */
     settle(member: ArenaMember, succeeded: boolean): void {
         this.live.delete(member)
-        this.held = this.held.filter((held) => held !== member)
+        this.held.delete(member)
         if (succeeded) this.excludeWaiters(member)
         this.resolveHeld()
     }
@@ -328,9 +329,9 @@ export class GestureArena implements ArenaSink {
     }
 
     private grant(member: ArenaMember): void {
-        this.held = this.held.filter((held) => held !== member)
-        for (const [, members] of this.participants) {
-            if (!members.some((m) => m === member)) continue
+        this.held.delete(member)
+        for (const members of this.participants.values()) {
+            if (!members.includes(member)) continue
             for (const other of members.slice())
                 if (other !== member && !this.simultaneous(member, other))
                     other.excluded()
@@ -339,19 +340,19 @@ export class GestureArena implements ArenaSink {
     }
 
     private excludeWaiters(member: ArenaMember): void {
-        for (const waiter of this.held.slice())
+        for (const waiter of Array.from(this.held))
             if (waiter.awaited().includes(member)) {
-                this.held = this.held.filter((held) => held !== waiter)
+                this.held.delete(waiter)
                 waiter.excluded()
             }
     }
 
     private resolveHeld(): void {
-        for (const waiter of this.held.slice()) {
-            if (!this.held.includes(waiter)) continue
+        for (const waiter of Array.from(this.held)) {
+            if (!this.held.has(waiter)) continue
             const awaited = waiter.awaited()
             if (awaited.some((other) => other.isPending())) continue
-            this.held = this.held.filter((held) => held !== waiter)
+            this.held.delete(waiter)
             if (this.blocked(waiter) || awaited.some((other) => other.isLive()))
                 waiter.excluded()
             else {
@@ -388,7 +389,7 @@ export class GestureArena implements ArenaSink {
     }
 
     private sharePointer(a: ArenaMember, b: ArenaMember): boolean {
-        for (const [, members] of this.participants)
+        for (const members of this.participants.values())
             if (members.includes(a) && members.includes(b)) return true
         return false
     }

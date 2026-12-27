@@ -1,9 +1,5 @@
 import type { Groupable } from '~/ani/core'
-import {
-    assertConfigKeys,
-    type RafTimeline,
-    type RafTimelineConfig,
-} from '~/ani/raf'
+import type { RafTimeline, RafTimelineConfig } from '~/ani/raf'
 
 /**
  * Every public member of `T`, required. Used with `satisfies` so that adding
@@ -51,22 +47,16 @@ export function createTimelineController<G extends Groupable>(
         get velocity() {
             return getTimeline().velocity
         },
-        // A call the timeline rejects (extra arguments, removed config keys)
-        // throws before the hook runs: the hook never sees a play that does
-        // not happen.
-        play: (config, ...extra: unknown[]) => {
-            if (extra.length === 0) {
-                assertConfigKeys(config)
-                hooks.onPlay?.(config)
-            }
-            return getTimeline().play(config, ...(extra as []))
+        play: (config) => {
+            hooks.onPlay?.(config)
+            return getTimeline().play(config)
         },
         drive: (progress, config) => getTimeline().drive(progress, config),
         seek: (time) => getTimeline().seek(time),
         pause: () => getTimeline().pause(),
         resume: () => getTimeline().resume(),
-        reset: (...extra: unknown[]) => {
-            getTimeline().reset(...(extra as []))
+        reset: () => {
+            getTimeline().reset()
             hooks.onReset?.()
         },
         dispose: () => getTimeline().dispose(),

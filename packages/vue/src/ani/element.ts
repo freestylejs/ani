@@ -4,6 +4,8 @@ import {
     type ComponentPublicInstance,
     type ComputedRef,
     computed,
+    getCurrentScope,
+    onScopeDispose,
     type StyleValue,
 } from 'vue'
 
@@ -12,21 +14,23 @@ export type ElementRef = Element | ComponentPublicInstance | null
 
 export type StyleTarget = { style: CSSStyleDeclaration }
 
+type StyleResolver = Resolver<Record<string, number>>
+
+/** Runs `dispose` with the current scope; outside one the caller disposes. */
+export function onDispose(dispose: () => void): void {
+    if (getCurrentScope()) onScopeDispose(dispose)
+}
+
 /** The styleable element behind a ref value: a component resolves to its `$el`. */
 export function resolveTarget(value: ElementRef): StyleTarget | null {
-    const el: unknown =
-        value !== null && '$el' in value
-            ? (value as ComponentPublicInstance).$el
-            : value
-    if (typeof el !== 'object' || el === null) return null
-    return typeof (el as Partial<StyleTarget>).style === 'object'
-        ? (el as StyleTarget)
-        : null
+    // `any`: a component's root may be a text or a comment
+    const el = value !== null && '$el' in value ? value.$el : value
+    return el?.style ? el : null
 }
 
 /** `bind` options for an optional resolver (`exactOptionalPropertyTypes`). */
-export function withResolver(resolver?: Resolver<Record<string, number>>): {
-    resolver?: Resolver<Record<string, number>>
+export function withResolver(resolver?: StyleResolver): {
+    resolver?: StyleResolver
 } {
     return resolver ? { resolver } : {}
 }
@@ -34,7 +38,7 @@ export function withResolver(resolver?: Resolver<Record<string, number>>): {
 /** Initial inline style of `initialValue`, `undefined` without one. */
 export function createInitialStyle(options: {
     initialValue?: object
-    resolver?: Resolver<Record<string, number>>
+    resolver?: StyleResolver | undefined
 }): ComputedRef<StyleValue | undefined> {
     return computed(() =>
         options.initialValue
@@ -87,4 +91,25 @@ export function createElementBinder(
             release()
         },
     }
+}
+
+/**
+ * The ref of an element that an object of this scope writes: both are let go
+ * with the scope, the element first.
+ */
+export function bindOwned<T extends StyleTarget>(
+    owned: {
+        bind(target: T, options: { resolver?: StyleResolver }): () => void
+        dispose(): void
+    },
+    resolver: StyleResolver | undefined
+): (element: ElementRef) => void {
+    const binder = createElementBinder((target) =>
+        owned.bind(target as T, withResolver(resolver))
+    )
+    onDispose(() => {
+        binder.dispose()
+        owned.dispose()
+    })
+    return binder.set
 }

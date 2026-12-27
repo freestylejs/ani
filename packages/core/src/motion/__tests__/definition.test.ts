@@ -123,7 +123,6 @@ describe('definitions', () => {
         near(m.value.x, 1)
         near(m.velocity.x, 500)
         code(() => m.to({ x: 0 }, { velocity: { y: 1 } }), 'ANI_INVALID_CONFIG')
-        code(() => m.to({ x: 0 }, { duration: 1 } as any), 'ANI_INVALID_NODE')
     })
 
     it('a value with a unit is text', () => {
@@ -147,14 +146,6 @@ describe('definitions', () => {
 
     it('a definition in the wrong place says how to put it right', () => {
         const m = ani.value({ x: 0 }, { clock: bench().clock })
-        code(
-            () => m.to(ani.stagger({ x: 1 }, 0.1) as any),
-            'ANI_INVALID_CONFIG'
-        )
-        code(
-            () => m.to(ani.sequence([ani.stagger({ x: 1 }, 0.1)]) as any),
-            'ANI_INVALID_CONFIG'
-        )
         code(() => m.to({ x: ani.to({ x: 1 }) } as any), 'ANI_INVALID_CONFIG')
     })
 

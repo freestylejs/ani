@@ -49,7 +49,7 @@ const SLOT = /*@__PURE__*/ Symbol.for('@freestylejs/ani-gesture.tracker')
 const COPY = /*@__PURE__*/ Object.freeze({ version: PACKAGE_VERSION })
 
 export class TrackerCore {
-    private sink: ArenaSink | null = null
+    private sink!: ArenaSink
     private readonly pointers = new Map<number, PointerRecord>()
     /** The reused sample buffers of `pointermove` (G-11.2). */
     private readonly moves = new MoveSampler()
@@ -80,11 +80,6 @@ export class TrackerCore {
         this.sink = sink
     }
 
-    /** Whether any pointer is down. */
-    get pressing(): boolean {
-        return this.pointers.size > 0
-    }
-
     /** One more attached recognizer: listeners exist only while one is attached. */
     retain(): void {
         this.retained += 1
@@ -93,7 +88,6 @@ export class TrackerCore {
 
     /** One fewer attached recognizer. */
     release(): void {
-        if (this.retained === 0) return
         this.retained -= 1
         if (this.retained > 0) return
         for (const record of Array.from(this.pointers.values()))
@@ -109,8 +103,8 @@ export class TrackerCore {
      * browser no longer has the pointer, which ends it with `'browser'`.
      */
     capture(pointer: TrackedPointer, element: Element): void {
-        const record = this.pointers.get(pointer.id)
-        if (!record || record !== pointer || record.captureElement) return
+        const record = pointer as PointerRecord
+        if (record.ended || record.captureElement) return
         try {
             element.setPointerCapture(record.id)
             record.captureElement = element
@@ -145,33 +139,24 @@ export class TrackerCore {
 
     /** Ends `pointer` with `reason` (exactly once). */
     endPointer(pointer: TrackedPointer, reason: PointerEnd): void {
-        const record = this.pointers.get(pointer.id)
-        if (record && record === pointer) this.end(record, reason, null)
+        this.end(pointer as PointerRecord, reason, null)
     }
 
     private listen(on: boolean): void {
         const doc = this.document
+        // a removal ignores `passive`
+        const set: Document['addEventListener'] = (
+            on ? doc.addEventListener : doc.removeEventListener
+        ).bind(doc)
+        set('pointerdown', this.onDown, { capture: true, passive: false })
+        set('pointermove', this.onMove, true)
+        set('pointerup', this.onUp, true)
+        set('pointercancel', this.onCancel, true)
+        set('lostpointercapture', this.onLostCapture, true)
+        set('visibilitychange', this.onVisibility)
         const view = doc.defaultView
-        if (on) {
-            doc.addEventListener('pointerdown', this.onDown, {
-                capture: true,
-                passive: false,
-            })
-            doc.addEventListener('pointermove', this.onMove, true)
-            doc.addEventListener('pointerup', this.onUp, true)
-            doc.addEventListener('pointercancel', this.onCancel, true)
-            doc.addEventListener('lostpointercapture', this.onLostCapture, true)
-            doc.addEventListener('visibilitychange', this.onVisibility)
-            view?.addEventListener('blur', this.onBlur)
-            return
-        }
-        doc.removeEventListener('pointerdown', this.onDown, true)
-        doc.removeEventListener('pointermove', this.onMove, true)
-        doc.removeEventListener('pointerup', this.onUp, true)
-        doc.removeEventListener('pointercancel', this.onCancel, true)
-        doc.removeEventListener('lostpointercapture', this.onLostCapture, true)
-        doc.removeEventListener('visibilitychange', this.onVisibility)
-        view?.removeEventListener('blur', this.onBlur)
+        if (on) view?.addEventListener('blur', this.onBlur)
+        else view?.removeEventListener('blur', this.onBlur)
     }
 
     private readonly onDown = (event: PointerEvent): void => {
@@ -197,7 +182,7 @@ export class TrackerCore {
             record.x = last.x
             record.y = last.y
             record.time = last.time
-            this.sink?.move(record, samples)
+            this.sink.move(record, samples)
         } finally {
             this.moves.release()
         }
@@ -220,7 +205,7 @@ export class TrackerCore {
 
     private readonly onLostCapture = (event: PointerEvent): void => {
         const record = this.pointers.get(event.pointerId)
-        if (!record || !record.captureElement) return
+        if (!record?.captureElement) return
         if (event.target !== record.captureElement) return
         Dispatch.run(() => this.end(record, 'lost-capture', null))
     }
@@ -242,8 +227,6 @@ export class TrackerCore {
     }
 
     private down(event: PointerEvent): void {
-        const sink = this.sink
-        if (!sink) return
         this.clicks.disarm()
         if (event.button !== 0) return
         const sample = sampleOf(event)
@@ -266,7 +249,7 @@ export class TrackerCore {
         )
         this.pointers.set(record.id, record)
         TouchActionLease.setPressLive(this.document, true)
-        const taken = sink.down(record)
+        const taken = this.sink.down(record)
         if (!taken) {
             if (this.pointers.get(record.id) === record) {
                 this.pointers.delete(record.id)
@@ -288,7 +271,7 @@ export class TrackerCore {
         record.ended = true
         let armed: readonly Element[] = []
         try {
-            armed = this.sink?.end(record, reason, sample) ?? []
+            armed = this.sink.end(record, reason, sample)
         } finally {
             const capture = record.captureElement
             if (capture) this.releaseCapture(record, capture)
@@ -316,30 +299,23 @@ export function trackerCore(document: Document): TrackerCore {
     return core
 }
 
-const CONSTRUCT = /*@__PURE__*/ Symbol('PointerTracker.construct')
-
 /**
  * The document's pointer tracker. Opaque: {@link PointerTracker.for} and
  * {@link PointerTracker.setDiagnostic} are its whole surface (G-1.4).
  */
 export class PointerTracker {
-    readonly #document: Document
+    readonly #core: TrackerCore
 
-    private constructor(token: symbol, document: Document) {
-        if (token !== CONSTRUCT)
-            throw new TypeError(
-                'PointerTracker is created by PointerTracker.for().'
-            )
-        this.#document = document
+    private constructor(core: TrackerCore) {
+        this.#core = core
     }
 
     /** The one tracker of `document`. */
     static for(document: Document): PointerTracker {
         let facade = facades.get(document)
         if (!facade) {
-            facade = new PointerTracker(CONSTRUCT, document)
+            facade = new PointerTracker(trackerCore(document))
             facades.set(document, facade)
-            trackerCore(document)
         }
         return facade
     }
@@ -350,15 +326,11 @@ export class PointerTracker {
      * the new sink at once.
      */
     setDiagnostic(sink: DiagnosticSink | null): void {
-        Diagnostics.set(this.#document, sink)
-        const duplicate = trackerCore(this.#document).duplicate
+        const { document, duplicate } = this.#core
+        Diagnostics.set(document, sink)
         if (sink && duplicate)
-            Diagnostics.report(
-                this.#document,
-                'ANI_DEV_GESTURE_DUPLICATE_COPY',
-                {
-                    versions: duplicate,
-                }
-            )
+            Diagnostics.report(document, 'ANI_DEV_GESTURE_DUPLICATE_COPY', {
+                versions: duplicate,
+            })
     }
 }

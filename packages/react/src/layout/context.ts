@@ -1,5 +1,4 @@
 import type { Clock } from '@freestylejs/ani-core'
-import { createAniError } from '@freestylejs/ani-core/adapter'
 import {
     createLayoutGroup,
     type LayoutDriveHandle,
@@ -15,12 +14,9 @@ import {
     validateMotion,
     validateMotionLayers,
 } from '@freestylejs/ani-layout/adapter'
-import { createContext, type Ref, type RefCallback } from 'react'
+import { createContext } from 'react'
 import { flushSync } from 'react-dom'
-import { DEV } from './env'
 import { FlushSchedule } from './flush_schedule'
-
-const NO_CHANGE: LayoutReport = { status: 'no-change', snapped: [] }
 
 /**
  * The live scope that owns each registered participant (§7.3). It is the
@@ -69,45 +65,12 @@ interface Member {
     leaving: boolean
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null
-
-/** Same own enumerable fields, each equal by {@link sameValue}, in any key order. */
-function sameFields(
-    a: Record<string, unknown>,
-    b: Record<string, unknown>
-): boolean {
-    const keys = Object.keys(a)
-    return (
-        keys.length === Object.keys(b).length &&
-        keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]))
-    )
-}
-
-/**
- * Equal by value: plain objects and arrays field by field, in any key order;
- * anything else by identity (`Object.is`).
- */
-export function sameValue(a: unknown, b: unknown): boolean {
-    if (Object.is(a, b)) return true
-    if (!isObject(a) || !isObject(b)) return false
-    const proto = Object.getPrototypeOf(a)
-    if (
-        proto !== Object.getPrototypeOf(b) ||
-        (proto !== Object.prototype &&
-            proto !== Array.prototype &&
-            proto !== null)
-    ) {
-        return false
-    }
-    return sameFields(a, b)
-}
-
 /**
  * Equal options keep a running track; a change retargets it (§5.5). Compared
  * by effect: an omitted option equals its default, a timing its parameters.
  */
 export function sameOptions(a: LayoutOptions, b: LayoutOptions): boolean {
+    if (a === b) return true
     return (
         (a.layout ?? true) === (b.layout ?? true) &&
         a.layoutId === b.layoutId &&
@@ -161,7 +124,6 @@ export function createLayoutScope(
             return options.clock
         },
         touch() {
-            if (!hasDOM()) return
             schedule.touch()
         },
 
@@ -203,7 +165,7 @@ export function createLayoutScope(
                     members.delete(element)
                     if (owners.get(element) === scope) owners.delete(element)
                     self.remove()
-                    if (members.size === 0) emptied()
+                    emptied()
                 })
             }
         },
@@ -220,10 +182,6 @@ export function createLayoutScope(
         },
 
         update(fn) {
-            if (!hasDOM()) {
-                fn()
-                return Promise.resolve(NO_CHANGE)
-            }
             // an earlier commit's pending flush runs first with its own
             // capture; the commit inside `fn` is flushed by `update` itself
             return schedule.update(() => flushSync(fn))
@@ -234,17 +192,7 @@ export function createLayoutScope(
         },
 
         take(element) {
-            const current = group
-            if (!current) {
-                throw createAniError(
-                    TypeError,
-                    'ANI_INVALID_OPTIONS',
-                    DEV
-                        ? '[ani-react/layout] take: no layout scope owns the element.'
-                        : ''
-                )
-            }
-            return current.take(element)
+            return live().take(element)
         },
 
         recreate(next) {
@@ -340,8 +288,6 @@ export interface LayoutContextValue {
     readonly motion: LayoutMotion | undefined
 }
 
-export { validateMotion, validateMotionLayers }
-
 export const LayoutContext = createContext<LayoutContextValue | null>(null)
 
 /** The group's scope, else the implicit root of the element's document (created). */
@@ -384,37 +330,36 @@ export function existingScopes(
     documents: Iterable<Document>
 ): LayoutScope[] {
     if (!hasDOM()) return []
+    const own = context?.scope
     const found: LayoutScope[] = []
-    const add = (scope: LayoutScope | undefined) => {
-        if (scope && !found.includes(scope)) found.push(scope)
-    }
     let known = false
     for (const doc of documents) {
         known = true
-        if (context && context.scope.document === doc) {
-            add(context.scope)
-        } else {
-            add(peekRootScope(context?.scope.clock, doc))
-        }
+        const scope =
+            own?.document === doc ? own : peekRootScope(own?.clock, doc)
+        if (scope) found.push(scope)
     }
     if (known) return found
-    if (context) add(context.scope)
-    for (const scope of roots.get(context?.scope.clock)?.live ?? []) {
-        if (!context || scope.document !== context.scope.document) {
-            add(scope)
-        }
-    }
+    if (own) found.push(own)
+    for (const scope of roots.get(own?.clock)?.live ?? [])
+        if (scope.document !== own?.document) found.push(scope)
     return found
 }
 
-/** `over` merged onto `base` by the kind-level rule of the layout engine (§5.1). */
+/**
+ * A participant's or group's own `motion`, checked, on top of the `motion`
+ * around it, by the kind-level rule of the layout engine (§5.1).
+ */
 export function mergeMotion(
     base: LayoutMotion | undefined,
-    over: LayoutMotion | undefined
+    own: LayoutMotion | undefined
 ): LayoutMotion | undefined {
-    if (!base) return over
-    if (!over) return base
-    return mergeLayoutMotion([base, over])
+    validateMotion(own)
+    if (!base) return own
+    if (!own) return base
+    const merged = mergeLayoutMotion([base, own])
+    validateMotionLayers([merged])
+    return merged
 }
 
 export interface PresenceContextValue {
@@ -432,16 +377,3 @@ export interface PresenceContextValue {
 }
 
 export const PresenceContext = createContext<PresenceContextValue | null>(null)
-
-export function assignRef<T>(
-    ref: Ref<T> | undefined,
-    value: T | null
-): (() => void) | undefined {
-    if (typeof ref === 'function') {
-        const cleanup = (ref as RefCallback<T>)(value)
-        return typeof cleanup === 'function' ? cleanup : undefined
-    } else if (ref) {
-        ;(ref as { current: T | null }).current = value
-    }
-    return undefined
-}

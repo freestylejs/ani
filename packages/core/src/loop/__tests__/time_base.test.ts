@@ -116,19 +116,11 @@ describe('TimeBase', () => {
         expect(now).not.toHaveBeenCalled()
     })
 
-    it('validates configure in shape/key/lag/max order and leaves timing unchanged on error', () => {
+    it('validates configure in lag/max order and leaves timing unchanged on error', () => {
         const time = new TimeBase(() => 0)
         time.configure({ lagThreshold: 0.1, maxDeltaTime: 0.03 })
         time.scale = 2
         time.beginFrame(20, false)
-        expect(() => time.configure(0.2 as never)).toThrowError(
-            '[ANI_INVALID_OPTIONS] [Clock] configure() takes { lagThreshold, maxDeltaTime }. Did you mean { maxDeltaTime: 0.2 }?'
-        )
-        expect(() =>
-            time.configure({ unknown: true, lagThreshold: -1 } as never)
-        ).toThrowError(
-            '[ANI_INVALID_OPTIONS] [Clock] configure() received unknown option "unknown". configure takes { lagThreshold, maxDeltaTime }.'
-        )
         expect(() =>
             time.configure({ lagThreshold: Number.NaN, maxDeltaTime: -1 })
         ).toThrowError(

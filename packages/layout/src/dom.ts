@@ -24,7 +24,6 @@ export function readOffsetSize(
     return into
 }
 
-/** Local layout offsets used only by the held rebase/support path. */
 /**
  * The quantum of the held re-layout read (§5.10, §12; O7): a hold tells a
  * layout move from a screen shift by `offsetLeft`/`offsetTop`, which are
@@ -34,6 +33,7 @@ export function readOffsetSize(
  */
 export const HOLD_OFFSET_QUANTUM = 1
 
+/** Local layout offsets used only by the held rebase/support path. */
 export function readLayoutOffsets(element: HTMLElement): [number, number] {
     return [element.offsetLeft, element.offsetTop]
 }
@@ -117,6 +117,8 @@ export interface Measured {
 
 const IDENTITY_MATRIX = { a: 1, d: 1, e: 0, f: 0 }
 const ZERO: Len = { px: 0, pct: 0 }
+const NO_TRANSLATE = [ZERO, ZERO] as const
+const UNIT_SCALE = [1, 1] as const
 const RADIUS_PROPERTIES = [
     'border-top-left-radius',
     'border-top-right-radius',
@@ -132,6 +134,7 @@ function parseLen(token: string): Len | null {
     return null
 }
 
+/** The components of a computed value: split on spaces outside parentheses. */
 function cssComponents(value: string): string[] {
     const parts: string[] = []
     let depth = 0
@@ -150,8 +153,8 @@ function cssComponents(value: string): string[] {
     return parts
 }
 
-/** A computed radius length, including linear calc(px ± %). */
-function parseRadiusLen(token: string): Len | null {
+/** A computed length, including linear calc(px ± %). */
+function parseCalcLen(token: string): Len | null {
     const direct = parseLen(token)
     if (direct) return direct
     if (!token.startsWith('calc(') || !token.endsWith(')')) return null
@@ -175,7 +178,7 @@ function parseRadiusLen(token: string): Len | null {
 }
 
 function parseTranslate(value: string): readonly [Len, Len] | null {
-    if (value === 'none') return [ZERO, ZERO]
+    if (value === 'none') return NO_TRANSLATE
     const parts = value.split(' ')
     if (parts.length > 3) return null
     const x = parseLen(parts[0]!)
@@ -186,19 +189,19 @@ function parseTranslate(value: string): readonly [Len, Len] | null {
 }
 
 function parseScale(value: string): readonly [number, number] | null {
-    if (value === 'none') return [1, 1]
-    const parts = value
-        .split(' ')
-        .map((part) =>
-            part.endsWith('%')
-                ? Number.parseFloat(part) / 100
-                : Number.parseFloat(part)
-        )
-    if (parts.length > 3 || parts.some((n) => !Number.isFinite(n))) return null
-    const x = parts[0]!
-    const y = parts[1] ?? x
-    if ((parts[2] ?? 1) !== 1) return null
-    return [x, y]
+    if (value === 'none') return UNIT_SCALE
+    const parts = value.split(' ')
+    if (parts.length > 3) return null
+    const x = factorOf(parts[0]!)
+    const y = parts[1] === undefined ? x : factorOf(parts[1])
+    if (parts[2] !== undefined && factorOf(parts[2]) !== 1) return null
+    return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
+}
+
+/** A computed scale factor: a number or a percentage. */
+function factorOf(part: string): number {
+    const n = Number.parseFloat(part)
+    return part.endsWith('%') ? n / 100 : n
 }
 
 function isZeroAngle(value: string): boolean {
@@ -246,9 +249,8 @@ function radiiFromStyle(style: CSSStyleDeclaration): Len[] {
     const radii: Len[] = []
     for (const property of RADIUS_PROPERTIES) {
         const parts = cssComponents(style.getPropertyValue(property))
-        const x = parseRadiusLen(parts[0]!) ?? ZERO
-        const y =
-            parts[1] === undefined ? x : (parseRadiusLen(parts[1]) ?? ZERO)
+        const x = parseCalcLen(parts[0]!) ?? ZERO
+        const y = parts[1] === undefined ? x : (parseCalcLen(parts[1]) ?? ZERO)
         radii.push(x, y)
     }
     return radii
@@ -287,7 +289,6 @@ export function readRadius(
     )
 }
 
-/** Whether a transition (configured or running) or a CSS animation drives `translate` or `scale`. */
 const NO_TIME = /^(0s,\s*)*0s$/
 
 /** A transition configured on `translate`/`scale` (or `all`) would animate layout's own writes. */
@@ -298,10 +299,6 @@ function transitionsConfigured(style: CSSStyleDeclaration): boolean {
     ) {
         return false
     }
-    return transitionsOwned(style)
-}
-
-function transitionsOwned(style: CSSStyleDeclaration): boolean {
     const properties = style.transitionProperty.split(',').map((p) => p.trim())
     const durations = style.transitionDuration.split(',').map((d) => px(d))
     const delays = style.transitionDelay.split(',').map((d) => px(d))
@@ -397,28 +394,6 @@ export function viewportBox(doc: Document): Box {
     }
 }
 
-/** A computed `transform-origin` component's percentage (`calc()` included). */
-function percentOf(token: string): number | null {
-    if (!token.startsWith('calc(')) {
-        const value = Number.parseFloat(token)
-        if (!Number.isFinite(value)) return null
-        return token.endsWith('%') ? value / 100 : 0
-    }
-    let sign = 1
-    let pct = 0
-    for (const part of token.slice(5, -1).trim().split(/\s+/)) {
-        if (part === '+' || part === '-') {
-            sign = part === '+' ? 1 : -1
-            continue
-        }
-        const value = Number.parseFloat(part)
-        if (!Number.isFinite(value)) return null
-        if (part.endsWith('%')) pct += (sign * value) / 100
-        sign = 1
-    }
-    return pct
-}
-
 /**
  * The percentage part of each origin axis from the computed value: the
  * resolved `transformOrigin` is px only, the Typed OM keeps percentages.
@@ -430,24 +405,8 @@ function originPercents(
     const value = String(
         element.computedStyleMap().get('transform-origin') ?? ''
     )
-    // components split on spaces outside parentheses
-    const tokens: string[] = []
-    let depth = 0
-    let current = ''
-    for (const ch of value) {
-        if (ch === '(') depth += 1
-        if (ch === ')') depth -= 1
-        if (ch === ' ' && depth === 0) {
-            if (current) tokens.push(current)
-            current = ''
-        } else {
-            current += ch
-        }
-    }
-    if (current) tokens.push(current)
-    const x = tokens[0] === undefined ? null : percentOf(tokens[0])
-    const y = tokens[1] === undefined ? null : percentOf(tokens[1])
-    return x === null || y === null ? null : [x, y]
+    const [x, y] = cssComponents(value).map(parseCalcLen)
+    return x && y ? [x.pct, y.pct] : null
 }
 
 /** An element's own computed 2D translate and scale, and the scale/translate part of its `transform`. */
@@ -543,8 +502,8 @@ export function measure(
     const parsed = typeof transform === 'string' ? null : transform
     return {
         unsupported,
-        translate: parsed?.translate ?? [ZERO, ZERO],
-        scale: parsed?.scale ?? [1, 1],
+        translate: parsed?.translate ?? NO_TRANSLATE,
+        scale: parsed?.scale ?? UNIT_SCALE,
         matrix: parsed?.matrix ?? IDENTITY_MATRIX,
         origin: [originX, originY],
         originPct: snapsReference ? originPercents(element) : null,
@@ -581,8 +540,8 @@ export interface FlatTree {
     readonly passed: Set<ShadowRoot> | null
 }
 
-/** The flat tree of one pass over `roots`; `passed` collects the shadow roots its walks enter. */
 const EMPTY_SLOTS: ReadonlyMap<Node, HTMLSlotElement> = new Map()
+/** The flat tree of one pass over `roots`; `passed` collects the shadow roots its walks enter. */
 export function flatTree(
     roots: KnownRoots,
     passed: Set<ShadowRoot> | null = null

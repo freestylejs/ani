@@ -99,22 +99,17 @@ describe('View Transition motion policy', () => {
     })
 
     it.each([
-        { type: 'spring', duration: 0.4, bounce: 0.3 },
         { duration: -1 },
         { duration: Number.NaN },
         { duration: Number.POSITIVE_INFINITY },
-        { delay: 0.1 },
-        { bounce: 0.2 },
-    ])('rejects unsupported/invalid motion before side effects: %j', async (motion) => {
+    ])('rejects invalid motion before side effects: %j', async (motion) => {
         const update = vi.fn()
-        await expect(
-            viewTransition(update, { motion: motion as never })
-        ).rejects.toMatchObject({
+        await expect(viewTransition(update, { motion })).rejects.toMatchObject({
             code: 'ANI_INVALID_OPTIONS',
         })
         expect(update).not.toHaveBeenCalled()
         expect(start).not.toHaveBeenCalled()
-        expect(() => retimeViewTransition(motion as never)).toThrow()
+        expect(() => retimeViewTransition(motion)).toThrow()
         expect(animations).not.toHaveBeenCalled()
     })
 

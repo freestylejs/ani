@@ -11,6 +11,7 @@ import {
     STILL_IDENTITY,
 } from '../geometry'
 import {
+    fadeEnded,
     fadeOpacity,
     type Layer,
     poseMotion,
@@ -31,6 +32,29 @@ import type {
     Participant,
     Timeline,
 } from './model'
+
+/** Puts a drive at rest on `a`: no track, still projected under what moves around it. */
+function rest(d: Drive, a: Box | null, now: number): void {
+    d.kind = 'static'
+    d.track = null
+    d.timeline = null
+    d.target = a
+    d.elapsed = 0
+    d.origin = now
+}
+
+/** A participant's size with no frame to draw it: its hold's, else its A's. */
+function restSize({
+    hold,
+    geometry,
+}: Participant): { readonly w: number; readonly h: number } | null {
+    return hold ? { w: hold.size.w, h: hold.size.h } : (geometry?.a ?? null)
+}
+
+/** Whether any node of a frame still needs the clock. */
+function needsClock(nodes: readonly FrameNode[]): boolean {
+    return nodes.some(({ p }) => p.drive !== null && p.drive.kind !== 'held')
+}
 
 /** A hold whose direct manipulation or landing is still live (§5.10). */
 function isLiveHold(hold: DriveHold | null | undefined): hold is DriveHold {
@@ -63,6 +87,7 @@ function isIdentityMap(m: Map2): boolean {
 
 /** The inner map `Q` (§3.2) as a pose: authored translate/scale with a presence matrix. */
 function innerPose(au: Authored, m: Matrix): Pose {
+    if (au === IDENTITY_POSE && sameMatrix(m, IDENTITY_MATRIX)) return au
     return {
         tx: au.tx + au.sx * m.e,
         ty: au.ty + au.sy * m.f,
@@ -379,11 +404,6 @@ function keptGeometry(was: Geometry, now: Geometry, a: Box): Geometry {
     return { ...now, a, box: mapBox(inner, css), inner, matrix: was.matrix }
 }
 
-function fadeEnded(fade: DriveFade): boolean {
-    return fade.elapsed >= fade.law.duration
-}
-
-/** Current opacity of a running fade layer, sampled for reversal continuity. */
 function currentFadeOpacity(fade: DriveFade): number {
     return fadeOpacity({
         role: fade.role,
@@ -407,8 +427,11 @@ export {
     isIdentityMap,
     isLiveHold,
     keptGeometry,
+    needsClock,
     ownLive,
     rebased,
+    rest,
+    restSize,
     runs,
     sameMatrix,
     secondComponent,

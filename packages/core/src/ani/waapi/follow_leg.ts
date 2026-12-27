@@ -87,9 +87,7 @@ function runKey(
     if (
         motion.kind !== 'spring' ||
         motion.delay !== undefined ||
-        motion.reduced !== undefined ||
-        typeof motion.spring !== 'object' ||
-        motion.spring === null
+        motion.reduced !== undefined
     )
         return null
     let id = springIds.get(motion.spring)
@@ -525,12 +523,12 @@ export class FollowLeg<S extends Slot = Slot> implements StatefulLeg {
             // the browser had not resolved the start: it starts a pending
             // play at the next frame's time, from the time it held
             (this.#playedAt === null ? null : this.#playedAt - this.#hold)
-        if (start !== null) {
-            clock.startTime = start
-        } else {
+        if (start === null) {
             // the start is still pending: hold at the leg's time and play
             clock.currentTime = (timer && msOf(timer.currentTime)) ?? 0
             clock.play()
+        } else {
+            clock.startTime = start
         }
         return clock
     }

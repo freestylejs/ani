@@ -34,16 +34,22 @@ export function staleReports(
     staleReportedAt: number[],
     config: { readonly threshold: number }
 ): void {
+    if (!read.stale) return
     const { list, parents } = entry.topology
-    const { rects, offsets, geometry, unmeasured } = entry.scratch
-    const lastBoxes = read.stale ? entry.scratch.lastBoxes : null
-    const lastGeometry = read.stale ? entry.scratch.lastGeometry : null
-    const lastParent = read.stale ? entry.scratch.lastParent : null
-    const bounds = entry.scratch.bounds
+    const {
+        rects,
+        offsets,
+        geometry,
+        unmeasured,
+        lastBoxes,
+        lastGeometry,
+        lastParent,
+        bounds,
+    } = entry.scratch
     /** The last known box of an undriven node (§4.4). */
     const lastKnownOf = (i: number): Box | null =>
         (entry.fresh ? null : entry.cap?.rects.get(list[i]!)) ??
-        lastBoxes?.[i] ??
+        lastBoxes[i] ??
         null
     /**
      * `β_π` (§4.4): how far the parent participant's local frame moved
@@ -81,12 +87,11 @@ export function staleReports(
         return value
     }
     const ownBound = (i: number): number => {
-        const p = list[i]!
         const parent = parents[i]!
-        const was = lastGeometry?.[i]
+        const was = lastGeometry[i]
         const g = geometry[i]
         const parentNow = parent >= 0 ? list[parent]! : null
-        if (!g || !was || lastParent?.[i] !== parentNow) {
+        if (!g || !was || lastParent[i] !== parentNow) {
             return Number.POSITIVE_INFINITY
         }
         /** The node's CSS box relative to its parent's, in its parent's local frame. */
@@ -101,21 +106,21 @@ export function staleReports(
                 h: css.h,
             }
         }
-        const gp = parent >= 0 ? geometry[parent] : null
-        const wasParent = parent >= 0 ? lastGeometry![parent] : null
+        const gp = parent >= 0 ? geometry[parent]! : null
+        const wasParent = parent >= 0 ? lastGeometry[parent]! : null
         if (parent >= 0 && (!gp || !wasParent)) {
             return Number.POSITIVE_INFINITY
         }
-        const now = local(g, gp ?? null)
-        const then = local(was, wasParent ?? null)
-        const pose = read.engine.poses.get(p) ?? IDENTITY_POSE
+        const now = local(g, gp)
+        const then = local(was, wasParent)
+        const pose = read.engine.poses.get(list[i]!) ?? IDENTITY_POSE
         let parentInput: ScreenBoundInput['parent'] = null
         if (parent >= 0) {
             const [ow, oh] = offsets[parent]!
             const exact =
                 ow > 1 && oh > 1 ? null : borderSize(read.styleOf(parent))
             parentInput = {
-                rect: { w: rects[parent]!.w, h: rects[parent]!.h },
+                rect: rects[parent]!,
                 size: {
                     w: ow > 1 ? ow - 1 : (exact?.[0] ?? 0),
                     h: oh > 1 ? oh - 1 : (exact?.[1] ?? 0),
@@ -129,71 +134,69 @@ export function staleReports(
                 w: now.w - then.w,
                 h: now.h - then.h,
             },
-            pose: { sx: pose.sx, sy: pose.sy },
-            origin: { fx: g.fx, fy: g.fy },
+            pose,
+            origin: g,
             parent: parentInput,
             frame: frameOf(i),
         })
     }
 
-    if (read.stale) {
-        // §4.4: every node without a valid B that may have jumped is
-        // reported, once
-        const reported = list.map(() => false)
-        const already = new Set(snapped.map((s) => s.element))
-        read.result.actions.forEach((action, i) => {
-            const p = list[i]!
-            const node = read.nodes[i]!
-            if (!unmeasured[i] || already.has(p.element) || node.skip) return
-            const r = read.reexpress[i]
-            if (action.kind === 'keep') {
-                reported[i] = staleReported(
-                    {
-                        driven: true,
-                        a: node.a,
-                        lastKnown: null,
-                        bound: r ? boundOf(i) : Number.POSITIVE_INFINITY,
-                        translationExact: r?.exact ?? false,
-                    },
-                    config.threshold,
-                    () => 0
-                )
-            } else if (action.kind !== 'follow') {
-                reported[i] = staleReported(
-                    {
-                        driven: false,
-                        a: node.a,
-                        // the aged capture's box; with a fresh capture
-                        // this node is judged as if it had none
-                        lastKnown: lastKnownOf(i),
-                        bound: 0,
-                        translationExact: true,
-                    },
-                    config.threshold,
-                    (from, to) =>
-                        moved(from, to, {
-                            mode: node.mode,
-                            anchor: null,
-                            fx: node.fx,
-                            fy: node.fy,
-                        })
-                )
-            }
-        })
-        // a continuing crossfade follower is drawn at its lead
-        read.result.actions.forEach((action, i) => {
-            if (
-                action.kind === 'follow' &&
-                !already.has(list[i]!.element) &&
-                reported[action.lead]
-            ) {
-                reported[i] = true
-            }
-        })
-        list.forEach((p, i) => {
-            if (!reported[i]) return
-            staleReportedAt.push(i)
-            snapped.push({ element: p.element, reason: 'stale' })
-        })
-    }
+    // §4.4: every node without a valid B that may have jumped is
+    // reported, once
+    const reported = list.map(() => false)
+    const already = new Set(snapped.map((s) => s.element))
+    read.result.actions.forEach((action, i) => {
+        const p = list[i]!
+        const node = read.nodes[i]!
+        if (!unmeasured[i] || already.has(p.element) || node.skip) return
+        const r = read.reexpress[i]
+        if (action.kind === 'keep') {
+            reported[i] = staleReported(
+                {
+                    driven: true,
+                    a: node.a,
+                    lastKnown: null,
+                    bound: r ? boundOf(i) : Number.POSITIVE_INFINITY,
+                    translationExact: r?.exact ?? false,
+                },
+                config.threshold,
+                () => 0
+            )
+        } else if (action.kind !== 'follow') {
+            reported[i] = staleReported(
+                {
+                    driven: false,
+                    a: node.a,
+                    // the aged capture's box; with a fresh capture
+                    // this node is judged as if it had none
+                    lastKnown: lastKnownOf(i),
+                    bound: 0,
+                    translationExact: true,
+                },
+                config.threshold,
+                (from, to) =>
+                    moved(from, to, {
+                        mode: node.mode,
+                        anchor: null,
+                        fx: node.fx,
+                        fy: node.fy,
+                    })
+            )
+        }
+    })
+    // a continuing crossfade follower is drawn at its lead
+    read.result.actions.forEach((action, i) => {
+        if (
+            action.kind === 'follow' &&
+            !already.has(list[i]!.element) &&
+            reported[action.lead]
+        ) {
+            reported[i] = true
+        }
+    })
+    list.forEach((p, i) => {
+        if (!reported[i]) return
+        staleReportedAt.push(i)
+        snapped.push({ element: p.element, reason: 'stale' })
+    })
 }

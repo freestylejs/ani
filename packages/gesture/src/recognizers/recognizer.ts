@@ -4,17 +4,14 @@
  * surface stays frozen. Exported for typing; subclassing is unsupported.
  */
 import type { GestureEvent } from '../types'
-import { type RecognizerCore, type RecognizerState, registerCore } from './core'
+import { type AnyCore, cores, type RecognizerState } from './core'
 import type { RecognizerOptions } from './options'
 
 export abstract class Recognizer<
     E,
     O extends RecognizerOptions<E> = RecognizerOptions<E>,
 > {
-    readonly #core: RecognizerCore<
-        GestureEvent,
-        RecognizerOptions<GestureEvent>
-    >
+    readonly #core: AnyCore
 
     /**
      * Binds the recognizer to one element; `null` detaches on a microtask, and
@@ -24,13 +21,9 @@ export abstract class Recognizer<
     readonly attach: (element: Element | null) => void
 
     protected constructor(core: object) {
-        const typed = core as RecognizerCore<
-            GestureEvent,
-            RecognizerOptions<GestureEvent>
-        >
-        this.#core = typed
-        registerCore(this, typed)
-        this.attach = (element) => typed.attach(element)
+        this.#core = core as AnyCore
+        cores.set(this, this.#core)
+        this.attach = (element) => this.#core.attach(element)
     }
 
     get state(): RecognizerState {

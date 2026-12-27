@@ -2,18 +2,10 @@ import {
     type Resolver,
     type WaapiFollower,
     type WaapiFollowOptions,
-    type WaapiFollowTarget,
     waapiFollow,
 } from '@freestylejs/ani-core'
-import { createStyleSheet } from '@freestylejs/ani-core/adapter'
-import {
-    type ComputedRef,
-    computed,
-    getCurrentScope,
-    onScopeDispose,
-    type StyleValue,
-} from 'vue'
-import { createElementBinder, type ElementRef, withResolver } from './element'
+import type { ComputedRef, StyleValue } from 'vue'
+import { bindOwned, createInitialStyle, type ElementRef } from './element'
 
 /**
  * Native follower bound to an element: `<div :ref="ref" :style="style">`.
@@ -38,17 +30,7 @@ export function useWaapiFollow<G extends Record<string, number>>(
     const follower = waapiFollow(initial, followOptions)
     // a Vue ref resolves to an element (a component to its root element),
     // which is what a native animation targets
-    const binder = createElementBinder((target) =>
-        follower.bind(target as WaapiFollowTarget, withResolver(resolver))
-    )
-    const style = computed(() => createStyleSheet(initial, resolver))
-
-    if (getCurrentScope()) {
-        onScopeDispose(() => {
-            binder.dispose()
-            follower.dispose()
-        })
-    }
-
-    return { ref: binder.set, style, follower }
+    const ref = bindOwned(follower, resolver)
+    const style = createInitialStyle({ initialValue: initial, resolver })
+    return { ref, style, follower }
 }

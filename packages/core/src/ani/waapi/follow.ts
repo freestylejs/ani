@@ -7,7 +7,6 @@ import {
     type FollowTolerance,
     mergeFollowRecord,
     parseFollowInitial,
-    resolveFollowReducedMotion,
     resolveFollowSpring,
     resolveFollowTolerance,
     validateFollowRecord,
@@ -219,16 +218,13 @@ class WaapiFollowerImpl<G extends Record<string, number>>
         this.#target = parsed.value
         this.#motion = {
             kind: 'spring',
-            spring: resolveFollowSpring(options.spring, 'waapiFollow'),
+            spring: resolveFollowSpring(options.spring),
         }
         this.#tolerance = resolveFollowTolerance(
             options.tolerance,
             'waapiFollow'
         )
-        this.#reducedMotion = resolveFollowReducedMotion(
-            options.reducedMotion,
-            'waapiFollow'
-        )
+        this.#reducedMotion = options.reducedMotion ?? 'jump'
         this.#policy = resolveRetarget(options.retarget, this.#keys)
         this.#compose = options.retarget === 'compose'
         this.#translate = new TranslateFormat(this.#keys)
@@ -587,11 +583,7 @@ function keyframeLimits(
 ): readonly number[] | null {
     if (tolerance === undefined) tolerance = DEFAULT_KEYFRAME_TOLERANCE
     if (tolerance === 0) return null
-    if (
-        typeof tolerance !== 'number' ||
-        !Number.isFinite(tolerance) ||
-        tolerance < 0
-    ) {
+    if (!Number.isFinite(tolerance) || tolerance < 0) {
         throw createAniError(
             TypeError,
             'ANI_INVALID_OPTIONS',

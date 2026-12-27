@@ -3,7 +3,6 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
     type ValuesOf,
 } from '@freestylejs/ani-core/adapter'
@@ -16,7 +15,7 @@ import type {
     Options,
 } from '@freestylejs/ani-core/next'
 import type { CSSProperties } from 'react'
-import { createElementRef, type ElementRef } from '../ani/bind_ref'
+import type { ElementRef } from '../ani/bind_ref'
 import {
     useIsoInsertionEffect,
     useIsoLayoutEffect,
@@ -59,11 +58,16 @@ export interface AniItems<P extends string = never> {
     part(name: P, index: number): AniElement
 }
 
-/** A value and what its elements are given: one object as long as the value lives. */
-interface Made<T> {
-    readonly link: ComponentLink
-    readonly bound: T
-    dispose(): void
+/** What a value is given for its elements. */
+type Given<T> = { -readonly [K in keyof T]: T[K] }
+
+/** Shows an item on the element it is given, until it is given another or none. */
+function refOf(link: ComponentLink, index?: number, name?: string): ElementRef {
+    let leave: (() => void) | null = null
+    return (element) => {
+        leave?.()
+        leave = element && link.attach(element, index, name)
+    }
 }
 
 const elementOf = (
@@ -71,7 +75,7 @@ const elementOf = (
     index?: number,
     name?: string
 ): AniElement => ({
-    ref: createElementRef((element) => link.attach(element, index, name)),
+    ref: refOf(link, index, name),
     style: link.style(index, name) as CSSProperties,
 })
 
@@ -81,17 +85,36 @@ function perIndex<T>(make: (index: number) => T): (index: number) => T {
     return (index) => (made[index] ??= make(index))
 }
 
-function useLinked<T>(make: () => Made<T>, said: object, initial: unknown): T {
-    const { value: made, slot } = useOwned(make, [])
-    const { link } = made
+/** What an effect of a render has to say something new of. */
+interface SaidOfAny extends Shown<unknown, string> {
+    readonly to?: unknown
+    readonly transition?: unknown
+}
+
+/** `each`: every render has something to say, since elements came or went. */
+function useLinked(
+    make: () => ComponentLink,
+    said: object,
+    initial: unknown,
+    each: boolean
+): object {
+    const slot = useOwned(make)
+    const link = slot.value
+    const { to, transition, render, parts }: SaidOfAny = said
     link.renders(said, initial)
     // before the elements of the commit have their refs, and after
-    useIsoInsertionEffect(() => link.commits(said))
+    useIsoInsertionEffect(() => link.commits(said), [link, render, parts])
     // after the elements of the commit have their refs
-    useIsoLayoutEffect(() => {
-        if (!slot.disposed) link.say(said)
-    })
-    return made.bound
+    useIsoLayoutEffect(
+        () => {
+            if (!slot.disposed) link.say(said)
+        },
+        // the functions of a goal may answer something else each time
+        each
+            ? undefined
+            : [slot, to, transition, render, parts, link.asks && said]
+    )
+    return link.core
 }
 
 /**
@@ -112,28 +135,30 @@ export function useAni<const I extends Initial, P extends string = never>(
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
     return useLinked(
         () => {
-            const made = value(
-                initial,
-                optionsOf(options) as Options<ValuesOf<I>>
-            )
+            const made = value(initial, options as Options<ValuesOf<I>>)
             const link = new Link(made, options)
             let parts: Map<string, AniElement> | null = null
-            const bound = Object.assign(made, elementOf(link), {
-                part(name: string) {
-                    parts ??= new Map()
-                    let part = parts.get(name)
-                    if (part === undefined) {
-                        part = elementOf(link, 0, name)
-                        parts.set(name, part)
-                    }
-                    return part
-                },
-            })
-            return { link, bound, dispose: () => link.dispose() }
+            const bound = made as object as Given<
+                AniElement & { part(name: string): AniElement }
+            >
+            // one by one: an engine makes the object faster than by a copy
+            bound.ref = refOf(link)
+            bound.style = link.style() as CSSProperties
+            bound.part = (name) => {
+                parts ??= new Map()
+                let part = parts.get(name)
+                if (part === undefined) {
+                    part = elementOf(link, 0, name)
+                    parts.set(name, part)
+                }
+                return part
+            }
+            return link
         },
         options,
-        initial
-    ) as unknown as ReturnType<typeof useAni<I, P>>
+        initial,
+        false
+    ) as ReturnType<typeof useAni<I, P>>
 }
 
 /**
@@ -153,29 +178,24 @@ export function useAniList<const I extends Initial, P extends string = never>(
 ): AniList<ValuesOf<I>> & AniItems<P> {
     return useLinked(
         () => {
-            const made = list(
-                initial,
-                optionsOf(options) as Options<ValuesOf<I>>
-            )
+            const made = list(initial, options as Options<ValuesOf<I>>)
             const link = new ListLink(made, options)
             const parts = new Map<string, (index: number) => AniElement>()
-            const bound = Object.assign(made, {
-                ref: perIndex((index) =>
-                    createElementRef((element) => link.attach(element, index))
-                ),
-                style: (index: number) => link.style(index),
-                part(name: string, index: number) {
-                    let part = parts.get(name)
-                    if (part === undefined) {
-                        part = perIndex((i) => elementOf(link, i, name))
-                        parts.set(name, part)
-                    }
-                    return part(index)
-                },
-            })
-            return { link, bound, dispose: () => link.dispose() }
+            const bound = made as object as Given<AniItems<string>>
+            bound.ref = perIndex((index) => refOf(link, index))
+            bound.style = (index) => link.style(index) as CSSProperties
+            bound.part = (name, index) => {
+                let part = parts.get(name)
+                if (part === undefined) {
+                    part = perIndex((i) => elementOf(link, i, name))
+                    parts.set(name, part)
+                }
+                return part(index)
+            }
+            return link
         },
         options,
-        initial
-    ) as unknown as AniList<ValuesOf<I>> & AniItems<P>
+        initial,
+        true
+    ) as AniList<ValuesOf<I>> & AniItems<P>
 }

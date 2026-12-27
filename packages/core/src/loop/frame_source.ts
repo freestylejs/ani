@@ -17,15 +17,12 @@ export function sourceOf(
     request: FrameRequest,
     cancel: FrameCancel | undefined
 ): FrameSource {
-    if (
-        armed &&
+    return armed !== null &&
         armed.owner === owner &&
         armed.request === request &&
         armed.cancel === cancel
-    ) {
-        return armed
-    }
-    return { owner, request, cancel }
+        ? armed
+        : { owner, request, cancel }
 }
 
 export function resolveFrameSource(
@@ -71,28 +68,20 @@ export function isFrameStale(
     armedAt: number,
     now: (() => number) | undefined
 ): boolean {
-    if (
-        !armed ||
-        armed.request !== source.request ||
-        armed.owner !== source.owner
-    ) {
-        return true
-    }
-    return frameNow(now) - armedAt > STALE_FRAME_MS
+    return (
+        armed?.request !== source.request ||
+        armed.owner !== source.owner ||
+        frameNow(now) - armedAt > STALE_FRAME_MS
+    )
 }
 
 export function requestFrame(
     source: FrameSource,
     callback: (timestamp: number) => void
 ): number {
-    return source.owner
-        ? source.request.call(source.owner, callback)
-        : source.request(callback)
+    return source.request.call(source.owner, callback)
 }
 
 export function cancelFrame(source: FrameSource, id: number): void {
-    const cancel = source.cancel
-    if (!cancel) return
-    if (source.owner) cancel.call(source.owner, id)
-    else cancel(id)
+    source.cancel?.call(source.owner, id)
 }

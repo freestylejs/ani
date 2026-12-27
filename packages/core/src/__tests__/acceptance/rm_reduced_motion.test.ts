@@ -135,21 +135,6 @@ describe('RM: follow', () => {
         expect(follower.value.x).toBeLessThan(100)
         follower.dispose()
     })
-
-    it('F3: maxDuration is rejected for a follower', () => {
-        const m = reduced()
-        let error: unknown
-        try {
-            a.follow({ x: 0 }, {
-                clock: m.clock,
-                reducedMotion: { maxDuration: 1 },
-            } as never)
-        } catch (e) {
-            error = e
-        }
-        expect(error).toBeInstanceOf(TypeError)
-        expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
-    })
 })
 
 describe('RM: createStates', () => {

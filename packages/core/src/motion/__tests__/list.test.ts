@@ -254,4 +254,37 @@ describe('ani.list', () => {
             near(+es[2]!.style.left, l.value[2]!.x)
         }
     })
+
+    it('many timelines of one list start, wait, go on and end each by itself', async () => {
+        const COUNT = 60
+        const b = bench(),
+            l = ani.list({ x: 0 }, { count: COUNT, clock: b.clock })
+        const first = l.value.map((_, i) => l.at(i).to({ x: 100 }, line(1)))
+        b.run(0.5)
+        // every third goes another way, every fifth waits
+        const second = first.map((_, i) =>
+            i % 3 === 0 ? l.at(i).to({ x: 0 }, line(1)) : null
+        )
+        for (let i = 0; i < COUNT; i += 5) (second[i] ?? first[i]!).pause()
+        for (let i = 0; i < COUNT; i++) near(l.at(i).value.x, 50)
+        b.run(0.5)
+        for (let i = 0; i < COUNT; i++) {
+            const x = i % 5 === 0 ? 50 : i % 3 === 0 ? 25 : 100
+            near(l.at(i).value.x, x)
+            near(l.value[i]!.x, x)
+            is(l.at(i).target.x, i % 3 === 0 ? 0 : 100)
+        }
+        // those that waited go on, last one first
+        for (let i = COUNT - 5; i >= 0; i -= 5) (second[i] ?? first[i]!).play()
+        b.run(1.1)
+        for (let i = 0; i < COUNT; i++)
+            near(l.at(i).value.x, i % 3 === 0 ? 0 : 100)
+        const ends = await Promise.all(
+            [...first, ...second.filter((run) => run !== null)].map(
+                (run) => run.finished
+            )
+        )
+        is(ends.filter((end) => end === 'interrupted').length, COUNT / 3)
+        is(b.idle, true)
+    })
 })

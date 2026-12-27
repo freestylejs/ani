@@ -1,71 +1,30 @@
-import type { Participant } from '../model'
-
-interface DisposalParticipants {
-    readonly closed: boolean
-    close(): void
-    releaseAll(dropRoot: (p: Participant) => void): void
-}
-
-interface DisposalRoots {
-    dropRoot(p: Participant): void
-    reset(): void
-    disarm(): void
-}
-
-interface DisposalTree {
-    disconnect(): void
-}
-
-interface DisposalDev {
-    dispose(): void
-}
-
-interface DisposalCapture {
-    discard(): void
-}
-
-interface DisposalFrame {
-    clear(): void
-}
-
-interface DisposalHistory {
-    clear(): void
-}
-
-interface DisposalWrites {
-    clearRestingStyles(): void
-}
-
-interface DisposalRuns {
-    endTouching(): void
-}
-
-interface DisposalRetention {
-    releaseScratch(): void
-}
-
-interface DisposalStats {
-    tracks: number
-}
-
-interface DisposalEnding {
-    end(status: 'disposed'): void
-}
+import type { LayoutDevChecks } from '../../dev'
+import type { FrameList } from '../execution/frame_list'
+import type { LeadHistory } from '../ledger/leads'
+import type { Participants } from '../ledger/participants'
+import type { ReadCounts } from '../ledger/read_stats'
+import type { RunLedger } from '../ledger/runs'
+import type { OwnedWrites } from '../ledger/writes'
+import type { CaptureController } from '../read/capture'
+import type { RootWatch } from '../read/root_watch'
+import type { TreeReader } from '../read/tree'
+import type { ScopeEnding } from './ending'
+import type { ScratchRetention } from './retention'
 
 interface DisposalPorts {
-    readonly participants: DisposalParticipants
-    readonly roots: DisposalRoots
-    readonly tree: DisposalTree
-    readonly dev: DisposalDev | null
-    readonly capture: DisposalCapture
-    readonly frame: DisposalFrame
-    readonly history: DisposalHistory
-    readonly writes: DisposalWrites
-    readonly runs: DisposalRuns
-    readonly retention: DisposalRetention
-    readonly stats: DisposalStats
+    readonly participants: Pick<Participants, 'closed' | 'close' | 'releaseAll'>
+    readonly roots: Pick<RootWatch, 'dropRoot' | 'reset' | 'disarm'>
+    readonly tree: Pick<TreeReader, 'disconnect'>
+    readonly dev: Pick<LayoutDevChecks, 'dispose'> | null
+    readonly capture: Pick<CaptureController, 'discard'>
+    readonly frame: Pick<FrameList, 'clear'>
+    readonly history: Pick<LeadHistory, 'clear'>
+    readonly writes: Pick<OwnedWrites, 'clearRestingStyles'>
+    readonly runs: Pick<RunLedger, 'endTouching'>
+    readonly retention: Pick<ScratchRetention, 'releaseScratch'>
+    readonly stats: Pick<ReadCounts, 'tracks'>
     readonly unregister: () => void
-    readonly ending: DisposalEnding
+    readonly ending: Pick<ScopeEnding, 'end'>
 }
 
 /**
@@ -80,32 +39,46 @@ export class ScopeDisposal {
     }
 
     dispose(): void {
-        if (this.#ports.participants.closed) return
+        const {
+            capture,
+            dev,
+            ending,
+            frame,
+            history,
+            participants,
+            retention,
+            roots,
+            runs,
+            stats,
+            tree,
+            writes,
+        } = this.#ports
+        if (participants.closed) return
         try {
-            this.#ports.ending.end('disposed')
+            ending.end('disposed')
         } finally {
-            this.#ports.participants.close()
+            participants.close()
             this.#ports.unregister()
-            this.#ports.capture.discard()
-            this.#ports.participants.releaseAll(this.#ports.roots.dropRoot)
-            this.#ports.roots.reset()
+            capture.discard()
+            participants.releaseAll(roots.dropRoot)
+            roots.reset()
             try {
-                this.#ports.tree.disconnect()
-                this.#ports.dev?.dispose()
+                tree.disconnect()
+                dev?.dispose()
             } catch {
                 // disposal still completes
             }
             try {
-                this.#ports.roots.disarm()
+                roots.disarm()
             } catch {
                 // disposal still completes
             }
-            this.#ports.frame.clear()
-            this.#ports.history.clear()
-            this.#ports.writes.clearRestingStyles()
-            this.#ports.runs.endTouching()
-            this.#ports.retention.releaseScratch()
-            this.#ports.stats.tracks = 0
+            frame.clear()
+            history.clear()
+            writes.clearRestingStyles()
+            runs.endTouching()
+            retention.releaseScratch()
+            stats.tracks = 0
         }
     }
 }

@@ -1,10 +1,8 @@
 // Owns clock timing options, frame-time arithmetic, and the captured frame time base.
-import {
-    assertConfigureOptions,
-    assertPositive,
-    assertTimeScale,
-} from './options'
+import { numericError } from '../error/numeric'
 import type { ClockTimingOptions } from './types'
+
+declare const __ANI_DEV__: boolean
 
 const DEFAULT_LAG_THRESHOLD = 1 / 2
 /**
@@ -13,6 +11,19 @@ const DEFAULT_LAG_THRESHOLD = 1 / 2
  */
 const ORDINARY_FRAME_LIMIT = 1 / 20
 const DEFAULT_FRAME = 1 / 60
+
+function assertPositive(name: string, value: number): number {
+    if (!(value > 0)) {
+        throw numericError(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[Clock] ${name} must be a positive number (Infinity allowed), received ${value}.`
+                : '',
+            value
+        )
+    }
+    return value
+}
 
 export class TimeBase {
     readonly #now: () => number
@@ -40,7 +51,16 @@ export class TimeBase {
     }
 
     public set scale(value: number) {
-        this.#scale = assertTimeScale(value)
+        if (!Number.isFinite(value) || value < 0) {
+            throw numericError(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[Clock] timeScale must be a finite number >= 0, received ${String(value)}.`
+                    : '',
+                value
+            )
+        }
+        this.#scale = value
     }
 
     /**
@@ -49,7 +69,6 @@ export class TimeBase {
      * nothing.
      */
     public configure(timing: ClockTimingOptions): void {
-        assertConfigureOptions(timing)
         const lag =
             timing.lagThreshold === undefined
                 ? this.#lagThreshold

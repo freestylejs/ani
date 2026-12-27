@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ani } from '..'
 import { Link } from '../link'
+import { styled } from '../link_face'
 import { ListLink } from '../link_list'
 import { watchLooks } from '../link_watch'
 import { bench, box, drawn, host, is, later, line, near } from './kit'
@@ -104,5 +105,18 @@ describe('what a component says of a value', () => {
         await later()
         expect(list.value).toHaveLength(0)
         link.dispose()
+    })
+})
+
+describe('styled', () => {
+    it('gives each value its own style, by a getter they share', () => {
+        const values = [1, 2].map((x) => ani.value({ x }))
+        values.forEach((value, i) => styled(value, () => i))
+        const [a, b] = values.map(
+            (value) => Object.getOwnPropertyDescriptor(value, 'style')!
+        )
+        expect(a!.get).toBe(b!.get)
+        expect(a!.enumerable).toBe(false)
+        expect(values.map((value) => (value as never)['style'])).toEqual([0, 1])
     })
 })

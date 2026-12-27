@@ -1,29 +1,23 @@
 import type { Animatable, AnimationClockInterface } from '@freestylejs/ani-core'
 import { DEV } from './env'
-import { invalidNumber } from './motion'
+import { invalidOptions } from './motion'
 
 /**
  * `maxExit` validated (ARCHITECTURE §9.6): a finite number of seconds ≥ 0 or
- * `Infinity`, else `ANI_INVALID_OPTIONS` (`TypeError` for a value that is not a
- * number, `RangeError` for a number out of range). `undefined` keeps the
- * caller's default.
+ * `Infinity`, else `ANI_INVALID_OPTIONS`. `undefined` keeps the caller's
+ * default.
  */
 export function resolveMaxExit(
     value: unknown,
     owner: string
 ): number | undefined {
-    if (value === undefined) return undefined
-    if (
-        typeof value === 'number' &&
-        (value === Infinity || (Number.isFinite(value) && value >= 0))
-    ) {
-        return value
-    }
-    throw invalidNumber(
+    const limit = value as number | undefined
+    if (limit === undefined || limit >= 0) return limit
+    throw invalidOptions(
+        'range',
         DEV
-            ? `${owner}: \`maxExit\` must be a finite number of seconds >= 0 or Infinity, received ${String(value)}.`
-            : '',
-        value
+            ? `${owner}: \`maxExit\` must be a finite number of seconds >= 0 or Infinity, received ${limit}.`
+            : ''
     )
 }
 

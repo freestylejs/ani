@@ -50,12 +50,12 @@ describe('public api surface', () => {
             'layoutWay',
             'normalizeRepeatCount',
             'noteOwnedWrite',
-            'optionsOf',
             'ownedWritesOf',
             'same',
             'sharedSpring',
             'styleNow',
             'styleOf',
+            'styled',
             'toIterationCount',
             'watchLooks',
         ])

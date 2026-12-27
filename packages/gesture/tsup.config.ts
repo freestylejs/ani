@@ -1,4 +1,6 @@
 import { defineConfig } from 'tsup'
+import { ownNames } from '../../scripts/tsup_names'
+import { numbers } from '../../scripts/tsup_numbers'
 
 const entry = {
     index: 'src/index.ts',
@@ -20,10 +22,17 @@ export default defineConfig((options) => [
         format: ['cjs', 'esm'],
         sourcemap: false,
         treeshake: true,
-        define: { __ANI_DEV__: 'false' },
+        define: {
+            __ANI_DEV__: 'false',
+            // the same number by a name a bundler writes in three letters
+            'Number.POSITIVE_INFINITY': 'Infinity',
+        },
         // fold the dead `if (false)` branches, so the shipped file itself
         // carries no development text (the release sentinel greps it)
         minifySyntax: true,
+        // the names of members nobody else says, in a letter or two
+        esbuildOptions: ownNames('gesture'),
+        esbuildPlugins: [numbers],
     },
     {
         entry,

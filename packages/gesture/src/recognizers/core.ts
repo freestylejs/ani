@@ -7,7 +7,7 @@
  */
 import { type ArenaMember, GestureArena } from '../arena/arena'
 import { Dispatch } from '../dispatch'
-import { relationCycle } from '../errors'
+import { invalidOptions, relationCycle } from '../errors'
 import { type PointerSample, SampleRing } from '../kinematics/velocity'
 import { type LeaseMember, TouchActionLease } from '../lease/lease'
 import { PressPromotion } from '../lease/promotion'
@@ -22,7 +22,6 @@ import type {
     Velocity,
 } from '../types'
 import type { RecognizerOptions } from './options'
-import { HANDLERS } from './validate'
 
 /** A recognizer's state (G-3.1). */
 export type RecognizerState =
@@ -39,30 +38,28 @@ const ZERO: Point = /*@__PURE__*/ Object.freeze({ x: 0, y: 0 })
 /** The live handlers {@link RecognizerCore} emits through. */
 type LiveHandler = 'onPress' | 'onBegin' | 'onChange'
 
-interface PointerState {
+/** Whether an option is a handler, also one cleared with `undefined`. */
+function isHandler(key: string, value: unknown): boolean {
+    return (
+        typeof value === 'function' ||
+        key.startsWith('on') ||
+        key === 'shouldReceive'
+    )
+}
+
+export interface PointerState {
     readonly pointer: TrackedPointer
     x: number
     y: number
 }
 
+export type AnyCore = RecognizerCore<
+    GestureEvent,
+    RecognizerOptions<GestureEvent>
+>
+
 /** Public recognizer → its core (relations are declared with public instances). */
-const cores = new WeakMap<
-    object,
-    RecognizerCore<GestureEvent, RecognizerOptions<GestureEvent>>
->()
-
-export function registerCore(
-    shell: object,
-    core: RecognizerCore<GestureEvent, RecognizerOptions<GestureEvent>>
-): void {
-    cores.set(shell, core)
-}
-
-function coreOf(
-    shell: object
-): RecognizerCore<GestureEvent, RecognizerOptions<GestureEvent>> | undefined {
-    return cores.get(shell)
-}
+export const cores = /*@__PURE__*/ new WeakMap<object, AnyCore>()
 
 /**
  * Whether an option value is the one last given, so validation would accept
@@ -80,14 +77,6 @@ function sameOption(a: unknown, b: unknown): boolean {
             a.every((member, i) => member === b[i])
         )
     return (typeof a !== 'object' || a === null) && Object.is(a, b)
-}
-
-function failReasonOf(end: PointerEnd): FailReason {
-    return end === 'lost-capture' || end === 'up' ? 'browser' : end
-}
-
-function cancelReasonOf(end: PointerEnd): CancelReason {
-    return end === 'up' ? 'browser' : end
 }
 
 export abstract class RecognizerCore<
@@ -110,16 +99,17 @@ export abstract class RecognizerCore<
     /** The element this press promoted (G-5.9), until the press's terminal. */
     private promoted: Element | null = null
 
-    protected readonly pointers = new Map<number, PointerState>()
+    /** The tracked pointers in join order, one per `pointerId`. */
+    protected readonly pointers: PointerState[] = []
     protected kind: PointerKind = 'mouse'
     protected target: Element | null = null
     protected press: Point = ZERO
     /** The translation at the recognizing event: the origin of `travel` (G-4.1). */
     protected beganAt: Point = ZERO
     protected lastTime = 0
-    /** The newest recorded centroid: an event built after the last pointer left reports it. */
-    private lastX = 0
-    private lastY = 0
+    /** The centroid; once the last pointer left, where it was. */
+    protected lastX = 0
+    protected lastY = 0
     /**
      * The last event a handler received (G-3.2, "The lift"), or null while no
      * event was built (no handler, no event). A finger joining or leaving
@@ -128,9 +118,6 @@ export abstract class RecognizerCore<
      * with the press (G-2.7).
      */
     private delivered: GestureEvent | null = null
-    /** The centroid {@link measureCentroid} computed last (scratch, never exposed). */
-    private centroidX = 0
-    private centroidY = 0
     /** The centroid's velocity history (G-6.1), fixed storage (G-11.2). */
     private readonly history = new SampleRing()
     /** `onPress` already ran in this sequence (or series). */
@@ -141,35 +128,27 @@ export abstract class RecognizerCore<
     protected settled = false
     /** A request is held by the arena (G-5.3). */
     private holding = false
-    /** Inside one event's samples. */
-    private sampling = false
-    /** The criteria were met by a sample of the current event. */
-    private criteriaMet = false
 
     constructor(options: O) {
-        this.options = this.validate(options)
+        this.options = this.resolve(options)
         this.given = { ...options }
     }
 
     // Subclass contract ------------------------------------------------------
 
-    /** Validates and fills defaults; throws `ANI_GESTURE_INVALID_OPTIONS`. */
+    /** Checks the numbers and fills the defaults; throws `ANI_GESTURE_INVALID_OPTIONS`. */
     protected abstract validate(options: O): O
     /** Whether a further pointer joins (a pointer budget). */
     protected abstract accepts(pointer: TrackedPointer): boolean
-    /** Per sample while `possible`: the criteria (may call `fail` or `meet`). */
-    protected abstract evaluate(pointer: TrackedPointer): void
+    /** Per sample while `possible`: whether the criteria are met (may call `fail`). */
+    protected abstract evaluate(state: PointerState): boolean
     /** A pointer of this recognizer was released with `pointerup`. */
     protected abstract lifted(pointer: TrackedPointer): void
-    /** The event a handler receives now. */
-    protected abstract event(time: number): E
     /** Continuous recognizers begin; discrete ones recognize. */
     protected abstract readonly continuous: boolean
     abstract isDragging(): boolean
-    abstract touchActionNeed(): TouchActionNeed | null
-    abstract slopFor(
-        kind: PointerKind
-    ): { role: 'tap' | 'pan'; slop: number } | null
+    /** The `touch-action` its gesture needs (G-5.4). */
+    protected abstract need(): TouchActionNeed
 
     /** A pointer joined (timers start here). */
     protected joined(_pointer: TrackedPointer): void {
@@ -205,6 +184,9 @@ export abstract class RecognizerCore<
     suppressesNativeUi(): boolean {
         return false
     }
+    slopFor(_kind: PointerKind): { role: 'tap' | 'pan'; slop: number } | null {
+        return null
+    }
 
     // Public operations (through the shell) -----------------------------------
 
@@ -216,18 +198,18 @@ export abstract class RecognizerCore<
         if (this.swapHandlers(options)) return
         Dispatch.run(() => {
             const given = { ...this.given, ...options }
-            const next = this.validate(given)
+            const next = this.resolve(given)
             this.assertNoCycle(next)
             this.given = given
             this.options = next
             this.lease?.refresh()
             if (next.promote === undefined) this.unpromote()
-            if (next.enabled === false) this.endByOwner()
+            if (next.enabled === false) this.abort('owner')
         })
     }
 
     cancelByOwner(): void {
-        Dispatch.run(() => this.endByOwner())
+        Dispatch.run(() => this.abort('owner'))
     }
 
     // ArenaMember -------------------------------------------------------------
@@ -237,18 +219,20 @@ export abstract class RecognizerCore<
     }
 
     receives(target: Element): boolean {
-        return this.options.shouldReceive
-            ? this.options.shouldReceive(target)
-            : true
+        return this.options.shouldReceive?.(target) ?? true
+    }
+
+    touchActionNeed(): TouchActionNeed | null {
+        return this.options.touchAction === false ? null : this.need()
     }
 
     holds(pointer: TrackedPointer): boolean {
-        return this.pointers.get(pointer.id)?.pointer === pointer
+        return this.stateOf(pointer) !== undefined
     }
 
     pointerDown(pointer: TrackedPointer): boolean {
         if (this.settled || !this.accepts(pointer)) return false
-        if (this.pointers.size === 0) this.startPress(pointer)
+        if (this.pointers.length === 0) this.startPress(pointer)
         else this.addPointer(pointer)
         // an end delivered from inside `onPress` already closed this press
         if (!this.holds(pointer)) return false
@@ -260,33 +244,26 @@ export abstract class RecognizerCore<
         pointer: TrackedPointer,
         samples: readonly PointerSample[]
     ): void {
-        if (!this.holds(pointer)) return
+        const state = this.stateOf(pointer)
+        if (state === undefined || this.settled) return
         const wasLive = this.isLive()
-        this.sampling = true
-        this.criteriaMet = false
-        try {
-            for (let i = 0; i < samples.length; i++) {
-                this.apply(pointer, samples[i]!)
-                // the first sample that meets the criteria decides: a later
-                // sample of the same event cannot fail them (G-4.1)
-                if (
-                    !this.settled &&
-                    this.state === 'possible' &&
-                    !this.criteriaMet
-                )
-                    this.evaluate(pointer)
-            }
-        } finally {
-            this.sampling = false
+        // the first sample that meets the criteria decides: a later sample of
+        // the same event cannot fail them (G-4.1)
+        let met = false
+        for (let i = 0; i < samples.length; i++) {
+            this.apply(state, samples[i]!)
+            if (met || this.state !== 'possible') continue
+            met = this.evaluate(state)
+            // it failed, and a handler may have detached the recognizer
+            if (this.settled || this.pointers.length === 0) return
         }
-        const met = this.criteriaMet
-        this.criteriaMet = false
-        if (this.settled) return
         if (met) {
-            if (this.state === 'possible') this.meet()
+            // after the event's last sample, so `onBegin` reports the
+            // dispatched position (G-4.1)
+            this.meet()
             return
         }
-        if (!wasLive || !this.isLive()) return
+        if (!wasLive) return
         this.state = 'changed'
         this.emit('onChange', 'cancel')
     }
@@ -296,24 +273,20 @@ export abstract class RecognizerCore<
         reason: PointerEnd,
         sample: PointerSample | null
     ): void {
-        if (!this.holds(pointer)) return
-        if (reason === 'up' && sample) {
-            if (this.pointers.size === 1) {
+        const state = this.stateOf(pointer)
+        if (state === undefined) return
+        if (sample !== null && !this.settled) {
+            if (this.pointers.length === 1) {
                 const wasLive = this.isLive()
-                this.apply(pointer, sample)
+                this.apply(state, sample)
                 // The up position is a sample: the criteria see it too (G-2.4).
-                if (!this.settled && this.state === 'possible')
-                    this.evaluate(pointer)
+                if (this.state === 'possible' && this.evaluate(state))
+                    this.meet()
                 // A lift that moved a live recognizer is delivered through
                 // `onChange` before the terminal, so `onEnd` repeats the last
                 // delivered geometry; a begin at the lift is `onBegin` then
                 // `onEnd`, with no `onChange` (G-3.2).
-                if (
-                    wasLive &&
-                    !this.settled &&
-                    this.isLive() &&
-                    this.differsFromDelivered()
-                ) {
+                if (wasLive && this.differsFromDelivered()) {
                     this.state = 'changed'
                     this.emit('onChange', 'cancel')
                 }
@@ -324,15 +297,12 @@ export abstract class RecognizerCore<
                 this.lastTime = sample.time
             }
         }
-        if (this.settled) {
-            this.removePointer(pointer)
-        } else if (reason === 'up') this.lifted(pointer)
-        else {
-            if (this.isLive()) this.cancel(cancelReasonOf(reason))
-            else this.fail(failReasonOf(reason))
-            this.removePointer(pointer)
+        if (!this.settled) {
+            if (reason === 'up') this.lifted(pointer)
+            else if (this.isLive()) this.cancel(reason)
+            else this.fail(reason === 'lost-capture' ? 'browser' : reason)
         }
-        if (this.pointers.has(pointer.id)) this.removePointer(pointer)
+        this.removePointer(pointer)
         this.clearIfDone()
     }
 
@@ -347,14 +317,7 @@ export abstract class RecognizerCore<
 
     excluded(): void {
         this.holding = false
-        // A member whose press already ended (it reached its terminal and
-        // cleared earlier in the same release) has nothing left to exclude:
-        // one terminal per press (G-3.2).
-        if (this.settled) return
-        if (this.isLive()) this.cancel('arbitration')
-        else if (this.pointers.size > 0 || this.seriesOpen())
-            this.fail('arbitration')
-        this.clearIfDone()
+        this.abort('arbitration')
     }
 
     isPending(): boolean {
@@ -362,7 +325,7 @@ export abstract class RecognizerCore<
             !this.settled &&
             this.state === 'possible' &&
             this.isEnabled() &&
-            (this.pointers.size > 0 || this.seriesOpen())
+            this.pressing()
         )
     }
 
@@ -371,15 +334,14 @@ export abstract class RecognizerCore<
     }
 
     isSimultaneousWith(other: ArenaMember): boolean {
-        return (this.options.simultaneousWith ?? []).some(
-            (shell) => coreOf(shell) === other
-        )
+        const list = this.options.simultaneousWith
+        return list?.some((shell) => cores.get(shell) === other) ?? false
     }
 
     awaited(): readonly ArenaMember[] {
         const out: ArenaMember[] = []
         for (const shell of this.options.requireFailureOf ?? []) {
-            const core = coreOf(shell)
+            const core = cores.get(shell)
             if (core && core !== this && core.isEnabled()) out.push(core)
         }
         return out
@@ -391,16 +353,8 @@ export abstract class RecognizerCore<
 
     // State machine -------------------------------------------------------------
 
-    /**
-     * The criteria are met: ask the arena (G-5.2). Within one event's samples
-     * the request waits for the event's last sample, so `onBegin` reports the
-     * dispatched position.
-     */
+    /** The criteria are met: ask the arena (G-5.2). */
     protected meet(): void {
-        if (this.sampling) {
-            this.criteriaMet = true
-            return
-        }
         if (this.holding || this.settled || !this.arena) return
         const grant = this.arena.request(this)
         if (grant === 'granted') this.activate()
@@ -413,8 +367,8 @@ export abstract class RecognizerCore<
             // the recognition is the recognizing event: travel starts here
             this.beganAt = this.translation()
             this.terminal('recognized', true)
-            const event = this.event(this.lastTime)
-            Dispatch.isolate(() => this.emitRecognize(event))
+            const event = this.event()
+            Dispatch.run(() => this.emitRecognize(event))
             this.clearIfDone()
             return
         }
@@ -423,9 +377,9 @@ export abstract class RecognizerCore<
         // consumer never sees `onCancel` without `onBegin`.
         const element = this.element
         if (element && this.arena)
-            for (const { pointer } of Array.from(this.pointers.values()))
+            for (const { pointer } of this.pointers.slice())
                 this.arena.tracker.capture(pointer, element)
-        if (this.settled || this.pointers.size === 0) return
+        if (this.settled || this.pointers.length === 0) return
         this.state = 'began'
         this.beganAt = this.translation()
         this.beginning()
@@ -436,22 +390,22 @@ export abstract class RecognizerCore<
     protected end(): void {
         if (!this.isLive()) return
         this.terminal('ended', true)
-        const event = this.event(this.lastTime)
-        Dispatch.isolate(() => this.options.onEnd?.(event))
+        const event = this.event()
+        Dispatch.run(() => this.options.onEnd?.(event))
     }
 
     protected cancel(reason: CancelReason): void {
         if (!this.isLive()) return
         this.terminal('cancelled', false)
         this.releaseCaptures()
-        const event = this.event(this.lastTime)
-        Dispatch.isolate(() => this.options.onCancel?.(event, reason))
+        const event = this.event()
+        Dispatch.run(() => this.options.onCancel?.(event, reason))
     }
 
     protected fail(reason: FailReason): void {
         if (this.settled || this.isLive()) return
         this.terminal('failed', false)
-        Dispatch.isolate(() => this.options.onFail?.(reason))
+        Dispatch.run(() => this.options.onFail?.(reason))
     }
 
     private terminal(state: RecognizerState, succeeded: boolean): void {
@@ -485,7 +439,7 @@ export abstract class RecognizerCore<
         // no handler, no event: a move then allocates nothing (G-11.2)
         const fn = this.options[handler]
         if (!fn) return
-        const event = this.event(this.lastTime)
+        const event = this.event()
         this.delivered = event
         const threw = Dispatch.call(fn, this.options, event)
         if (!threw) return
@@ -493,16 +447,22 @@ export abstract class RecognizerCore<
         else this.fail('handler')
     }
 
-    private endByOwner(): void {
+    /** A press, or a series between two presses, is under way. */
+    private pressing(): boolean {
+        return this.pointers.length > 0 || this.seriesOpen()
+    }
+
+    /** Ends the press, if one is under way and has no terminal yet (G-3.2). */
+    private abort(reason: 'owner' | 'unmount' | 'arbitration'): void {
         if (this.settled) return
-        if (this.isLive()) this.cancel('owner')
-        else if (this.pointers.size > 0 || this.seriesOpen()) this.fail('owner')
+        if (this.isLive()) this.cancel(reason)
+        else if (this.pressing()) this.fail(reason)
         this.clearIfDone()
     }
 
     /** Returns to `possible` once a terminal was reached and every pointer ended. */
     protected clearIfDone(): void {
-        if (this.settled && this.pointers.size === 0) this.clear()
+        if (this.settled && this.pointers.length === 0) this.clear()
     }
 
     private clear(): void {
@@ -510,8 +470,7 @@ export abstract class RecognizerCore<
         this.settled = false
         this.pressed = false
         this.holding = false
-        this.criteriaMet = false
-        this.pointers.clear()
+        this.pointers.length = 0
         this.history.clear()
         this.beganAt = ZERO
         this.delivered = null
@@ -534,19 +493,16 @@ export abstract class RecognizerCore<
     // Pointers, centroid and samples ------------------------------------------------
 
     private startPress(pointer: TrackedPointer): void {
+        const { x, y, time } = pointer.down
         this.kind = pointer.kind
         this.target = pointer.target
-        this.pointers.set(pointer.id, {
-            pointer,
-            x: pointer.down.x,
-            y: pointer.down.y,
-        })
-        this.press = { x: pointer.down.x, y: pointer.down.y }
-        this.lastX = this.press.x
-        this.lastY = this.press.y
+        this.pointers.push({ pointer, x, y })
+        this.press = { x, y }
+        this.lastX = x
+        this.lastY = y
         this.history.clear()
-        this.history.record(pointer.down.x, pointer.down.y, pointer.down.time)
-        this.lastTime = pointer.down.time
+        this.history.record(x, y, time)
+        this.lastTime = time
         // at pointerdown, so layer creation is not part of the first moving frame
         const promote = this.options.promote
         if (promote !== undefined && this.element && this.promoted === null) {
@@ -558,115 +514,111 @@ export abstract class RecognizerCore<
         this.emit('onPress', 'fail')
     }
 
+    private indexOf(pointer: TrackedPointer): number {
+        const { pointers } = this
+        for (let i = 0; i < pointers.length; i++)
+            if (pointers[i]!.pointer.id === pointer.id) return i
+        return -1
+    }
+
+    /** The state of `pointer`: `undefined` too when a newer press took its `pointerId`. */
+    private stateOf(pointer: TrackedPointer): PointerState | undefined {
+        const state = this.pointers[this.indexOf(pointer)]
+        return state?.pointer === pointer ? state : undefined
+    }
+
     /** A pointer joins: re-anchor first, then record (G-2.5). */
     private addPointer(pointer: TrackedPointer): void {
-        const before = this.centroid()
-        this.pointers.set(pointer.id, {
-            pointer,
-            x: pointer.down.x,
-            y: pointer.down.y,
-        })
-        this.reanchor(before)
-        this.record(pointer.down.time)
+        const { x, y, time } = pointer.down
+        // a press admitted while the last one of its `pointerId` still ends
+        // takes that one's place
+        const at = this.indexOf(pointer)
+        this.pointers[at < 0 ? this.pointers.length : at] = { pointer, x, y }
+        this.reanchor()
+        this.record(time)
     }
 
     /** A pointer leaves: re-anchor so the content never moves (G-2.5). */
     protected removePointer(pointer: TrackedPointer): void {
-        if (!this.pointers.has(pointer.id)) return
-        const before = this.centroid()
-        this.pointers.delete(pointer.id)
-        if (this.pointers.size > 0) this.reanchor(before)
+        const at = this.indexOf(pointer)
+        if (at < 0) return
+        this.pointers.splice(at, 1)
+        if (this.pointers.length > 0) this.reanchor()
     }
 
-    private reanchor(before: Point): void {
-        const after = this.centroid()
-        const delta = { x: after.x - before.x, y: after.y - before.y }
-        if (delta.x === 0 && delta.y === 0) return
-        this.press = { x: this.press.x + delta.x, y: this.press.y + delta.y }
-        this.history.shift(delta.x, delta.y)
+    /** Measures the centroid of a changed set and moves the origin with it. */
+    private reanchor(): void {
+        const { lastX, lastY, press } = this
+        this.measure()
+        const dx = this.lastX - lastX
+        const dy = this.lastY - lastY
+        if (dx === 0 && dy === 0) return
+        this.press = { x: press.x + dx, y: press.y + dy }
+        this.history.shift(dx, dy)
     }
 
-    private apply(pointer: TrackedPointer, sample: PointerSample): void {
-        const state = this.pointers.get(pointer.id)
-        if (!state) return
+    private apply(state: PointerState, sample: PointerSample): void {
         state.x = sample.x
         state.y = sample.y
+        this.measure()
         this.record(sample.time)
     }
 
-    /** Records the centroid at `time`; per sample, so it allocates nothing (G-11.2). */
+    private measure(): void {
+        const { pointers } = this
+        let x = 0
+        let y = 0
+        for (let i = 0; i < pointers.length; i++) {
+            x += pointers[i]!.x
+            y += pointers[i]!.y
+        }
+        this.lastX = x / pointers.length
+        this.lastY = y / pointers.length
+    }
+
+    /** Records the measured centroid at `time`; per sample, so it allocates nothing (G-11.2). */
     private record(time: number): void {
-        this.measureCentroid()
-        this.lastX = this.centroidX
-        this.lastY = this.centroidY
         this.history.record(this.lastX, this.lastY, time)
         this.lastTime = time
         this.recorded(time)
     }
 
-    /**
-     * Computes the centroid into `centroidX`, `centroidY`. `forEach` with a
-     * callback made once, not an iterator: a per-sample read allocates
-     * nothing (G-11.2).
-     */
-    private measureCentroid(): void {
-        this.centroidX = 0
-        this.centroidY = 0
-        this.pointers.forEach(this.addToCentroid)
-        const n = this.pointers.size || 1
-        this.centroidX /= n
-        this.centroidY /= n
-    }
-
-    private readonly addToCentroid = (state: PointerState): void => {
-        this.centroidX += state.x
-        this.centroidY += state.y
-    }
-
-    protected centroid(): Point {
-        this.measureCentroid()
-        return { x: this.centroidX, y: this.centroidY }
-    }
-
-    /**
-     * The latest dispatched position (G-1.4): the centroid, or after the last
-     * pointer left (a Tap recognizing at lift) the newest recorded centroid.
-     */
+    /** The latest dispatched position (G-1.4). */
     protected point(): Point {
-        return this.pointers.size > 0
-            ? this.centroid()
-            : { x: this.lastX, y: this.lastY }
+        return { x: this.lastX, y: this.lastY }
     }
 
     protected translation(): Point {
         return this.translationOf(this.point())
     }
 
-    /** The velocity at `now`: 0 once the newest sample is older than the fallback span. */
-    protected velocityAt(now: number): Velocity {
-        return this.history.isStaleAt(now) ? ZERO : this.history.velocity()
+    /** The velocity now: 0 once the newest sample is older than the fallback span. */
+    protected velocity(): Velocity {
+        return this.history.isStaleAt(this.lastTime)
+            ? ZERO
+            : this.history.velocity()
     }
 
     /**
-     * The common event fields (G-1.4). A recognizer whose event has more
-     * fields builds its one frozen object from the same parts (`point()`,
-     * `translationOf`, `travelOf`, `velocityAt`, `pointerCount`,
-     * `pressTarget`): an event is built once, never copied from this one.
+     * The event a handler receives now (G-1.4). A recognizer whose event has
+     * more fields builds its one frozen object from the same parts: an event
+     * is built once, never copied from this one.
      */
-    protected baseEvent(time: number): GestureEvent {
+    protected event(): E {
         const point = this.point()
         const translation = this.translationOf(point)
-        return Object.freeze({
+        const event: GestureEvent = Object.freeze({
             point,
             press: this.press,
             translation,
             travel: this.travelOf(translation),
-            velocity: this.velocityAt(time),
+            velocity: this.velocity(),
             pointerType: this.kind,
             pointers: this.pointerCount(),
             target: this.pressTarget(),
-            time,
+            time: this.lastTime,
         })
+        return event as E
     }
 
     /** `point − press` (G-4.1). */
@@ -684,7 +636,7 @@ export abstract class RecognizerCore<
 
     /** The pointers an event counts: the tracked ones, less one leaving. */
     protected pointerCount(): number {
-        return this.pointers.size - this.departing
+        return this.pointers.length - this.departing
     }
 
     /** The pressed element. */
@@ -692,17 +644,15 @@ export abstract class RecognizerCore<
         return this.target ?? (this.element as Element)
     }
 
-    /** The largest pointer displacement from its own down position (px). */
-    protected displacement(pointer: TrackedPointer): number {
-        const state = this.pointers.get(pointer.id)
-        if (!state) return 0
-        return Math.hypot(state.x - pointer.down.x, state.y - pointer.down.y)
+    /** A pointer's displacement from its own down position (px). */
+    protected displacement({ pointer: { down }, x, y }: PointerState): number {
+        return Math.hypot(x - down.x, y - down.y)
     }
 
     private releaseCaptures(): void {
         const element = this.element
         if (!element || !this.arena) return
-        for (const { pointer } of this.pointers.values())
+        for (const { pointer } of this.pointers)
             this.arena.tracker.releaseCapture(pointer, element)
     }
 
@@ -736,11 +686,7 @@ export abstract class RecognizerCore<
     private detach(): void {
         const element = this.element
         if (!element) return
-        if (!this.settled) {
-            if (this.isLive()) this.cancel('unmount')
-            else if (this.pointers.size > 0 || this.seriesOpen())
-                this.fail('unmount')
-        }
+        this.abort('unmount')
         this.stopped()
         this.arena?.unregister(element, this)
         this.lease?.release(this)
@@ -750,9 +696,12 @@ export abstract class RecognizerCore<
         this.clear()
     }
 
-    /** Whether `key` names a handler, which any function (or `undefined`) passes. */
-    protected isHandler(key: string): boolean {
-        return (HANDLERS as readonly string[]).includes(key)
+    private resolve(options: O): O {
+        if (options.promote?.trim() === '')
+            throw invalidOptions(
+                'promote must be a non-empty will-change value.'
+            )
+        return this.validate(options)
     }
 
     /**
@@ -769,16 +718,15 @@ export abstract class RecognizerCore<
         const next = options as Record<string, unknown>
         for (const key in next) {
             const value = next[key]
-            if (
-                this.isHandler(key)
-                    ? value !== undefined && typeof value !== 'function'
-                    : !sameOption(value, given[key])
-            )
+            if (!isHandler(key, value) && !sameOption(value, given[key]))
                 return false
         }
         const current = this.options as Record<string, unknown>
-        for (const key in next)
-            if (this.isHandler(key)) given[key] = current[key] = next[key]
+        for (const key in next) {
+            const value = next[key]
+            if (value !== given[key] && isHandler(key, value))
+                given[key] = current[key] = value
+        }
         return true
     }
 
@@ -786,7 +734,7 @@ export abstract class RecognizerCore<
         const seen = new Set<object>()
         const visit = (shells: readonly object[] | undefined): void => {
             for (const shell of shells ?? []) {
-                const core = coreOf(shell)
+                const core = cores.get(shell)
                 if (!core) continue
                 if (core === this) throw relationCycle()
                 if (seen.has(core)) continue

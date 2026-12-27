@@ -334,9 +334,7 @@ describe('I-2: document-affine scopes — cross-document add/set (§4.6)', () =>
         iframeDoc.body.append(iframeEl)
 
         // Invalid options on the first add must not bind the scope document
-        expect(() =>
-            group.add(htmlDocEl, { layout: 'bad' as unknown as true })
-        ).toThrow(TypeError)
+        expect(() => group.add(htmlDocEl, { layoutId: '' })).toThrow(TypeError)
 
         // First valid add binds the scope to `document`
         const removeMain = group.add(mainEl, { layout: true })

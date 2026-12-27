@@ -21,12 +21,6 @@ function fakeStyle() {
 }
 
 describe('createStyleWriter', () => {
-    it('throws a TypeError synchronously for a target without a style object', () => {
-        for (const target of [null, undefined, {}, { style: null }, 'a']) {
-            expect(() => createStyleWriter(target as never)).toThrow(TypeError)
-        }
-    })
-
     it('writes every declaration on the first write', () => {
         const { style, calls } = fakeStyle()
         createStyleWriter({ style }).write({

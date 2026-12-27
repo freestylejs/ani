@@ -90,12 +90,4 @@ describe("follow({ completion: 'rest' })", () => {
         const settled = await run('settled')
         expect(omitted).toEqual(settled)
     })
-
-    it('rejects an unknown completion', () => {
-        const { clock } = createManualClock()
-        expect(() =>
-            follow({ x: 0 }, { clock, completion: 'soon' as never })
-        ).toThrow(TypeError)
-        expect(clock.size).toBe(0)
-    })
 })

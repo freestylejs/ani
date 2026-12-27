@@ -8,6 +8,7 @@ import type {
     FrameNode,
     Participant,
     ParticipantTree,
+    ReducedMode,
     StyleReader,
     Timeline,
 } from '../model'
@@ -42,7 +43,7 @@ export interface FlushReadState {
     /** The existing batch reader, also used by the late stale-bound read. */
     readonly styleOf: StyleReader
     readonly velocity: Map<Participant, BoxVelocity>
-    readonly reduced: 'jump' | 'clamp' | 'none'
+    readonly reduced: ReducedMode
     readonly reexpress: ({
         dx: number
         dy: number

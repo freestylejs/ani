@@ -117,3 +117,15 @@ export class RunLedger {
         this.#touched = null
     }
 }
+
+/** Takes a node whose track is replaced out of its run, which ends `'interrupted'`. */
+export function leaveRun(
+    runs: Pick<RunLedger, 'interrupt'>,
+    p: Participant
+): void {
+    const run = p.drive?.run
+    if (!run) return
+    run.nodes.delete(p)
+    p.drive!.run = null
+    runs.interrupt(run)
+}

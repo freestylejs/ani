@@ -3,14 +3,8 @@ import { createManualClock } from '../../../testing'
 import { follow } from '../follow'
 
 describe('follow()', () => {
-    it('rejects an initial value that is not a record of finite numbers', () => {
+    it('rejects an initial value that is not finite', () => {
         const { clock } = createManualClock()
-        expect(() =>
-            follow(null as unknown as { y: number }, { clock })
-        ).toThrow(TypeError)
-        expect(() =>
-            follow([1] as unknown as { y: number }, { clock })
-        ).toThrow(TypeError)
         expect(() => follow({ y: Number.NaN }, { clock })).toThrow(RangeError)
         expect(() => follow({ y: '1' as never }, { clock })).toThrow(TypeError)
         expect(clock.size).toBe(0)
@@ -227,22 +221,6 @@ describe('follow()', () => {
         expect(seen).toEqual([])
         m.frame()
         expect(seen).toHaveLength(1)
-    })
-
-    it('rejects malformed reducedMotion at construction', () => {
-        const m = createManualClock()
-        expect(() =>
-            follow(
-                { y: 0 },
-                { clock: m.clock, reducedMotion: 'always' as never }
-            )
-        ).toThrow(TypeError)
-        expect(() =>
-            follow(
-                { y: 0 },
-                { clock: m.clock, reducedMotion: { maxDuration: 1 } as never }
-            )
-        ).toThrow(TypeError)
     })
 
     it('reaches target on next frame and notifies listeners once under reduced motion', async () => {

@@ -14,9 +14,24 @@ import {
     translationExact,
 } from '../../../measure'
 import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../constants'
-import type { EngineState, FrameNode, Matrix, Participant } from '../../model'
+import type {
+    Authored,
+    EngineState,
+    FrameNode,
+    Matrix,
+    Participant,
+} from '../../model'
 import { innerOf, innerPose, runs, sameMatrix } from '../../track_math'
 import type { FlushEntry, FlushReadState } from '../pass'
+
+/** The inner map of a node presented at `css`, about the origin applied there. */
+function innerAt(
+    au: Authored,
+    m: Matrix,
+    { css, origin }: NonNullable<FlushEntry['scratch']['presented'][number]>
+): Map2 {
+    return innerOf(au, m, css.x + origin[0], css.y + origin[1])
+}
 
 /**
  * Every running track's A and `L_k`, and its parent's, under the
@@ -36,6 +51,12 @@ export function plannedBoxes(
 } | null)[] {
     const { list, parents } = entry.topology
     const { geometry } = entry.scratch
+    /** `i`'s participant ancestors, root first. */
+    const chainOf = (i: number): number[] => {
+        const chain: number[] = []
+        for (let k = parents[i]!; k >= 0; k = parents[k]!) chain.unshift(k)
+        return chain
+    }
     const rests: (Map2 | null)[] = []
     const matrices: (Matrix | null)[] = []
     /** The rest map of `i`'s ancestors under the matrices of its own flush. */
@@ -44,8 +65,7 @@ export function plannedBoxes(
         ancestry: ReadonlyMap<Participant, Matrix>,
         fallback: Map2
     ): Map2 => {
-        const chain: number[] = []
-        for (let k = parents[i]!; k >= 0; k = parents[k]!) chain.unshift(k)
+        const chain = chainOf(i)
         const differs = chain.some((k) => {
             const m = ancestry.get(list[k]!) ?? IDENTITY_MATRIX
             return matrices[k] && !sameMatrix(m, matrices[k]!)
@@ -55,7 +75,7 @@ export function plannedBoxes(
         for (const k of chain) {
             const ga = geometry[k]
             const m = ancestry.get(list[k]!) ?? IDENTITY_MATRIX
-            if (!ga || !m) return fallback
+            if (!ga) return fallback
             const au = list[k]!.drive?.authored ?? ga.authored
             rest = compose(rest, innerOf(au, m, ga.ox, ga.oy))
         }
@@ -70,18 +90,15 @@ export function plannedBoxes(
         i: number,
         ancestry: ReadonlyMap<Participant, Matrix>
     ): Map2 | null => {
-        const chain: number[] = []
-        for (let k = parents[i]!; k >= 0; k = parents[k]!) chain.unshift(k)
         let rest = IDENTITY_MAP
-        for (const k of chain) {
+        for (const k of chainOf(i)) {
             const ga = geometry[k]
             const lk = presented[k]
+            if (!ga || !lk) return null
             const m = ancestry.get(list[k]!) ?? IDENTITY_MATRIX
-            if (!ga || !lk || !m) return null
-            const au = list[k]!.drive?.authored ?? ga.authored
             rest = compose(
                 rest,
-                innerOf(au, m, lk.css.x + lk.origin[0], lk.css.y + lk.origin[1])
+                innerAt(list[k]!.drive?.authored ?? ga.authored, m, lk)
             )
         }
         return rest
@@ -118,34 +135,12 @@ export function plannedBoxes(
             parent: gp ? mapBox(base, mapBox(invert(gp.inner), gp.box)) : null,
             presented:
                 lk && lkBase
-                    ? mapBox(
-                          lkBase,
-                          mapBox(
-                              innerOf(
-                                  au,
-                                  m,
-                                  lk.css.x + lk.origin[0],
-                                  lk.css.y + lk.origin[1]
-                              ),
-                              lk.css
-                          )
-                      )
+                    ? mapBox(lkBase, mapBox(innerAt(au, m, lk), lk.css))
                     : null,
             parentPresented:
                 lkParent && lkBase ? mapBox(lkBase, lkParent.css) : null,
         }
     })
-}
-
-/** A frame node's participant ancestors when its track was planned, nearest first. */
-function frameChainOf(
-    node: FrameNode,
-    frame: { readonly nodes: readonly FrameNode[] }
-): Participant[] {
-    const chain: Participant[] = []
-    for (let k = node.parent; k >= 0; k = frame.nodes[k]!.parent)
-        chain.push(frame.nodes[k]!.p)
-    return chain
 }
 
 /**
@@ -166,82 +161,74 @@ export function reexpress(
     frame: { readonly nodes: readonly FrameNode[] },
     skipsKeeps: boolean
 ): FlushReadState['reexpress'] {
+    const { fresh } = entry
     const { list, parents } = entry.topology
     const { geometry, rects } = entry.scratch
-    return frame.nodes.length === 0 || skipsKeeps
-        ? []
-        : list.map((p, i) => {
-              const d = p.drive
-              const was = frozen.get(p)
-              const own = planned[i]?.own
-              if (!runs(d) || !was || !own) return null
-              const track = d!.track!
-              const dx = own.x + track.fx * own.w - track.a[0]
-              const dy = own.y + track.fy * own.h - track.a[1]
-              const before = frameChainOf(was, frame)
-              const ancestors: KeepAncestor[] = []
-              let same = true
-              let n = 0
-              for (let k = parents[i]!; k >= 0; k = parents[k]!, n++) {
-                  const a = list[k]!
-                  const ga = geometry[k]
-                  const fa = frozen.get(a)
-                  if (a !== before[n] || !ga || !fa) {
-                      same = false
-                      break
-                  }
-                  const pose = engine.poses.get(a) ?? IDENTITY_POSE
-                  const innerNow = innerPose(ga.authored, ga.matrix)
-                  const innerPlanned = innerPose(
-                      fa.geometry.authored,
-                      was.ancestry.get(a) ?? IDENTITY_MATRIX
-                  )
-                  ancestors.push({
-                      pose: { sx: pose.sx, sy: pose.sy },
-                      innerNow: { sx: innerNow.sx, sy: innerNow.sy },
-                      innerPlanned: {
-                          sx: innerPlanned.sx,
-                          sy: innerPlanned.sy,
+    if (frame.nodes.length === 0 || skipsKeeps) return []
+    const { nodes } = frame
+    return list.map((p, i) => {
+        const d = p.drive
+        const was = frozen.get(p)
+        const now = planned[i]
+        if (!runs(d) || !was || !now) return null
+        const { own, parent: parentNow, parentPresented: parentThen } = now
+        const track = d!.track!
+        const dx = own.x + track.fx * own.w - track.a[0]
+        const dy = own.y + track.fy * own.h - track.a[1]
+        const ancestors: KeepAncestor[] = []
+        /** Its ancestor in the frame its track was planned in. */
+        let before = was.parent
+        let k = parents[i]!
+        for (; k >= 0 && before >= 0; k = parents[k]!) {
+            const a = list[k]!
+            const ga = geometry[k]
+            const fa = frozen.get(a)
+            if (a !== nodes[before]!.p || !ga || !fa) break
+            before = nodes[before]!.parent
+            ancestors.push({
+                pose: engine.poses.get(a) ?? IDENTITY_POSE,
+                innerNow: innerPose(ga.authored, ga.matrix),
+                innerPlanned: innerPose(
+                    fa.geometry.authored,
+                    was.ancestry.get(a) ?? IDENTITY_MATRIX
+                ),
+            })
+        }
+        /** Its ancestors are the ones it was planned under. */
+        const same = k < 0 && before < 0
+        const exact = same && translationExact(ancestors)
+        const captured = fresh?.rects.get(p)
+        let path: KeepPath | null = null
+        if (captured) {
+            const raw = rects[i]!
+            const parent = parents[i]!
+            const parentCaptured =
+                parent >= 0 ? fresh!.rects.get(list[parent]!) : undefined
+            path = same
+                ? keepPath({
+                      jump: {
+                          x: raw.x - captured.x,
+                          y: raw.y - captured.y,
+                          w: raw.w - captured.w,
+                          h: raw.h - captured.h,
                       },
+                      ancestors,
+                      // the parent's drawn frame at capture and now, from the
+                      // rects already read (no read): its rest box onto its rect
+                      inFrame:
+                          parentCaptured && parentNow && parentThen
+                              ? frameJump({
+                                    raw,
+                                    captured,
+                                    parentRaw: rects[parent]!,
+                                    parentCaptured,
+                                    parentNow,
+                                    parentThen,
+                                })
+                              : null,
                   })
-              }
-              if (n !== before.length) same = false
-              const b = entry.fresh?.rects.get(p)
-              const raw = rects[i]!
-              // the parent's drawn frame at capture and now, from the
-              // rects already read (no read): its rest box onto its rect
-              const k = parents[i]!
-              const parentCaptured =
-                  k >= 0 ? entry.fresh?.rects.get(list[k]!) : undefined
-              const inFrame =
-                  b &&
-                  parentCaptured &&
-                  planned[i]?.parent &&
-                  planned[i]?.parentPresented
-                      ? frameJump({
-                            raw,
-                            captured: b,
-                            parentRaw: rects[k]!,
-                            parentCaptured,
-                            parentNow: planned[i]!.parent!,
-                            parentThen: planned[i]!.parentPresented!,
-                        })
-                      : null
-              const path: KeepPath | null = b
-                  ? same
-                      ? keepPath({
-                            jump: {
-                                x: raw.x - b.x,
-                                y: raw.y - b.y,
-                                w: raw.w - b.w,
-                                h: raw.h - b.h,
-                            },
-                            ancestors,
-                            inFrame,
-                        })
-                      : 'retarget'
-                  : null
-              const exact = same && translationExact(ancestors)
-              return { dx, dy, exact, path }
-          })
+                : 'retarget'
+        }
+        return { dx, dy, exact, path }
+    })
 }

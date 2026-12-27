@@ -6,11 +6,11 @@ import {
     useContext,
     useMemo,
     useRef,
+    useState,
 } from 'react'
 
 import { useIsoLayoutEffect } from '../ani/owned'
 import {
-    assignRef,
     existingScope,
     existingScopes,
     hasDOM,
@@ -20,54 +20,155 @@ import {
     mergeMotion,
     sameOptions,
     scopeOf,
-    validateMotion,
-    validateMotionLayers,
 } from './context'
 
 export interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions {
     ref?: Ref<E>
 }
 
-/** The participant's options with its groups' namespace and `motion` applied. */
+/**
+ * The participant's options with its groups' namespace and `motion` applied:
+ * what it left out stays out. `layoutDependency` and `layoutKey` count when
+ * they are there, as `undefined` too.
+ */
 function resolve(
     options: LayoutOptions,
     context: LayoutContextValue | null
 ): LayoutOptions {
-    validateMotion(options.motion)
-    validateMotionLayers([context?.motion, options.motion])
+    const to: { -readonly [K in keyof LayoutOptions]: LayoutOptions[K] } = {}
+    const { layout, layoutId, layoutAnchor, layoutCrossfade } = options
+    const { radius, promote } = options
+    if (layout !== undefined) to.layout = layout
+    if (layoutId !== undefined)
+        to.layoutId =
+            context?.namespace === undefined
+                ? layoutId
+                : `${context.namespace}/${layoutId}`
+    if (layoutAnchor !== undefined) to.layoutAnchor = layoutAnchor
+    if (layoutCrossfade !== undefined) to.layoutCrossfade = layoutCrossfade
+    if ('layoutDependency' in options)
+        to.layoutDependency = options.layoutDependency
+    if ('layoutKey' in options) to.layoutKey = options.layoutKey
+    if (radius !== undefined) to.radius = radius
+    if (promote !== undefined) to.promote = promote
     const motion = mergeMotion(context?.motion, options.motion)
-    const layoutId =
-        options.layoutId !== undefined && context?.namespace !== undefined
-            ? `${context.namespace}/${options.layoutId}`
-            : options.layoutId
-    return {
-        ...(options.layout !== undefined && { layout: options.layout }),
-        ...(layoutId !== undefined && { layoutId }),
-        ...(options.layoutAnchor !== undefined && {
-            layoutAnchor: options.layoutAnchor,
-        }),
-        ...(options.layoutCrossfade !== undefined && {
-            layoutCrossfade: options.layoutCrossfade,
-        }),
-        ...('layoutDependency' in options && {
-            layoutDependency: options.layoutDependency,
-        }),
-        ...('layoutKey' in options && {
-            layoutKey: options.layoutKey,
-        }),
-        ...(options.radius !== undefined && { radius: options.radius }),
-        ...(options.promote !== undefined && { promote: options.promote }),
-        ...(motion !== undefined && { motion }),
+    if (motion !== undefined) to.motion = motion
+    return to
+}
+
+/** Whether {@link resolve} would answer the same for both. */
+function resolvesAlike(
+    a: LayoutOptions,
+    inA: LayoutContextValue | null,
+    b: LayoutOptions,
+    inB: LayoutContextValue | null
+): boolean {
+    return (
+        a.layoutId === b.layoutId &&
+        a.motion === b.motion &&
+        a.layout === b.layout &&
+        a.layoutAnchor === b.layoutAnchor &&
+        a.layoutCrossfade === b.layoutCrossfade &&
+        a.radius === b.radius &&
+        a.promote === b.promote &&
+        Object.is(a.layoutDependency, b.layoutDependency) &&
+        'layoutDependency' in a === 'layoutDependency' in b &&
+        Object.is(a.layoutKey, b.layoutKey) &&
+        'layoutKey' in a === 'layoutKey' in b &&
+        inA?.namespace === inB?.namespace &&
+        inA?.motion === inB?.motion
+    )
+}
+
+/** Gives `element` to the application's own ref; the result takes it back. */
+function giveRef<E>(ref: Ref<E> | undefined, element: E): () => void {
+    if (typeof ref === 'function') {
+        const cleanup = ref(element)
+        return typeof cleanup === 'function' ? cleanup : () => ref(null)
+    }
+    if (ref) ref.current = element
+    return () => {
+        if (ref) ref.current = null
     }
 }
 
-interface Registration {
-    readonly scope: LayoutScope
-    readonly remove: () => void
-    options: LayoutOptions
-}
-
 const supportsRefCleanup = Number.parseInt(reactVersion, 10) >= 19
+
+/** One `useLayout`: what its last render said, and the element it registered. */
+class Participant<E extends HTMLElement> {
+    #element: E | null = null
+    #scope: LayoutScope | null = null
+    /** Takes the element out of its scope, pending the end of the task. */
+    #remove: (() => void) | null = null
+    /** The options its scope has. */
+    #registered: LayoutOptions = {}
+    #takeBack: (() => void) | null = null
+    #ref: Ref<E> | undefined
+    #touched: readonly LayoutScope[] = []
+    #options: UseLayoutOptions<E> = {}
+    #context: LayoutContextValue | null = null
+    #resolved: LayoutOptions | null = null
+
+    /** Render: the before-boxes of the whole scope (§4.1). */
+    render(options: UseLayoutOptions<E>, context: LayoutContextValue | null) {
+        if (
+            !this.#resolved ||
+            !resolvesAlike(this.#options, this.#context, options, context)
+        )
+            this.#resolved = resolve(options, context)
+        this.#options = options
+        this.#context = context
+        // a first render knows no document yet and touches every implicit root
+        this.#touched = existingScopes(
+            context,
+            this.#element ? [this.#element.ownerDocument] : []
+        )
+        for (const scope of this.#touched) scope.touch()
+    }
+
+    commit(): void {
+        const element = this.#element
+        const scope = this.#scope
+        if (element && scope) {
+            const resolved = this.#resolved!
+            if (!sameOptions(this.#registered, resolved)) {
+                this.#registered = resolved
+                scope.set(element, resolved)
+            }
+            scope.captureAdded(element)
+            scope.commit()
+        }
+        for (const touched of this.#touched) touched.commit()
+        if (this.#ref !== this.#options.ref && element) this.#give(element)
+    }
+
+    #give(element: E): void {
+        this.#takeBack?.()
+        this.#ref = this.#options.ref
+        this.#takeBack = giveRef(this.#ref, element)
+    }
+
+    readonly attach = (element: E | null): void => {
+        this.detach()
+        if (!element) return
+        this.#element = element
+        this.#give(element)
+        // the namespace and motion reach a registration through `set`
+        this.#scope = scopeOf(this.#context, element)
+        this.#registered = this.#resolved!
+        this.#remove = this.#scope.add(element, this.#registered)
+    }
+
+    detach(element: E | null = this.#element): void {
+        if (!element || element !== this.#element) return
+        this.#remove?.()
+        this.#remove = null
+        this.#scope = null
+        this.#element = null
+        this.#takeBack?.()
+        this.#takeBack = null
+    }
+}
 
 /**
  * Makes the element a participant of the nearest `LayoutGroup`'s scope, or of
@@ -79,92 +180,17 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     options: UseLayoutOptions<E> = {}
 ): RefCallback<E> {
     const context = useContext(LayoutContext)
-    const element = useRef<E | null>(null)
-    const latest = useRef(options)
-    latest.current = options
-    const resolved = resolve(options, context)
-    const latestResolved = useRef(resolved)
-    latestResolved.current = resolved
-    const registration = useRef<Registration | null>(null)
-    const previousRef = useRef(options.ref)
-    const forwardedCleanup = useRef<(() => void) | undefined>(undefined)
-
-    // render: the before-boxes of the whole scope (§4.1); a first render
-    // knows no document yet and touches every implicit root
-    const touched = existingScopes(
-        context,
-        element.current ? [element.current.ownerDocument] : []
-    )
-    for (const scope of touched) scope.touch()
-    const touchedRef = useRef(touched)
-    touchedRef.current = touched
-
-    useIsoLayoutEffect(() => {
-        const current = registration.current
-        if (current && element.current) {
-            if (!sameOptions(current.options, latestResolved.current)) {
-                current.options = latestResolved.current
-                current.scope.set(element.current, current.options)
-            }
-            current.scope.captureAdded(element.current)
-        }
-        current?.scope.commit()
-        for (const scope of touchedRef.current) scope.commit()
-    })
-
-    useIsoLayoutEffect(() => {
-        const previous = previousRef.current
-        if (previous === latest.current.ref) return
-        if (element.current) {
-            const cleanup = forwardedCleanup.current
-            forwardedCleanup.current = undefined
-            if (cleanup) cleanup()
-            else assignRef(previous, null)
-            forwardedCleanup.current = assignRef(
-                latest.current.ref,
-                element.current
-            )
-        }
-        previousRef.current = latest.current.ref
-    }, [options.ref])
-
-    const scope = context?.scope
-    const contextRef = useRef(context)
-    contextRef.current = context
+    const [participant] = useState(() => new Participant<E>())
+    participant.render(options, context)
+    useIsoLayoutEffect(() => participant.commit())
     return useMemo<RefCallback<E>>(
-        () => (next) => {
-            const detach = () => {
-                if (!element.current) return
-                registration.current?.remove()
-                registration.current = null
-                element.current = null
-                const cleanup = forwardedCleanup.current
-                forwardedCleanup.current = undefined
-                if (cleanup) cleanup()
-                else assignRef(previousRef.current, null)
-            }
-
-            detach()
-            element.current = next
-            if (!next) return
-            const forwarded = latest.current.ref
-            previousRef.current = forwarded
-            forwardedCleanup.current = assignRef(forwarded, next)
-            // the namespace and motion reach a registration through `set`
-            const target = scopeOf(contextRef.current, next)
-            const participant = latestResolved.current
-            registration.current = {
-                scope: target,
-                remove: target.add(next, participant),
-                options: participant,
-            }
-            if (supportsRefCleanup) {
-                return () => {
-                    if (element.current === next) detach()
-                }
-            }
+        () => (element) => {
+            participant.attach(element)
+            if (supportsRefCleanup && element)
+                return () => participant.detach(element)
         },
-        [scope]
+        // a participant of another scope is given its element again
+        [participant, context?.scope]
     )
 }
 

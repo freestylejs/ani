@@ -550,14 +550,11 @@ describe('react presence', () => {
         }
     })
 
-    it.each([
-        ['negative', -1, RangeError],
-        ['a string', '10', TypeError],
-    ] as const)('usePresenceControl maxExit %s throws ANI_INVALID_OPTIONS', async (_label, value, kind) => {
+    it('usePresenceControl maxExit negative throws ANI_INVALID_OPTIONS', async () => {
         let error: unknown
         function Content() {
             try {
-                usePresenceControl({ maxExit: value as never })
+                usePresenceControl({ maxExit: -1 })
             } catch (caught) {
                 error = caught
             }
@@ -569,7 +566,7 @@ describe('react presence', () => {
             </AnimatePresence>
         )
         await view.unmount()
-        expect(error).toBeInstanceOf(kind)
+        expect(error).toBeInstanceOf(RangeError)
         expect((error as { code?: string }).code).toBe('ANI_INVALID_OPTIONS')
     })
 

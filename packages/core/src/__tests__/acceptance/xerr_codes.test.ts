@@ -10,7 +10,6 @@ const lin = a.timing.linear()
 const n = () => a.ani({ to: { x: 1 }, duration: 1, timing: lin })
 const clock = () => createManualClock().clock
 const line = () => a.rafTimeline(n(), { clock: clock() })
-const loose = (fn: unknown) => fn as (...args: unknown[]) => unknown
 
 type Kind = typeof TypeError | typeof RangeError
 const cases: Array<[string, string, Kind, () => unknown]> = [
@@ -19,12 +18,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         'ANI_INVALID_NODE',
         RangeError,
         () => a.ani({ to: { x: 1 }, duration: -1 }),
-    ],
-    [
-        'node to',
-        'ANI_INVALID_NODE',
-        TypeError,
-        () => a.ani({ to: null as never, duration: 1 }),
     ],
     ['loop count', 'ANI_INVALID_NODE', RangeError, () => a.loop(n(), -1)],
     [
@@ -44,12 +37,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         'ANI_UNREACHABLE_NODE',
         RangeError,
         () => a.sequence([a.loop(n(), Number.POSITIVE_INFINITY), n()]),
-    ],
-    [
-        'play without from',
-        'ANI_INVALID_CONFIG',
-        TypeError,
-        () => line().play({} as never),
     ],
     [
         'play shape',
@@ -117,12 +104,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         () => a.createClock({ lagThreshold: -1 }),
     ],
     [
-        'bind target',
-        'ANI_INVALID_OPTIONS',
-        TypeError,
-        () => line().bind(null as never),
-    ],
-    [
         'bindAt index',
         'ANI_INVALID_OPTIONS',
         RangeError,
@@ -136,49 +117,6 @@ const cases: Array<[string, string, Kind, () => unknown]> = [
         'ANI_INVALID_OPTIONS',
         RangeError,
         () => a.follow({ x: Number.NaN }),
-    ],
-    [
-        'follow { m, k, c } spring',
-        'ANI_REMOVED_API',
-        TypeError,
-        () =>
-            a.follow(
-                { x: 0 },
-                { clock: clock(), spring: { m: 1, k: 170, c: 26 } as never }
-            ),
-    ],
-    [
-        'reducedMotion policy',
-        'ANI_INVALID_OPTIONS',
-        TypeError,
-        () =>
-            a.rafTimeline(n(), {
-                clock: clock(),
-                reducedMotion: 'bogus' as never,
-            }),
-    ],
-    [
-        'positional timing',
-        'ANI_REMOVED_API',
-        TypeError,
-        () => loose(a.sequence)([n()], lin),
-    ],
-    [
-        'clock in place of options',
-        'ANI_REMOVED_API',
-        TypeError,
-        () => loose(a.rafTimeline)(n(), clock()),
-    ],
-    [
-        'initialFrom',
-        'ANI_REMOVED_API',
-        TypeError,
-        () =>
-            loose(a.createStates)({
-                initial: 'idle',
-                initialFrom: { x: 0 },
-                states: { idle: n() },
-            }),
     ],
 ]
 

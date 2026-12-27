@@ -636,13 +636,6 @@ async function validateShapes(motion: LayoutMotion): Promise<string> {
                 'radius',
                 () => group.add(parent, { layout: 'position', radius: true }),
             ],
-            [
-                'engine',
-                () =>
-                    createLayoutGroup({
-                        engine: 'webgl' as 'waapi',
-                    }),
-            ],
         ]
         for (const [name, fn] of cases) {
             expectEqual(code(fn), 'ANI_INVALID_OPTIONS', name)

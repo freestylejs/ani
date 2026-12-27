@@ -166,14 +166,5 @@ export function elementPath(event: Event): Element[] {
     const path: Element[] = []
     for (const node of event.composedPath())
         if ((node as Node).nodeType === 1) path.push(node as Element)
-    if (path.length > 0) return path
-    let node = event.target as Node | null
-    while (node && node.nodeType !== 1) node = node.parentNode
-    for (
-        let element = node as Element | null;
-        element;
-        element = element.parentElement
-    )
-        path.push(element)
     return path
 }

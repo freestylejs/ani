@@ -236,27 +236,7 @@ describe('M3: visibility-aware lag smoothing', () => {
         expect(t.value!.x).toBeCloseTo(1.16, 5)
     })
 
-    it('A11: invalid visibility values throw a TypeError mentioning visibility', () => {
-        const invalid: unknown[] = [
-            1,
-            'yes',
-            {},
-            {
-                hidden: 'no',
-                addEventListener: () => undefined,
-                removeEventListener: () => undefined,
-            },
-        ]
-        for (const value of invalid) {
-            const label = `visibility: ${JSON.stringify(value)}`
-            const create = () =>
-                createClock({
-                    visibility: value,
-                } as Parameters<typeof createClock>[0])
-            expect(create, label).toThrowError(TypeError)
-            expect(create, label).toThrowError(/visibility/)
-        }
-
+    it('A11: every form of `visibility` is taken', () => {
         const validSource: VisibilitySource = {
             hidden: false,
             addEventListener: () => undefined,

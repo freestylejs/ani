@@ -3,8 +3,8 @@ import {
     type Initial,
     Link,
     ListLink,
-    optionsOf,
     type Shown,
+    styled,
     styleNow,
     type ValuesOf,
     watchLooks,
@@ -19,10 +19,8 @@ import type {
 } from '@freestylejs/ani-core/next'
 import {
     getCurrentInstance,
-    getCurrentScope,
     markRaw,
     onMounted,
-    onScopeDispose,
     type Ref,
     type StyleValue,
     shallowRef,
@@ -32,6 +30,7 @@ import {
 } from 'vue'
 import {
     type ElementRef,
+    onDispose,
     resolveTarget,
     type StyleTarget,
 } from '../ani/element'
@@ -91,9 +90,10 @@ const isPlain = (value: unknown): boolean =>
     Object.getPrototypeOf(value) === Object.prototype
 
 /** Follows the component: `to`, and whatever its functions read. */
-function follow(link: ComponentLink, options: { to?: unknown }): void {
-    const { to, ...rest } = options
-    const { render, parts } = rest as Shown<unknown, string>
+function follow(
+    link: ComponentLink,
+    { to, render, parts }: { to?: unknown } & Shown<any, any>
+): void {
     const counted = shallowRef(0)
     link.again = () => counted.value++
     const asked = () => {
@@ -128,11 +128,10 @@ function follow(link: ComponentLink, options: { to?: unknown }): void {
     // once the elements are there; never on a server
     if (getCurrentInstance()) onMounted(start)
     else start()
-    if (getCurrentScope())
-        onScopeDispose(() => {
-            for (const stop of stops) stop()
-            link.dispose()
-        })
+    onDispose(() => {
+        for (const stop of stops) stop()
+        link.dispose()
+    })
 }
 
 /**
@@ -182,6 +181,12 @@ function refsOf(link: ComponentLink) {
     }
 }
 
+/** What a value is given, one by one: an engine makes the object faster than by a copy. */
+interface Given {
+    ref: AniElement['ref']
+    part: (name: string) => AniElement
+}
+
 /**
  * A value of this component: `ani.value`, disposed with it.
  *
@@ -198,23 +203,19 @@ export function useAni<const I extends Initial, P extends string = never>(
     initial: I,
     options: UseAniOptions<ValuesOf<I>, P> = {}
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = value(initial, options as Options<ValuesOf<I>>)
     const link = new Link(made, options, true)
     const refAt = refsOf(link)
     follow(link, options)
-    Object.defineProperty(made, 'style', {
-        // Vue writes the style again with every patch: it is what it is by then
-        get: () => styleNow(link),
+    // Vue writes the style again with every patch: it is what it is by then
+    styled(made, () => styleNow(link))
+    const bound = made as object as Given
+    bound.ref = refAt()
+    bound.part = (name) => ({
+        ref: refAt(0, name),
+        style: styleNow(link, 0, name),
     })
-    return markRaw(
-        Object.assign(made, {
-            ref: refAt(),
-            part: (name: string) => ({
-                ref: refAt(0, name),
-                style: styleNow(link, 0, name),
-            }),
-        })
-    ) as unknown as ReturnType<typeof useAni<I, P>>
+    return markRaw(made) as unknown as ReturnType<typeof useAni<I, P>>
 }
 
 /**
@@ -232,7 +233,7 @@ export function useAniList<const I extends Initial, P extends string = never>(
     initial: I | ((index: number) => I),
     options: UseAniListOptions<ValuesOf<I>, P> = {}
 ): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, optionsOf(options) as Options<ValuesOf<I>>)
+    const made = list(initial, options as Options<ValuesOf<I>>)
     const link = new ListLink(made, options, true)
     const refAt = refsOf(link)
     follow(link, options)

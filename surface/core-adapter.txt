@@ -1,5 +1,5 @@
 interface Asked { readonly goal: unknown; readonly answers: unknown; readonly count: number; }
-interface ComponentLink { again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
+interface ComponentLink { readonly core: object; again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; readonly asks: boolean; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
 function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
 function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
@@ -15,7 +15,6 @@ const ListLink: Linking
 const MAX_SETTLE: 10000
 function normalizeRepeatCount(repeat?: number | undefined): number
 function noteOwnedWrite(target: object, property: string): void
-function optionsOf(said: object): object
 function ownedWritesOf(target: object): ReadonlyMap<string, number> | undefined
 function same(a: unknown, b: unknown): boolean
 const SETTLE_POSITION: 0.1
@@ -23,6 +22,7 @@ const SETTLE_SPEED: 1
 function sharedSpring(duration: number, bounce?: number | undefined): Spring
 interface Shown<V, P extends string = never> { readonly render?: Draw<V> | undefined; readonly parts?: { readonly [K in P]?: Draw<V> | undefined; } | undefined; }
 type Style = Readonly<Record<string, string | number>>;
+function styled(value: object, style: () => unknown): void
 const styleNow: (link: ComponentLink, index?: number | undefined, name?: string | undefined) => Readonly<Record<string, string | number>>
 const styleOf: (initial: unknown, render: Drawer, index: number) => Readonly<Record<string, string | number>>
 interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
@@ -34,6 +34,7 @@ reached type AniErrorCode = 'ANI_INVALID_NODE' | 'ANI_UNREACHABLE_NODE' | 'ANI_I
 reached type AniGroup<G extends Groupable> = Prettify<UnionToIntersection<G>>;
 reached type AnimePrimitive = readonly number[];
 reached interface AniText { readonly [TEXT]: true; }
+reached type Axis = '' | 'X' | 'Y' | 'Z';
 reached interface BindOptions { resolver?: Resolver<Record<string, number>> | undefined; }
 reached type Drawer = Render | null;
 reached type Groupable = AnimePrimitive | GroupableRecord;
@@ -62,8 +63,7 @@ reached abstract class TimingFunction
   protected checkEnd(time: number, value: number, context: TimingFunctionContext, checkTimeOnly?: boolean): boolean;
 reached interface TimingFunctionContext { dt: number; from: number; to: number; duration: number; tolerance?: number; state?: TimingState | undefined; velocity?: number | undefined; }
 reached type TimingState = Record<string, any>;
-reached const TransformFunctionMap: { readonly rotate: { readonly fn: "rotate"; readonly unit: "deg"; }; readonly rotateX: { readonly fn: "rotateX"; readonly unit: "deg"; }; readonly rotateY: { readonly fn: "rotateY"; readonly unit: "deg"; }; readonly rotateZ: { readonly fn: "rotateZ"; readonly unit: "deg"; }; readonly skew: { readonly fn: "skew"; readonly unit: "deg"; }; readonly skewX: { readonly fn: "skewX"; readonly unit: "deg"; }; readonly skewY: { readonly fn: "skewY"; readonly unit: "deg"; }; readonly translate: { readonly fn: "translate"; readonly unit: "px"; }; readonly translateX: { readonly fn: "translateX"; readonly unit: "px"; }; readonly translateY: { readonly fn: "translateY"; readonly unit: "px"; }; readonly translateZ: { readonly fn: "translateZ"; readonly unit: "px"; }; readonly scale: { readonly fn: "scale"; }; readonly scaleX: { readonly fn: "scaleX"; }; readonly scaleY: { readonly fn: "scaleY"; }; readonly scaleZ: { readonly fn: "scaleZ"; }; }
-reached type TransformPropertiesLiteral = keyof typeof TransformFunctionMap;
+reached type TransformPropertiesLiteral = `${'rotate' | 'translate' | 'scale'}${Axis}` | `skew${Exclude<Axis, 'Z'>}`;
 reached type UnionToIntersection<Union> = (Union extends any ? (k: Union) => void : never) extends (k: infer I) => void ? I : never;
 reached type UnitlessPropertiesLiteral = 'opacity' | 'zIndex' | 'lineHeight' | 'fontWeight';
 reached type Values = Readonly<Record<string, unknown>>;

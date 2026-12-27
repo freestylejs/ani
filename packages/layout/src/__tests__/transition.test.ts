@@ -2,7 +2,7 @@ import { timing } from '@freestylejs/ani-core'
 import { ani } from '@freestylejs/ani-core/next'
 import { describe, expect, it } from 'vitest'
 import { curveOf, resolveMotion, sameLayoutMotion } from '../motion'
-import { createLayoutGroup, viewTransition } from '../next'
+import { viewTransition } from '../next'
 import { motioned } from '../transition'
 
 const resolved = (options: Parameters<typeof motioned>[0]) =>
@@ -59,11 +59,8 @@ describe('`transition` and `delay` are what `motion` says', () => {
         ).toBe(true)
     })
 
-    it('rejects `motion`, and what is no way of moving', async () => {
+    it('rejects `motion`, and a spring where a duration is needed', async () => {
         expect(() => motioned({ motion: {} } as object)).toThrow('transition')
-        expect(() =>
-            createLayoutGroup({ transition: { duration: 1 } as never })
-        ).toThrow('ani.spring(...) or ani.curve(...)')
         await expect(
             viewTransition(() => undefined, { transition: ani.spring() })
         ).rejects.toThrow('ani.curve')

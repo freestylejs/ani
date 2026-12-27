@@ -209,10 +209,6 @@ describe('validation (G-6.5): every RangeError carries ANI_GESTURE_INVALID_OPTIO
     const calls: [string, () => unknown][] = [
         ['project NaN velocity', () => project(Number.NaN, 0.998)],
         ['project Infinity velocity', () => project(Infinity, 0.998)],
-        [
-            'project string velocity',
-            () => project('1' as unknown as number, 0.998),
-        ],
         ['project rate 0', () => project(1, 0)],
         ['project rate 1', () => project(1, 1)],
         ['project rate > 1', () => project(1, 1.5)],

@@ -12,7 +12,7 @@ import type {
 } from '../types'
 import type { Recognizer } from './recognizer'
 
-// biome-ignore lint/suspicious/noExplicitAny: relations hold recognizers of any event type
+/** Relations hold recognizers of any event type. */
 type AnyRecognizer = Recognizer<any, any>
 
 /** Options every recognizer takes (G-1.4). */

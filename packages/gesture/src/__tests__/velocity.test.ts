@@ -2,17 +2,33 @@ import { describe, expect, it } from 'vitest'
 import { TRACES } from '../../test-data/traces'
 import {
     baseIndex,
-    createVelocityEstimator,
     type PointerSample,
     recordSample,
     recordTimed,
+    SampleRing,
     sampleVelocity,
     VELOCITY_FALLBACK_MS,
     VELOCITY_MAX_SAMPLES,
     VELOCITY_MIN_SPAN_MS,
     VELOCITY_WINDOW_MS,
 } from '../kinematics/velocity'
+import type { Velocity } from '../types'
 import { seeded } from './harness'
+
+/** The package's own history, driven by samples. */
+function createVelocityEstimator() {
+    const ring = new SampleRing()
+    return {
+        add: (s: PointerSample): void => ring.record(s.x, s.y, s.time),
+        reset: (): void => ring.clear(),
+        velocity: (): Velocity => ring.velocity(),
+        get last(): PointerSample | null {
+            const i = ring.length - 1
+            if (i < 0) return null
+            return { x: ring.xAt(i), y: ring.yAt(i), time: ring.timeAt(i) }
+        },
+    }
+}
 
 const at = (time: number, x: number, y = 0): PointerSample => ({ x, y, time })
 

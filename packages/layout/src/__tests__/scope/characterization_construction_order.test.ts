@@ -65,7 +65,7 @@ import { createLayoutGroup } from '../../scope'
 
 it('validates before probing and preserves the base construction order', () => {
     construction.length = 0
-    expect(() => createLayoutGroup({ unknown: true } as never)).toThrow()
+    expect(() => createLayoutGroup({ threshold: -1 })).toThrow()
     expect(construction).toEqual([])
 
     const group = createLayoutGroup({ clock: createManualClock().clock })

@@ -7,8 +7,6 @@ import type {
 import {
     type ComputedRef,
     computed,
-    getCurrentScope,
-    onScopeDispose,
     type Ref,
     type StyleValue,
     toRaw,
@@ -19,6 +17,7 @@ import {
     createElementBinder,
     createInitialStyle,
     type ElementRef,
+    onDispose,
     withResolver,
 } from './element'
 
@@ -54,7 +53,7 @@ export function useAniRef<G extends Groupable>(
 
     // `sync`: a swap must not leave a frame-sized gap before the rebind.
     watch(current, binder.rebind, { flush: 'sync' })
-    if (getCurrentScope()) onScopeDispose(binder.dispose)
+    onDispose(binder.dispose)
 
     return { ref: binder.set, style: createInitialStyle(options) }
 }

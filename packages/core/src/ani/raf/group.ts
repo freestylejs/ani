@@ -19,7 +19,6 @@ import { createStyleWriter, type StyleWriter } from '~/style/writer'
 import { END_TOLERANCE } from '~/utils/time'
 import { GroupBindings } from './group_bindings'
 import {
-    assertGroupPlayConfig,
     checkGroupOffset,
     finishGroupPreparation,
     groupDuration,
@@ -172,7 +171,7 @@ export interface RafGroup<G extends Groupable> {
 
 type Listener<G extends Groupable> = (frame: RafGroupFrame<G>) => void
 /** Largest array index: `bindAt` keeps its writer at that position of a sparse array. */
-const MAX_INDEX = 2 ** 32 - 2
+const MAX_INDEX = 0xffff_fffe
 
 class RafAniGroup<G extends Groupable>
     extends TimelineBase<G>
@@ -301,7 +300,6 @@ class RafAniGroup<G extends Groupable>
         policy: ReducedMotionPolicy,
         reduced: boolean
     ): Prepared {
-        assertGroupPlayConfig(config)
         const requestedCount = config.count
         const count = resolveGroupCount(
             requestedCount,
@@ -699,7 +697,7 @@ class RafAniGroup<G extends Groupable>
         }
         const run = this._run
         if (!run) return
-        if (typeof time !== 'number' || Number.isNaN(time)) {
+        if (Number.isNaN(time)) {
             throw numericError(
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__

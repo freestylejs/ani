@@ -139,14 +139,6 @@ describe('M1: reduced motion (clock preference)', () => {
         expect(defaultClock.reducedMotion).toBe(false)
     })
 
-    it('A1: invalid values throw a TypeError mentioning reducedMotion', () => {
-        for (const bad of ['always', 'reduce', 1, 0]) {
-            const make = () => createClock({ reducedMotion: bad as never })
-            expect(make).toThrow(TypeError)
-            expect(make).toThrow(/reducedMotion/)
-        }
-    })
-
     it('A2: setReducedMotion flips clock.reducedMotion', () => {
         const m = createManualClock()
         expect(m.clock.reducedMotion).toBe(false)

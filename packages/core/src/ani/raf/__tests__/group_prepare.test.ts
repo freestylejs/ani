@@ -27,7 +27,7 @@ describe('group preparation', () => {
         let fromCalls = 0
         const from = () => {
             fromCalls++
-            return null as never
+            return { x: Number.NaN }
         }
         const stagger = () => {
             staggerCalls++
@@ -49,7 +49,7 @@ describe('group preparation', () => {
         expect(fromCalls).toBe(0)
 
         expect(() => prepareGroupPrelude({ from }, 2, 0)).toThrow(
-            '[ANI_INVALID_CONFIG] [Group] `from` must be an array or a record of numbers (or a function returning one).'
+            '[ANI_INVALID_CONFIG] [Group] `from` "x" must be a finite number, received NaN (target 0).'
         )
         expect(fromCalls).toBe(1)
     })
@@ -110,13 +110,10 @@ describe('group preparation', () => {
         expect(prepared.run.runtimes).toHaveLength(1)
     })
 
-    it('retains the group velocity seed key and null rejection', () => {
+    it('retains the group velocity seed key', () => {
         expect(resolveGroupVelocitySeed({ x: 3 }, ['x'], 1)).toEqual({
             seed: [3],
             key: '3',
         })
-        expect(() => resolveGroupVelocitySeed(null, ['x'], 1)).toThrow(
-            '[ANI_INVALID_CONFIG] [Group] `velocity` must be an array or record shaped like `from`.'
-        )
     })
 })

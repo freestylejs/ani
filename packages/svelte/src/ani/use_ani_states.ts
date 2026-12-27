@@ -6,7 +6,7 @@ import {
 } from '@freestylejs/ani-core'
 import type { Action } from 'svelte/action'
 import { type Readable, readable } from 'svelte/store'
-import { bindOptions, type StyleResolver, toStyleString } from './shared'
+import { bindTo, type StyleResolver, toStyleString } from './shared'
 import { useTimeline } from './use_timeline'
 
 /**
@@ -36,13 +36,8 @@ export function useAniStates<const S extends AnimationStateShape>(
         return machine.onTransition((next) => set(next))
     })
 
-    const action: Action<HTMLElement> = (node) => {
-        const unbind = machine.bind(node, bindOptions(resolver))
-        return { destroy: unbind }
-    }
-
     return {
-        action,
+        action: bindTo(machine, resolver),
         style: toStyleString(config.initialValue as object, resolver),
         state,
         transitionTo: machine.transitionTo,

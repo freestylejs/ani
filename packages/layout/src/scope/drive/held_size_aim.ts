@@ -1,13 +1,11 @@
 import type { Box } from '../../geometry'
 import type { HeldSize, TimeOrigin } from '../../held_size'
-import type { Motion } from '../../motion'
 import { createTrack } from '../../solve'
 import { ONE_FRAME_S } from '../constants'
-import type { Participant } from '../model'
+import type { ScopeConfig } from '../ledger/config'
+import type { Participant, ReducedMode } from '../model'
 
-interface HeldSizeMotion {
-    motionOf(p: Participant, reduced: 'jump' | 'clamp' | 'none'): Motion
-}
+type HeldSizeMotion = Pick<ScopeConfig, 'motionOf'>
 
 /**
  * §5.10 "size channels keep their track": a held node's size continuation
@@ -26,7 +24,7 @@ export function aimHeldSize(
     fx: number,
     fy: number,
     origin: TimeOrigin,
-    reduced: 'jump' | 'clamp' | 'none',
+    reduced: ReducedMode,
     remaining: number | null
 ): void {
     if (size.aimedAt(target.w, target.h)) return

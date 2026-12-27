@@ -29,8 +29,6 @@ export const EMPTY_FOOTPRINT: Footprint = {
 
 /** Animated properties of a `to` value: record keys or array indices. */
 export function propertiesOf(to: Groupable): string[] {
-    // malformed values are reported by the timeline when it compiles the plan
-    if (typeof to !== 'object' || to === null) return []
     return Array.isArray(to)
         ? to.map((_, index) => String(index))
         : Object.keys(to)

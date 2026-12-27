@@ -4,11 +4,10 @@ import {
     type ComputedRef,
     computed,
     getCurrentInstance,
-    getCurrentScope,
     onMounted,
-    onScopeDispose,
     shallowRef,
 } from 'vue'
+import { onDispose } from '../ani/element'
 
 type Readable<V> = {
     readonly value: V
@@ -49,7 +48,7 @@ export function useAniValue(
     }
     if (getCurrentInstance()) onMounted(start)
     else start()
-    if (getCurrentScope()) onScopeDispose(() => undo?.())
+    onDispose(() => undo?.())
     /** What it said last: the same again is the same object, and renders nothing. */
     let last: { readonly said: unknown } | null = null
     return computed(() => {

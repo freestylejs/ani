@@ -118,18 +118,6 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
     }
 
     describe('C-11.1 / C-11.15: options and eligibility', () => {
-        it("rejects a retarget other than 'replace' or 'compose' at construction", () => {
-            expectAniError(
-                () =>
-                    waapiFollow(
-                        { translateY: 0 },
-                        { retarget: 'add' as unknown as 'compose' }
-                    ),
-                TypeError,
-                'ANI_INVALID_OPTIONS'
-            )
-        })
-
         it('rejects keys other than translations at construction', () => {
             expectAniError(
                 () =>
@@ -549,9 +537,9 @@ describe("waapiFollow retarget: 'compose' (ARCHITECTURE C-11.15 to C-11.19)", ()
                 for (const a of fake.elements()) {
                     const end = a.keyframes.at(-1)!
                     const slot =
-                        end.transform !== undefined
-                            ? yOfTransform(end.transform)
-                            : yOfTranslate(end.translate)
+                        end.transform === undefined
+                            ? yOfTranslate(end.translate)
+                            : yOfTransform(end.transform)
                     worst = Math.max(
                         worst,
                         Math.abs(slot) - Math.abs(f.target.translateY)

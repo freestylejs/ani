@@ -117,7 +117,7 @@ export function thinRun(
     const hi = new Array<number>(lanes)
     let a = 0
     let b = 1
-    lo.fill(Number.NEGATIVE_INFINITY)
+    lo.fill(-Number.POSITIVE_INFINITY)
     hi.fill(Number.POSITIVE_INFINITY)
     while (b < n) {
         // can the chord a→b stand for every sample strictly between them?
@@ -137,7 +137,7 @@ export function thinRun(
             a = b - 1
             keepTimes.push(times[a]!)
             keepFrames.push(frames[a]!)
-            lo.fill(Number.NEGATIVE_INFINITY)
+            lo.fill(-Number.POSITIVE_INFINITY)
             hi.fill(Number.POSITIVE_INFINITY)
             continue
         }

@@ -1,53 +1,24 @@
 import { DEV } from '../../env'
-import type { Action, SnapReason } from '../../plan'
-import type {
-    LayoutDiagnosticAction,
-    LayoutDiagnosticCode,
-    LayoutReport,
-    LayoutRuntime,
-} from '../../types'
+import { type Action, moves, type SnapReason } from '../../plan'
+import type { LayoutRuntime } from '../../types'
+import type { Settling } from '../execution/settling'
+import type { ScopeConfig } from '../ledger/config'
+import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
-import type { Participant, Run } from '../model'
+import type { Participants } from '../ledger/participants'
+import type { RunLedger } from '../ledger/runs'
 import { isLiveHold } from '../track_math'
+import { disableRuns } from './capped'
 import type { FlushDecision, FlushEntry, FlushReadState } from './pass'
 import { staleReports } from './stale'
 
 interface OutcomePorts {
-    readonly runtime: { readonly mode: LayoutRuntime['mode'] }
-    readonly participants: {
-        values(): IterableIterator<Participant>
-        get(element: HTMLElement): Participant | undefined
-    }
-    readonly runs: {
-        interrupt(run: Run): void
-        unresolved(): Run[]
-        resolveRun(
-            run: Run,
-            status: 'disabled',
-            snapped: LayoutReport['snapped']
-        ): void
-    }
-    readonly settling: {
-        invalidateHold(p: Participant): void
-        settle(p: Participant): void
-    }
-    readonly config: {
-        readonly threshold: number
-        readonly maxNodes: number
-    }
-    readonly diagnostics: {
-        readonly subject: object
-        diagnose(
-            code: LayoutDiagnosticCode,
-            action: LayoutDiagnosticAction,
-            detail?: {
-                readonly element?: HTMLElement
-                readonly reason?: SnapReason
-                readonly error?: unknown
-                readonly springSettleMs?: number | null
-            }
-        ): void
-    }
+    readonly runtime: Pick<LayoutRuntime, 'mode'>
+    readonly participants: Pick<Participants, 'values' | 'get'>
+    readonly runs: Pick<RunLedger, 'interrupt' | 'unresolved' | 'resolveRun'>
+    readonly settling: Pick<Settling, 'invalidateHold' | 'settle'>
+    readonly config: Pick<ScopeConfig, 'threshold' | 'maxNodes'>
+    readonly diagnostics: Pick<Diagnostics, 'subject' | 'diagnose'>
 }
 
 export class FlushOutcome {
@@ -78,13 +49,7 @@ export class FlushOutcome {
                 }
             } else {
                 read.result.actions.forEach((action, i) => {
-                    if (
-                        action.kind === 'track' ||
-                        action.kind === 'keep' ||
-                        action.kind === 'follow'
-                    ) {
-                        disabledMovers.push(i)
-                    }
+                    if (moves(action)) disabledMovers.push(i)
                 })
             }
             if (disabledMovers.length > 0) {
@@ -127,18 +92,7 @@ export class FlushOutcome {
             }
         } else if (disabled) {
             // a flush that meets the kill switch reports its movers disabled
-            for (const run of this.#ports.runs.unresolved()) {
-                if (run.resolved) continue
-                const nodes = [...run.nodes]
-                this.#ports.runs.resolveRun(
-                    run,
-                    'disabled',
-                    nodes.map((p) => ({
-                        element: p.element,
-                        reason: 'disabled' as const,
-                    }))
-                )
-            }
+            disableRuns(this.#ports.runs)
         }
         // a late-registered lead that took a handoff has a valid B (the
         // departing box), whether or not it needs a track: it is measured
@@ -154,11 +108,7 @@ export class FlushOutcome {
         const staleReportedAt: number[] = []
         if (!capped && read.reduced === 'jump' && !disabled) {
             actions.forEach((action, i) => {
-                if (
-                    action.kind === 'track' ||
-                    action.kind === 'follow' ||
-                    action.kind === 'keep'
-                ) {
+                if (moves(action)) {
                     snapped.push({
                         element: list[i]!.element,
                         reason: 'reduced',
@@ -175,34 +125,29 @@ export class FlushOutcome {
             )
         }
         staleReports(entry, read, snapped, staleReportedAt, this.#ports.config)
-        for (const { element, reason } of snapped) {
-            if (reason === 'unsupported') {
-                const i = index.get(this.#ports.participants.get(element)!)!
-                warn(
-                    'ANI_DEV_LAYOUT_UNSUPPORTED',
-                    element,
-                    DEV
-                        ? `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
-                        : ''
-                )
-            } else if (reason === 'capped') {
-                warn(
-                    'ANI_DEV_LAYOUT_MOVER_CAP',
-                    this.#ports.diagnostics.subject,
-                    DEV
-                        ? `more than ${this.#ports.config.maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
-                        : ''
-                )
-            } else if (reason === 'stale') {
-                warn(
-                    'ANI_DEV_LAYOUT_STALE',
-                    this.#ports.diagnostics.subject,
-                    DEV
-                        ? 'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
-                        : ''
-                )
+        if (DEV)
+            for (const { element, reason } of snapped) {
+                if (reason === 'unsupported') {
+                    const i = index.get(this.#ports.participants.get(element)!)!
+                    warn(
+                        'ANI_DEV_LAYOUT_UNSUPPORTED',
+                        element,
+                        `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
+                    )
+                } else if (reason === 'capped') {
+                    warn(
+                        'ANI_DEV_LAYOUT_MOVER_CAP',
+                        this.#ports.diagnostics.subject,
+                        `more than ${this.#ports.config.maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
+                    )
+                } else if (reason === 'stale') {
+                    warn(
+                        'ANI_DEV_LAYOUT_STALE',
+                        this.#ports.diagnostics.subject,
+                        'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
+                    )
+                }
             }
-        }
 
         this.#diagnose(
             entry,
@@ -249,7 +194,7 @@ export class FlushOutcome {
                 reason,
             })
         }
-        if (capped && read.result.status === 'capped') {
+        if (capped) {
             this.#ports.diagnostics.diagnose('mover-cap', 'snap')
         }
         for (const i of disabledMovers) {
@@ -264,13 +209,11 @@ export class FlushOutcome {
             // follower skips the pair's crossfade, nothing is moved. The
             // usual cause is a clicked trigger that is itself the departing
             // shared element, so the silent no-motion is worth one warning.
-            if (reason === 'focus-in-follower') {
+            if (DEV && reason === 'focus-in-follower') {
                 warn(
                     'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER',
                     list[i]!.element,
-                    DEV
-                        ? 'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
-                        : ''
+                    'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
                 )
             }
             this.#ports.diagnostics.diagnose(
@@ -281,26 +224,16 @@ export class FlushOutcome {
                 }
             )
         }
-        if (staleReportedAt.length > 0) {
-            const code: LayoutDiagnosticCode | null =
-                entry.cap === null || entry.cap.capped
-                    ? 'capture-less-flush'
-                    : entry.cap.aged
-                      ? 'capture-aged'
-                      : 'capture-less-flush'
-            for (const i of staleReportedAt) {
-                this.#ports.diagnostics.diagnose(code, 'snap', {
-                    element: list[i]!.element,
-                    reason: 'stale',
-                })
-            }
-        } else if (entry.cap === null || entry.cap.capped || entry.cap.aged) {
-            this.#ports.diagnostics.diagnose(
-                entry.cap === null || entry.cap.capped
-                    ? 'capture-less-flush'
-                    : 'capture-aged',
-                'snap'
-            )
+        const { cap } = entry
+        const valid = cap !== null && !cap.capped
+        const code = valid && cap.aged ? 'capture-aged' : 'capture-less-flush'
+        for (const i of staleReportedAt) {
+            this.#ports.diagnostics.diagnose(code, 'snap', {
+                element: list[i]!.element,
+                reason: 'stale',
+            })
         }
+        if (staleReportedAt.length === 0 && (!valid || cap.aged))
+            this.#ports.diagnostics.diagnose(code, 'snap')
     }
 }

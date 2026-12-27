@@ -546,13 +546,6 @@ export async function L_SPRING_3(): Promise<string> {
             )
             // a curve layer switches to timing, where 0 jumps
             h.add(el, { motion: { timing: timing.linear(), duration: 0 } })
-            expectEqual(
-                code(() =>
-                    h.group.set(el, { motion: { bounce: 0.2 } as never })
-                ),
-                'ANI_INVALID_OPTIONS',
-                'bounce without type'
-            )
             lines.push('validation before any state change')
         } finally {
             h.dispose()

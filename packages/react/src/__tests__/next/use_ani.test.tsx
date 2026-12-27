@@ -97,6 +97,88 @@ describe('useAni', () => {
         await view.unmount()
     })
 
+    it('a goal that did not change leaves alone where an event sent the value', async () => {
+        const mc = createManualClock()
+        let card!: { to(goal: { opacity: number }): unknown }
+        function Card({ to }: { to: typeof open }) {
+            const own = useAni(closed, {
+                to,
+                transition: line(1),
+                clock: mc.clock,
+            })
+            card = own
+            return <div ref={own.ref} style={own.style} />
+        }
+        const view = await mount(<Card to={open} />)
+        mc.frames(10, 100)
+        await act(() => void card.to({ opacity: 0.5 }))
+        mc.frames(10, 100)
+        // nothing new is said, by the same object or by another that says the same
+        await view.rerender(<Card to={open} />)
+        await view.rerender(<Card to={{ ...open }} />)
+        mc.frames(10, 100)
+        expect(first(view).style.opacity).toBe('0.5')
+        await view.rerender(<Card to={closed} />)
+        mc.frames(10, 100)
+        expect(first(view).style.opacity).toBe('0')
+        await view.unmount()
+    })
+
+    it('a function of a goal is asked at every render, though it is the same one', async () => {
+        const mc = createManualClock()
+        let depth = 0.4
+        const from = { opacity: 0 }
+        const goal = ani.stagger(() => ({ opacity: depth }), 0)
+        const Card = (_: { tick: number }) => {
+            const card = useAni(from, {
+                to: goal as never,
+                transition: line(1),
+                clock: mc.clock,
+            })
+            return <div ref={card.ref} style={card.style} />
+        }
+        const view = await mount(<Card tick={0} />)
+        mc.frames(10, 100)
+        expect(first(view).style.opacity).toBe('0.4')
+        depth = 0.8
+        await view.rerender(<Card tick={1} />)
+        mc.frames(10, 100)
+        expect(first(view).style.opacity).toBe('0.8')
+        depth = 0.2
+        await view.rerender(<Card tick={2} />)
+        mc.frames(10, 100)
+        expect(first(view).style.opacity).toBe('0.2')
+        await view.unmount()
+    })
+
+    it('an element that comes with another `render` starts as that one draws', async () => {
+        const mc = createManualClock()
+        const small = ({ opacity }: { opacity: number }) => ({
+            width: `${opacity * 10}px`,
+        })
+        const big = ({ opacity }: { opacity: number }) => ({
+            width: `${opacity * 100}px`,
+        })
+        const seen: string[] = []
+        function Card({ shown, look }: { shown: boolean; look: typeof big }) {
+            const card = useAni(open, { render: look, clock: mc.clock })
+            return (
+                shown && (
+                    <div
+                        ref={(el) => {
+                            card.ref(el)
+                            if (el) seen.push(el.style.width)
+                        }}
+                    />
+                )
+            )
+        }
+        const view = await mount(<Card shown={false} look={small} />)
+        await view.rerender(<Card shown={true} look={big} />)
+        expect(seen).toEqual(['100px'])
+        await view.unmount()
+    })
+
     it('`render` draws what the component knows now', async () => {
         const mc = createManualClock()
         const draws = vi.fn()
@@ -154,16 +236,6 @@ describe('useAni', () => {
         expect(dim.style.opacity).toBe('0.5')
         expect(card.style.transform).toBe('scale(1)')
         await view.unmount()
-    })
-
-    it('a part nobody drew is an error that names the parts', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        function C() {
-            const m = useAni({ x: 0 }, { parts: { a: () => ({}) } })
-            // @ts-expect-error there is no part b
-            return <i {...m.part('b')} />
-        }
-        await expect(mount(<C />)).rejects.toThrow('there is no part "b"')
     })
 
     it('`transition` follows the component; a motion under way goes on', async () => {

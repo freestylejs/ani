@@ -3916,11 +3916,7 @@ function errorCode(fn: () => void): string {
 
 /** Group options are validated at creation; re-adding an element replaces its options. */
 export async function OPTIONS(): Promise<string> {
-    const invalid: [string, unknown][] = [
-        ['not an object', 3],
-        ['null', null],
-        ['unknown key', { maxnodes: 10 }],
-        ['clock', { clock: {} }],
+    const invalid: [string, LayoutGroupOptions][] = [
         ['threshold < 0', { threshold: -1 }],
         ['threshold NaN', { threshold: Number.NaN }],
         ['threshold Infinity', { threshold: Number.POSITIVE_INFINITY }],
@@ -3930,14 +3926,11 @@ export async function OPTIONS(): Promise<string> {
         ['maxParticipants < 0', { maxParticipants: -1 }],
         ['retain < 0', { retain: -0.1 }],
         ['retain NaN', { retain: Number.NaN }],
-        ['onSnap', { onSnap: 'log' }],
-        ['engine', { engine: 'css' }],
-        ['reducedMotion', { reducedMotion: 'sometimes' }],
         ['motion', { motion: { duration: -1 } }],
     ]
     for (const [name, options] of invalid) {
         expectEqual(
-            errorCode(() => createLayoutGroup(options as LayoutGroupOptions)),
+            errorCode(() => createLayoutGroup(options)),
             'ANI_INVALID_OPTIONS',
             name
         )

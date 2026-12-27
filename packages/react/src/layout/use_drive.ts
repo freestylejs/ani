@@ -1,8 +1,23 @@
 import { createAniError } from '@freestylejs/ani-core/adapter'
-import type { LayoutDrive, LayoutDriveHandle } from '@freestylejs/ani-layout'
-import { useMemo } from 'react'
-import { hasDOM, ownerOf } from './context'
+import type { LayoutDrive } from '@freestylejs/ani-layout'
+import { ownerOf } from './context'
 import { DEV } from './env'
+
+const DRIVE: LayoutDrive = {
+    take(element) {
+        const scope = ownerOf(element)
+        if (!scope) {
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                DEV
+                    ? '[ani-react/layout] take: no layout scope owns the element. Register it with useLayout first.'
+                    : ''
+            )
+        }
+        return scope.take(element)
+    },
+}
 
 /**
  * The layout side of a gesture (§5.10): a dispatcher that routes `take(el)`
@@ -17,31 +32,5 @@ import { DEV } from './env'
  * `release`, `cancel()`).
  */
 export function useLayoutDrive(): LayoutDrive {
-    return useMemo<LayoutDrive>(
-        () => ({
-            take(element: HTMLElement): LayoutDriveHandle {
-                if (!hasDOM()) {
-                    throw createAniError(
-                        TypeError,
-                        'ANI_INVALID_OPTIONS',
-                        DEV
-                            ? '[ani-react/layout] take: there is no DOM to drive.'
-                            : ''
-                    )
-                }
-                const scope = ownerOf(element)
-                if (!scope) {
-                    throw createAniError(
-                        TypeError,
-                        'ANI_INVALID_OPTIONS',
-                        DEV
-                            ? '[ani-react/layout] take: no layout scope owns the element. Register it with useLayout first.'
-                            : ''
-                    )
-                }
-                return scope.take(element)
-            },
-        }),
-        []
-    )
+    return DRIVE
 }

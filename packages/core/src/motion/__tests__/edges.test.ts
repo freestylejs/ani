@@ -187,17 +187,6 @@ describe('definitions', () => {
         is(value.value, { x: 0, y: 2 })
     })
 
-    it('a stagger over a list does not go to one thing', () => {
-        const b = bench()
-        const value = ani.value({ x: 0 }, { clock: b.clock })
-        const list = ani.list({ x: 0 }, { clock: b.clock, count: 2 })
-        const each: any = ani.stagger(ani.to(1), 0.1)
-        const all: any = ani.stagger({ x: 1 }, 0.1)
-        code(() => value.to({ x: each }), 'ANI_INVALID_CONFIG')
-        code(() => ani.to({ x: each }), 'ANI_INVALID_CONFIG')
-        code(() => list.at(1).to(all), 'ANI_INVALID_CONFIG')
-    })
-
     it('tolerance is told apart from keys called position and speed', () => {
         const b = bench()
         const { clock } = b

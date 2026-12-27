@@ -26,13 +26,7 @@ describe('record codec', () => {
         expect(xy.decode([1, 2])).toEqual({ x: '1px', y: '2px' })
     })
 
-    it('rejects non-objects and null', () => {
-        expectMismatch(() => xy.encode(null as never))
-        expectMismatch(() => xy.encode('1px' as never))
-    })
-
-    it('rejects a missing key and ignores an extra one', () => {
-        expectMismatch(() => xy.encode({ x: '1px' } as never))
+    it('ignores an extra key', () => {
         expect(xy.encode({ x: '1px', y: '2px', z: '3px' } as never)).toEqual([
             1, 2,
         ])
@@ -96,12 +90,7 @@ describe('template codec', () => {
         expect(translate.decode([10, 20])).toBe('translate(10px, 20px)')
     })
 
-    it('rejects a non-string unit', () => {
-        expectMismatch(() => template`x(${1 as unknown as string})`)
-    })
-
-    it('rejects non-string and non-matching values', () => {
-        expectMismatch(() => translate.encode(10 as never))
+    it('rejects non-matching values', () => {
         expectMismatch(() => translate.encode('translate(10px)'))
     })
 

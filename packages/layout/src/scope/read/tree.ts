@@ -1,22 +1,14 @@
 import { type FlatTree, flatParent } from '../../dom'
 import { MAX_SHADOW_DEPTH } from '../constants'
+import type { Participants } from '../ledger/participants'
 import type { Participant, ParticipantTree } from '../model'
+import type { RootWatch } from './root_watch'
 
-interface Registry {
-    readonly document: Document | null
-    readonly size: number
-    values(): IterableIterator<Participant>
-    get(element: HTMLElement): Participant | undefined
-}
-
-interface Roots {
-    readonly hasShadowRoots: boolean
-    rootOf(host: Element): ShadowRoot | undefined
-    trackRoot(p: Participant): void
-    tree(passed: Set<ShadowRoot>): FlatTree
-    setChain(roots: ReadonlySet<ShadowRoot>): void
-    sync(): void
-}
+type Registry = Pick<Participants, 'document' | 'size' | 'values' | 'get'>
+type Roots = Pick<
+    RootWatch,
+    'hasShadowRoots' | 'rootOf' | 'trackRoot' | 'tree' | 'setChain' | 'sync'
+>
 
 interface ObserverSource {
     readonly Observer: typeof MutationObserver | undefined

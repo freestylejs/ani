@@ -36,13 +36,13 @@ export interface Rest {
 /** When its leg began (-Infinity: at rest since ever). */
 export const AT = 0
 /** Where its leg goes. */
-const TO = 1
+export const TO = 1
 /** A spring: its displacement from `TO` at the start. A curve: its value there. */
-const X0 = 2
+export const X0 = 2
 /** Its speed at the start, in the leg's own seconds. */
-const V0 = 3
+export const V0 = 3
 /** How fast its leg passes: 1, but where a timeline of another pace took it over. */
-const RATE = 4
+export const RATE = 4
 /** When its leg is over; `Infinity` for a spring whose settling is not solved yet. */
 export const ENDS = 5
 /** When its plan's next step takes it (`Infinity`: none does). */
@@ -91,15 +91,22 @@ export class Lane {
     /** At rest at `x`; `speed` is what a step to come leaves with. */
     hold(x: number, speed: number): void {
         const { block, base } = this
-        block[base + AT] = Number.NEGATIVE_INFINITY
+        block[base + AT] = -Number.POSITIVE_INFINITY
         block[base + TO] = x
         block[base + X0] = x
         block[base + V0] = speed
         block[base + RATE] = 1
-        block[base + ENDS] = Number.NEGATIVE_INFINITY
+        block[base + ENDS] = -Number.POSITIVE_INFINITY
         block[base + DUE] = Number.POSITIVE_INFINITY
         this.how = null
         this.plan = null
+    }
+
+    /** At rest at `x`, where it rests already. */
+    stand(x: number): void {
+        const { block, base } = this
+        block[base + TO] = x
+        block[base + X0] = x
     }
 
     /** Where its leg goes. */
@@ -131,7 +138,7 @@ export class Lane {
     /** Until when it stands where it is, waiting for its next step; `-Infinity` where it moves. */
     waits(): number {
         if (this.how !== null || this.run?.drive !== null)
-            return Number.NEGATIVE_INFINITY
+            return -Number.POSITIVE_INFINITY
         const due = this.block[this.base + DUE]!
         // no step to come: the next frame sees that it is over
         return due === Number.POSITIVE_INFINITY ? -due : due
@@ -294,7 +301,8 @@ export class Lane {
                 step.how,
                 at,
                 this.read(at),
-                this.speed(at)
+                // only a spring leaves with the speed it finds
+                step.how?.spring ? this.speed(at) : 0
             )
             if (++course.next === n + (cycle?.steps.length ?? 0) && cycle) {
                 course.next = n

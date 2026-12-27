@@ -116,6 +116,19 @@ function unlessLater(child: unknown, later: readonly unknown[]): unknown {
         : node(child.kind, Object.fromEntries(kept), child.how)
 }
 
+/** By start, in the written order where two start together. */
+function put(steps: Flat[], step: Flat): void {
+    let i = steps.length
+    // mostly it is the last
+    while (i > 0 && isAfter(steps[i - 1]!, step)) i--
+    if (i === steps.length) steps.push(step)
+    else steps.splice(i, 0, step)
+}
+
+const isAfter = (a: Step, b: Step): boolean =>
+    a.at > b.at && Math.round(a.at / EPSILON) > Math.round(b.at / EPSILON)
+
+/** Puts down the steps of a motion that starts at `at`, and says how long it takes as written. */
 function flatten(
     value: unknown,
     key: string,
@@ -123,23 +136,22 @@ function flatten(
     how: How,
     out: Flat[],
     cycles: FlatCycle[]
-): void {
+): number {
     if (!(value instanceof Node)) {
-        out.push({ key, at, to: value, how })
-        return
+        put(out, { key, at, to: value, how })
+        return how.duration
     }
     const { kind, body, amount } = value
+    let longest = 0
     switch (kind) {
         case 'to':
         case 'set': {
             const way = kind === 'set' ? null : (value.how ?? how)
-            if (body instanceof Node) {
-                flatten(body, key, at, way!, out, cycles)
-                return
-            }
+            if (body instanceof Node)
+                return flatten(body, key, at, way!, out, cycles)
             if (!isFields(body)) {
-                out.push({ key, at, to: body, how: way })
-                return
+                put(out, { key, at, to: body, how: way })
+                return way === null ? 0 : way.duration
             }
             if (key !== SELF)
                 fail(
@@ -150,86 +162,99 @@ function flatten(
                 )
             for (const field in body)
                 if (way === null)
-                    out.push({ key: field, at, to: body[field], how: null })
-                else flatten(body[field], field, at, way, out, cycles)
-            return
+                    put(out, { key: field, at, to: body[field], how: null })
+                else
+                    longest = Math.max(
+                        longest,
+                        flatten(body[field], field, at, way, out, cycles)
+                    )
+            return longest
         }
         case 'delay':
-            return
+            return amount
         case 'loop': {
-            const period = spanOf(body, how)
-            if (amount > 0 && endless(body)) {
+            if (amount === 0) return 0
+            let period = 0
+            if (endless(body)) {
                 // its first turn never ends
-                flatten(body, key, at, how, out, cycles)
+                period = flatten(body, key, at, how, out, cycles)
             } else if (amount === Number.POSITIVE_INFINITY) {
                 const steps: Flat[] = []
-                flatten(body, key, 0, how, steps, [])
+                period = flatten(body, key, 0, how, steps, [])
                 if (period > 0) cycles.push({ at, period, steps })
                 else
                     for (const step of steps)
-                        out.push({ ...step, at: step.at + at })
-            } else {
+                        put(out, { ...step, at: step.at + at })
+            } else
                 for (let i = 0; i < amount; i++)
-                    flatten(body, key, at + i * period, how, out, cycles)
-            }
-            return
+                    period = flatten(
+                        body,
+                        key,
+                        at + i * period,
+                        how,
+                        out,
+                        cycles
+                    )
+            // turns that take no time
+            return period === 0 ? 0 : period * amount
         }
         default: {
             let start = at
-            body.forEach((child: unknown, i: number) => {
-                flatten(
+            for (let i = 0; i < body.length; i++) {
+                const child = body[i]
+                const kept =
                     kind === 'parallel'
                         ? unlessLater(child, body.slice(i + 1))
-                        : child,
-                    key,
-                    kind === 'stagger'
-                        ? at + offsetOf(amount, i, body.length)
-                        : start,
-                    how,
-                    out,
-                    cycles
-                )
-                if (kind === 'sequence') start += spanOf(child, how)
-            })
+                        : child
+                const wait =
+                    kind === 'stagger' ? offsetOf(amount, i, body.length) : 0
+                const own = flatten(kept, key, start + wait, how, out, cycles)
+                const span = kept === child ? own : spanOf(child, how)
+                if (kind === 'sequence') {
+                    start += span
+                    longest += span
+                } else longest = Math.max(longest, wait + span)
+            }
+            return longest
         }
     }
 }
 
-/** By start, in the written order where two start together (the sort is stable). */
-const byStart = (a: Step, b: Step): number =>
-    Math.round(a.at / EPSILON) - Math.round(b.at / EPSILON)
-
 /** Of two steps that take a key at one instant, the later written one is the one. */
-const winners = (steps: readonly Step[]): Step[] =>
-    steps.filter((step, i) => {
+function winners(steps: readonly Step[]): readonly Step[] {
+    const lost = (step: Step, i: number): boolean => {
         const next = steps[i + 1]
-        return !(
+        return (
             step.how !== null &&
             step.how.duration > 0 &&
             next !== undefined &&
             Math.abs(next.at - step.at) <= EPSILON
         )
-    })
+    }
+    return steps.some(lost) ? steps.filter((step, i) => !lost(step, i)) : steps
+}
+
+const plain = (step: Step): boolean => typeof step.to === 'number'
 
 /** The steps of a definition, per key. */
 export function read(value: Node, how: How): Read {
     if (value.memo !== null && value.memoHow === how) return value.memo
-    const steps: Flat[] = []
+    const flat: Flat[] = []
     const cycles: FlatCycle[] = []
-    flatten(value, SELF, 0, how, steps, cycles)
-    steps.sort(byStart)
-    const byKey = new Map<string, { steps: Step[]; cycle: Cycle | null }>()
+    const span = flatten(value, SELF, 0, how, flat, cycles)
+    const keys: [
+        key: string,
+        plan: { -readonly [K in keyof Plan]: Plan[K] },
+    ][] = []
+    /** The plan of a key: a motion names a few. */
     const planOf = (key: string) => {
-        let plan = byKey.get(key)
-        if (plan === undefined) {
-            plan = { steps: [], cycle: null }
-            byKey.set(key, plan)
-        }
-        return plan
+        for (const [name, plan] of keys) if (name === key) return plan
+        const plan = { plain: true, steps: [] as Step[], cycle: null }
+        keys.push([key, plan])
+        return plan as (typeof keys)[number][1]
     }
-    for (const step of steps) planOf(step.key).steps.push(step)
-    for (const { at, period, steps: turn } of cycles) {
-        turn.sort(byStart)
+    for (const step of flat) (planOf(step.key).steps as Step[]).push(step)
+    for (const { at, period, steps: turn } of cycles)
         for (const key of new Set(turn.map((step) => step.key))) {
             const plan = planOf(key)
             if (
@@ -251,26 +276,14 @@ export function read(value: Node, how: How): Read {
                 steps: winners(turn.filter((step) => step.key === key)),
             }
         }
+    for (const [, plan] of keys) {
+        plan.steps = winners(plan.steps)
+        plan.plain =
+            plan.steps.every(plain) &&
+            (plan.cycle === null || plan.cycle.steps.every(plain))
     }
-    const plain = (step: Step) => typeof step.to === 'number'
-    const keys = [...byKey].map(
-        ([key, { steps: all, cycle }]): readonly [string, Plan] => {
-            const kept = winners(all)
-            return [
-                key,
-                {
-                    plain:
-                        kept.every(plain) &&
-                        (cycle === null || cycle.steps.every(plain)),
-                    steps: kept,
-                    cycle,
-                },
-            ]
-        }
-    )
     value.memoHow = how
-    value.memo = { span: spanOf(value, how), keys }
-    return value.memo
+    return (value.memo = { span, keys })
 }
 
 /**

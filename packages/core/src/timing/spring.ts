@@ -1,4 +1,3 @@
-import { createAniError } from '~/error'
 import { numericError } from '~/error/numeric'
 import { springOf } from '~/physics/registry'
 import type { SettleTolerance, Spring, SpringOptions } from '~/physics/spring'
@@ -35,9 +34,7 @@ function tolerance(
     name: 'position' | 'speed'
 ): number {
     if (value === undefined) return DEFAULT_TOLERANCE
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        return value
-    }
+    if (Number.isFinite(value) && value > 0) return value
     throw numericError(
         'ANI_INVALID_CONFIG',
         __ANI_DEV__
@@ -68,17 +65,8 @@ export class SpringTimingFunction extends TimingFunction {
         options: SpringTimingOptions = {}
     ) {
         super()
-        noteStepInto(ORIGINAL_STEP, stepFromIO)
-        this.spring = springOf(spring, 'timing.spring')
-        if (typeof options !== 'object' || options === null) {
-            throw createAniError(
-                TypeError,
-                'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? `[timing.spring] options must be an object, received ${String(options)}.`
-                    : ''
-            )
-        }
+        noteStepInto(SpringTimingFunction, springStep)
+        this.spring = springOf(spring)
         const settle = options.tolerance ?? {}
         this.position = tolerance(settle.position, 'position')
         this.speed = tolerance(settle.speed, 'speed')
@@ -88,38 +76,36 @@ export class SpringTimingFunction extends TimingFunction {
         time: number,
         context: TimingFunctionContext
     ): { value: number; endOfAnimation: boolean } {
-        springStep(this, time, context)
+        STEP_IO[0] = time
+        springStep(this, context)
         return { value: STEP_IO[1]!, endOfAnimation: STEP_IO[2] === 1 }
     }
 }
 
 /**
- * `SpringTimingFunction.prototype.step` on `self`, its result in `STEP_IO`
- * (step_into.ts): the step's reads and calls, in its order, whatever `self`
- * is. The outputs are written after the last call, so a call that runs
- * another step in between leaves them as this one's.
+ * The step at the time `STEP_IO[0]`, its result in `STEP_IO` (step_into.ts).
+ * The outputs are written after the last call, so a call that runs another
+ * step in between leaves them as this one's.
  */
 function springStep(
-    self: unknown,
-    time: number,
+    timing: TimingFunction,
     context: TimingFunctionContext
 ): void {
-    const f = self as {
-        readonly spring: Spring
-        readonly position: number
-        readonly speed: number
-        readonly standaloneState: Partial<SpringTimingState>
-    }
-    const s = (context.state ?? f.standaloneState) as Partial<SpringTimingState>
+    const self = timing as SpringTimingFunction
+    const { spring } = self
+    const time = STEP_IO[0]!
+    const s: Partial<SpringTimingState> =
+        context.state ?? self['standaloneState']
     const { from, to } = context
     const seed = context.velocity ?? 0
+    const x0 = from - to
     if (s.from !== from || s.to !== to || s.seed !== seed) {
         s.from = from
         s.to = to
         s.seed = seed
-        s.settle = f.spring.settleTime(from - to, seed, {
-            position: f.position,
-            speed: f.speed,
+        s.settle = spring.settleTime(x0, seed, {
+            position: self['position'],
+            speed: self['speed'],
         })
     }
     if (time >= context.duration || time >= s.settle!) {
@@ -128,20 +114,7 @@ function springStep(
         STEP_IO[2] = 1
         return
     }
-    const x0 = from - to
-    s.velocity = f.spring.velocity(time, x0, seed)
-    const value = to + f.spring.at(time, x0, seed)
-    STEP_IO[1] = value
+    s.velocity = spring.velocity(time, x0, seed)
+    STEP_IO[1] = to + spring.at(time, x0, seed)
     STEP_IO[2] = 0
-}
-
-/** `springStep` at the engine's time, `STEP_IO[0]`. */
-function stepFromIO(self: unknown, context: TimingFunctionContext): void {
-    springStep(self, STEP_IO[0]!, context)
-}
-
-const ORIGINAL_STEP = /*@__PURE__*/ ownStep()
-
-function ownStep(): unknown {
-    return SpringTimingFunction.prototype.step
 }

@@ -137,16 +137,6 @@ describe('createStyleSheet equivalence', () => {
         same({ ...values } as Record<string, number>)
     })
 
-    it('skips non-number values and inherited keys', () => {
-        const inherited = Object.create({ width: 5 }) as Record<string, number>
-        inherited.opacity = 1
-        same(inherited)
-        same({ width: '10' as unknown as number, opacity: 1 })
-        same(
-            JSON.parse('{"__proto__": 1, "scale": 2}') as Record<string, number>
-        )
-    })
-
     it('applies resolvers first, with their own keys and ordering', () => {
         const resolver: Resolver<Record<string, number>> = {
             translateX: (v) => ({ key: 'left', value: `${v}px` }),

@@ -1,23 +1,21 @@
 import type { PresenceEntry, PresenceKey } from './types'
 
-function sameEntry<T>(a: PresenceEntry<T>, b: PresenceEntry<T>): boolean {
-    return (
-        a.key === b.key &&
-        a.present === b.present &&
-        a.token === b.token &&
-        Object.is(a.item, b.item)
-    )
-}
-
 function sameEntries<T>(
     a: readonly PresenceEntry<T>[],
     b: readonly PresenceEntry<T>[]
 ): boolean {
-    if (a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-        if (!sameEntry(a[i]!, b[i]!)) return false
-    }
-    return true
+    return (
+        a.length === b.length &&
+        a.every((entry, i) => {
+            const other = b[i]!
+            return (
+                entry.key === other.key &&
+                entry.present === other.present &&
+                entry.token === other.token &&
+                Object.is(entry.item, other.item)
+            )
+        })
+    )
 }
 
 /**
@@ -32,38 +30,26 @@ export function reconcilePresence<T>(
     previous: readonly PresenceEntry<T>[],
     next: Iterable<readonly [key: PresenceKey, item: T]>
 ): readonly PresenceEntry<T>[] {
-    const incoming = new Map<PresenceKey, T>()
-    for (const [key, item] of next) incoming.set(key, item)
-
-    const oldByKey = new Map<PresenceKey, PresenceEntry<T>>()
-    for (const entry of previous) oldByKey.set(entry.key, entry)
-
+    const incoming = new Map(next)
+    const oldByKey = new Map(previous.map((entry) => [entry.key, entry]))
     const result: PresenceEntry<T>[] = []
     for (const [key, item] of incoming) {
-        const old = oldByKey.get(key)
-        result.push(
-            old
-                ? { key, item, present: true, token: old.token }
-                : { key, item, present: true, token: 0 }
-        )
+        const token = oldByKey.get(key)?.token ?? 0
+        result.push({ key, item, present: true, token })
     }
 
-    for (const old of previous) {
-        if (incoming.has(old.key)) continue
+    previous.forEach((old, at) => {
+        if (incoming.has(old.key)) return
         const entry = old.present
             ? { ...old, present: false, token: old.token + 1 }
             : old
         let index = 0
-        for (let i = previous.indexOf(old) - 1; i >= 0; i--) {
-            const key = previous[i]!.key
-            const at = result.findIndex((candidate) => candidate.key === key)
-            if (at >= 0) {
-                index = at + 1
-                break
-            }
+        for (let i = at - 1; i >= 0 && index === 0; i--) {
+            const { key } = previous[i]!
+            index = result.findIndex((entry) => entry.key === key) + 1
         }
         result.splice(index, 0, entry)
-    }
+    })
 
     return sameEntries(result, previous) ? previous : result
 }
@@ -81,5 +67,5 @@ export function settlePresence<T>(
     if (index < 0) return entries
     const entry = entries[index]!
     if (entry.present || entry.token !== token) return entries
-    return [...entries.slice(0, index), ...entries.slice(index + 1)]
+    return entries.filter((other) => other !== entry)
 }

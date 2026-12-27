@@ -65,14 +65,7 @@ export class How {
 export const isHow = (value: unknown): value is How => value instanceof How
 
 /** Seconds a definition may name: finite and >= 0. */
-export function seconds(value: unknown, what: string): number {
-    if (typeof value !== 'number')
-        fail(
-            'ANI_INVALID_NODE',
-            __ANI_DEV__
-                ? `${what} must be a number of seconds, received ${shown(value)}.`
-                : ''
-        )
+export function seconds(value: number, what: string): number {
     if (!(value >= 0 && value < Number.POSITIVE_INFINITY))
         fail(
             'ANI_INVALID_NODE',
@@ -82,18 +75,6 @@ export function seconds(value: unknown, what: string): number {
             RangeError
         )
     return value
-}
-
-/** Rejects a field that is none of the two `who` takes. */
-function takes(options: object, a: string, b: string, who: string): void {
-    for (const name in options)
-        if (name !== a && name !== b)
-            fail(
-                'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? `${who} takes \`${a}\` and \`${b}\`, received \`${name}\`.`
-                    : ''
-            )
 }
 
 /** Ways already made, by what they were written as. Bounded: a full table starts over. */
@@ -117,17 +98,14 @@ export function spring(
 ): Transition {
     const duration = options.duration ?? DEFAULT_DURATION
     const bounce = options.bounce ?? 0
-    takes(options, 'duration', 'bounce', 'spring()')
     const key = `${duration},${bounce}`
-    if (typeof duration === 'number' && typeof bounce === 'number') {
-        const known = WAYS.get(key)
-        if (known !== undefined) return known as unknown as Transition
-    }
-    if (!(typeof bounce === 'number' && bounce > -1 && bounce < 1))
+    const known = WAYS.get(key)
+    if (known !== undefined) return known as unknown as Transition
+    if (!(bounce > -1 && bounce < 1))
         fail(
             'ANI_INVALID_NODE',
             __ANI_DEV__
-                ? `\`bounce\` must be a number between -1 and 1, received ${shown(bounce)}.`
+                ? `\`bounce\` must be a number between -1 and 1, received ${bounce}.`
                 : '',
             RangeError
         )
@@ -162,6 +140,8 @@ function once(ease: Curve): Curve {
     }
 }
 
+const straight: Curve = (progress) => progress
+
 type Bezier = readonly [number, number, number, number]
 /** Each name's control points and what CSS calls it. `linear` needs none. */
 const NAMED: { readonly [name: string]: readonly [Bezier, string] } = {
@@ -171,12 +151,11 @@ const NAMED: { readonly [name: string]: readonly [Bezier, string] } = {
     inOut: [[0.42, 0, 0.58, 1], 'ease-in-out'],
 }
 
-const isBezier = (value: unknown): value is Bezier =>
-    Array.isArray(value) && value.length === 4
-
 /** The control points of an ease as written, `null` for the straight one. */
 export const pointsOf = (ease: unknown): Bezier | null =>
-    isBezier(ease) ? ease : (NAMED[ease as string]?.[0] ?? null)
+    Array.isArray(ease)
+        ? (ease as unknown as Bezier)
+        : (NAMED[ease as string]?.[0] ?? null)
 
 function bezier(points: Bezier): Curve {
     const curve = new BezierTimingFunction({
@@ -216,50 +195,41 @@ function guarded(ease: Curve): Curve {
 export function curve(
     options: { readonly duration?: number; readonly ease?: Ease } = {}
 ): Transition {
-    takes(options, 'duration', 'ease', 'curve()')
     const duration = seconds(options.duration ?? DEFAULT_DURATION, DURATION)
-    const ease: unknown = options.ease ?? 'ease'
+    const ease = options.ease ?? 'ease'
     if (typeof ease === 'function')
         return new How(
             duration,
             null,
             ease,
-            guarded(ease as Curve),
+            guarded(ease),
             null
         ) as unknown as Transition
-    const key = `~${duration},${typeof ease === 'string' || isBezier(ease) ? String(ease) : ''}`
+    const key = `~${duration},${ease}`
     const known = WAYS.get(key)
     if (known !== undefined) return known as unknown as Transition
-    let made: How | undefined
-    if (ease === 'linear')
-        made = new How(duration, null, ease, (progress) => progress, 'linear')
-    else if (isBezier(ease))
-        made = new How(
+    const points = pointsOf(ease)
+    return remember(
+        key,
+        new How(
             duration,
             null,
             ease,
-            bezier(ease),
-            `cubic-bezier(${ease.join()})`
+            points === null ? straight : bezier(points),
+            typeof ease === 'string'
+                ? (NAMED[ease]?.[1] ?? ease)
+                : `cubic-bezier(${ease.join()})`
         )
-    else if (typeof ease === 'string' && Object.hasOwn(NAMED, ease)) {
-        const [points, css] = NAMED[ease]!
-        made = new How(duration, null, ease, bezier(points), css)
-    }
-    if (made === undefined)
-        fail(
-            'ANI_INVALID_NODE',
-            __ANI_DEV__
-                ? `\`ease\` takes 'linear', 'ease', 'in', 'out', 'inOut', four bezier numbers or a function, received ${shown(ease)}.`
-                : ''
-        )
-    return remember(key, made) as unknown as Transition
+    ) as unknown as Transition
 }
 
 /** How a step moves when nothing says. */
 export const DEFAULT = /*@__PURE__*/ spring() as unknown as How
 /** Straight: how `scrub` follows a step that names no way of moving. */
-export const STRAIGHT = /*@__PURE__*/ straight()
-
-function straight(): How {
-    return new How(1, null, 'linear', (progress) => progress, 'linear')
-}
+export const STRAIGHT = /*@__PURE__*/ new How(
+    1,
+    null,
+    'linear',
+    straight,
+    'linear'
+)

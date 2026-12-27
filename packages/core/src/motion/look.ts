@@ -1,7 +1,8 @@
 /** What a value looks like, and what writes it on an element. */
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { formOf, quantize } from '~/style/create_sheet'
-import type { Key, Shape, Values } from './shape'
+import { decimal } from '~/style/decimal'
+import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -15,6 +16,9 @@ export interface Part {
     readonly close: string
     /** Its grid, in steps per unit; 0: it is not rounded. */
     readonly steps: number
+    /** The number last written, and its text: many elements move alike. */
+    near: number
+    text: string
 }
 
 /** One declaration, and the numbers it is made of. */
@@ -25,7 +29,7 @@ export interface Declaration {
     /** Whether its one number is written as it is. */
     readonly bare: boolean
     /** What turns numbers into text, for a value written as text. */
-    readonly decode: ((numbers: readonly number[]) => string) | null
+    readonly decode: ((values: ArrayLike<number>) => string) | null
 }
 
 /** The declarations of a value whose keys are written as styles: transform functions join into one, written last. */
@@ -39,13 +43,26 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
                 steps: 0,
                 open: '',
                 close: '',
+                near: Number.NaN,
+                text: '',
             }))
-            const decode = (values: readonly number[]) => text.decode(values)
-            out.push({ name, parts, bare: false, decode })
+            out.push({
+                name,
+                parts,
+                bare: false,
+                decode: decoder(text, first, size),
+            })
             continue
         }
         const { open, close, steps, transform: joins } = formOf(name)
-        const part = { lane: first, open, close, steps }
+        const part = {
+            lane: first,
+            open: joins && transform.length > 0 ? ` ${open}` : open,
+            close,
+            steps,
+            near: Number.NaN,
+            text: '',
+        }
         if (joins) transform.push(part)
         else
             out.push({
@@ -65,6 +82,31 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     return out
 }
 
+/** Writes the text at `first` of an item's numbers. The last one is kept: many elements move alike. */
+function decoder(codec: Codec, first: number, size: number) {
+    const numbers = new Array<number>(size).fill(Number.NaN)
+    let text = ''
+    let stale = true
+    return (values: ArrayLike<number>): string => {
+        for (let i = 0; i < size; i++) {
+            const x = values[first + i]!
+            if (x === numbers[i]) continue
+            numbers[i] = x
+            stale = true
+        }
+        if (stale) text = codec.decode(numbers)
+        stale = false
+        return text
+    }
+}
+
+/** `near`, on its grid, as one part of a declaration. */
+function partOf(part: Part, near: number): string {
+    if (near === part.near) return part.text
+    part.near = near
+    return (part.text = part.open + decimal(near) + part.close)
+}
+
 /** A declaration's text from numbers already on their grid. */
 export function textOf(
     d: Declaration,
@@ -72,24 +114,32 @@ export function textOf(
 ): string | number {
     const { parts } = d
     const first = parts[0]!
-    if (d.decode !== null)
-        return d.decode(parts.map((part) => values[part.lane]!))
+    if (d.decode !== null) return d.decode(values)
     if (d.bare) return values[first.lane]!
-    let text = first.open + values[first.lane]! + first.close
-    for (let i = 1; i < parts.length; i++) {
-        const part = parts[i]!
-        text += ` ${part.open}${values[part.lane]!}${part.close}`
-    }
+    let text = partOf(first, values[first.lane]!)
+    for (let i = 1; i < parts.length; i++)
+        text += partOf(parts[i]!, values[parts[i]!.lane]!)
     return text
 }
 
 /** Shared by the elements that were not drawn yet: never written to. */
 const NO_NUMBERS: number[] = []
-const NO_TEXTS: unknown[] = []
+const NO_TEXTS: readonly unknown[] = []
 
 /** What an element is asked to have: an object with a `style`. */
 export interface Target {
     readonly style: object
+}
+
+/** What some values look like. */
+export interface Look {
+    readonly values: readonly number[]
+    /** The values on their grids. */
+    readonly near: number[]
+    readonly texts: readonly (string | number)[]
+    /** The texts as an element says them. */
+    readonly read: readonly string[]
+    readonly style: Style
 }
 
 /** The styles an application draws from the values, in place of one a key. */
@@ -108,14 +158,18 @@ interface Assignable {
  */
 export class Painter {
     readonly target: Target
+    /** Its style: the same object as long as the element lives, and asking costs. */
+    readonly style: Assignable
     /** Which item of a list it shows. */
     readonly index: number
     render: Render | null
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */
-    texts: unknown[] = NO_TEXTS
-    /** Whether its texts came from another: its own numbers are behind. */
+    texts: readonly unknown[] = NO_TEXTS
+    /** The look it opened with, until it shows another: its texts are everyone's. */
+    private first: Look | null = null
+    /** Whether its texts are another's: its own numbers are behind. */
     private copied = false
     /** What it wrote of the styles `render` gave, by name. */
     sheeted: Record<string, unknown> | null = null
@@ -124,28 +178,39 @@ export class Painter {
 
     constructor(target: Target, index: number, render: Render | null) {
         this.target = target
+        this.style = target.style as Assignable
         this.index = index
         this.render = render
     }
 
     /** Shows `values`. */
     draw(shape: Shape, values: readonly number[]): void {
+        if (this.texts === NO_TEXTS) return this.open(shape, values)
+        const { first } = this
+        if (first !== null) {
+            let i = 0
+            while (i < shape.count && values[i] === first.values[i]) i++
+            // one that waits for its turn
+            if (i === shape.count) return
+            this.seen = first.near.slice()
+            this.own()
+        } else if (this.seen === NO_NUMBERS)
+            this.seen = new Array<number>(shape.count).fill(Number.NaN)
         const { declarations } = shape
-        if (this.seen === NO_NUMBERS) this.seen = shape.unseen.slice()
-        if (this.texts === NO_TEXTS)
-            this.texts = new Array<unknown>(declarations.length).fill(undefined)
-        const { seen, texts } = this
+        const { seen } = this
+        const texts = this.texts as unknown[]
         for (let i = 0; i < declarations.length; i++) {
             const d = declarations[i]!
             const { parts } = d
             let text: string | number
             if (parts.length === 1 && d.decode === null) {
                 // most have one number
-                const { lane, steps, open, close } = parts[0]!
+                const part = parts[0]!
+                const { lane, steps } = part
                 const near = quantize(values[lane]!, steps)
                 if (near === seen[lane]) continue
                 seen[lane] = near
-                text = d.bare ? near : open + near + close
+                text = d.bare ? near : partOf(part, near)
             } else {
                 let changed = false
                 for (let p = 0; p < parts.length; p++) {
@@ -166,12 +231,41 @@ export class Painter {
         this.copied = false
     }
 
+    /** Shows `values` first: what many elements start with is worked out once. */
+    private open(shape: Shape, values: readonly number[]): void {
+        const { declarations } = shape
+        const look = shape.look(values)
+        const { texts, read } = look
+        this.texts = texts
+        this.first = look
+        const { style } = this
+        for (let i = 0; i < declarations.length; i++) {
+            const { name } = declarations[i]!
+            const text = texts[i]!
+            // a component's page starts with it, and asking costs less than writing
+            const there =
+                (name === 'transform' && style.transform === read[i]) ||
+                (name === 'opacity' && style.opacity === read[i])
+            if (!there) write(this, name, text)
+            else if (__ANI_DEV__) {
+                noteWriter(this.target, this, name)
+                noteOwnedWrite(this.target, name)
+            }
+        }
+    }
+
+    private own(): void {
+        this.first = null
+        this.texts = this.texts.slice()
+    }
+
     /** Shows what another shows. */
     copy(shape: Shape, from: Painter): void {
         const { declarations } = shape
         if (this.texts === NO_TEXTS)
             this.texts = new Array<unknown>(declarations.length).fill(undefined)
-        const { texts } = this
+        else if (this.first !== null) this.own()
+        const texts = this.texts as unknown[]
         for (let i = 0; i < declarations.length; i++) {
             const text = from.texts[i]
             if (texts[i] === text) continue
@@ -213,24 +307,23 @@ export class Painter {
 }
 
 function write(painter: Painter, name: string, value: unknown): void {
-    const { target } = painter
-    const style = target.style as Assignable
-    if (__ANI_DEV__) noteWriter(target, painter, name)
+    const { style } = painter
+    if (__ANI_DEV__) noteWriter(painter.target, painter, name)
     // the two nearly every motion writes, each at a store of its own
     if (name === 'transform') style.transform = value
     else if (name === 'opacity') style.opacity = value
     // assigning a custom property does nothing
     else if (name.includes('-')) style.setProperty(name, String(value))
     else style[name] = value
-    if (__ANI_DEV__) noteOwnedWrite(target, name)
+    if (__ANI_DEV__) noteOwnedWrite(painter.target, name)
 }
 
-/** The texts of `values`, a declaration each. */
+/** The texts of `values`, a declaration each; `near` takes them on their grids. */
 export function textsOf(
     declarations: readonly Declaration[],
-    values: readonly number[]
+    values: readonly number[],
+    near = values.slice()
 ): (string | number)[] {
-    const near = values.slice()
     const texts = new Array<string | number>(declarations.length)
     for (let i = 0; i < declarations.length; i++) {
         const d = declarations[i]!

@@ -160,9 +160,9 @@ describe('late rows', () => {
         expect(styles(view, 'opacity')[21]).toBe('1')
         await view.unmount()
 
-        const other = await mount(<Rows n={3} last />)
+        const other = await mount(<Rows n={3} last={true} />)
         mc.frames(5, 100)
-        await other.rerender(<Rows n={6} last />)
+        await other.rerender(<Rows n={6} last={true} />)
         mc.frames(1, 100)
         expect(styles(other, 'opacity')).toEqual(['1', '1', '1', '0', '0', '1'])
         mc.frames(2, 100)
@@ -235,7 +235,7 @@ describe('what draws it', () => {
         const view = await mount(<Card />)
         await view.rerender(
             <Card
-                more
+                more={true}
                 render={({ opacity }) => ({
                     width: `${opacity}px`,
                     height: '1px',
@@ -248,10 +248,13 @@ describe('what draws it', () => {
         // the style a key had is the page's again
         expect([i.style.width, i.style.opacity]).toEqual(['1px', ''])
         await view.rerender(
-            <Card more render={(_, index) => ({ width: `${index + 5}px` })} />
+            <Card
+                more={true}
+                render={(_, index) => ({ width: `${index + 5}px` })}
+            />
         )
         expect(i.getAttribute('style')).toBe('width: 5px;')
-        await view.rerender(<Card more />)
+        await view.rerender(<Card more={true} />)
         act(() => card.set({ opacity: 0.5 }))
         expect(i.getAttribute('style')).toBe('opacity: 0.5;')
         await view.unmount()
@@ -313,7 +316,7 @@ describe('what is the same', () => {
         await view.unmount()
     })
 
-    it('a goal takes a held timeline over, and a stagger of one value is rejected', async () => {
+    it('a goal takes a held timeline over', async () => {
         const mc = createManualClock()
         let run: { readonly status: string } | null = null
         function Card({ to }: { to?: object }) {
@@ -325,9 +328,7 @@ describe('what is the same', () => {
         expect(run!.status).toBe('PAUSED')
         await view.rerender(<Card to={{ x: 0 }} />)
         expect(run!.status).toBe('IDLE')
-        await expect(
-            view.rerender(<Card to={ani.stagger({ x: 0 }, 0.1)} />)
-        ).rejects.toThrow('ani.stagger')
+        await view.unmount()
     })
 
     it('`useAniValue`: a list that grows at rest, and a `Set`', async () => {

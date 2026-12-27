@@ -1,7 +1,11 @@
 import type { AniDevWarningCode } from '@freestylejs/ani-core'
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import { DEV } from '../../env'
 import type { SnapReason } from '../../plan'
+import {
+    settleMs,
+    type TrackRefusal,
+    type TrackRefusalDetail,
+} from '../../solve'
 import type {
     LayoutDiagnostic,
     LayoutDiagnosticAction,
@@ -10,6 +14,22 @@ import type {
     LayoutGroupOptions,
     LayoutReport,
 } from '../../types'
+
+interface DiagnosticDetail {
+    readonly element?: HTMLElement
+    readonly reason?: SnapReason
+    readonly error?: unknown
+    readonly springSettleMs?: number | null
+}
+
+/** A reporter whose detail always holds `K`. */
+interface DetailedDiagnostics<K extends keyof DiagnosticDetail> {
+    diagnose(
+        code: LayoutDiagnosticCode,
+        action: LayoutDiagnosticAction,
+        detail: DiagnosticDetail & Required<Pick<DiagnosticDetail, K>>
+    ): void
+}
 
 interface RuntimeSink {
     hasListeners(): boolean
@@ -96,12 +116,7 @@ export class Diagnostics {
     diagnose(
         code: LayoutDiagnosticCode,
         action: LayoutDiagnosticAction,
-        detail: {
-            readonly element?: HTMLElement
-            readonly reason?: SnapReason
-            readonly error?: unknown
-            readonly springSettleMs?: number | null
-        } = {}
+        detail: DiagnosticDetail = {}
     ): void {
         if (!this.#runtime.hasListeners()) return
         this.#runtime.noteBuilt()
@@ -242,8 +257,33 @@ export function warn(
     subject: object,
     message: string
 ): void {
-    if (!DEV) return
     devWarn(code, message, devKey(subject, code))
 }
 
-export type { FaultPoint, ReadAccounting, RuntimeSink, ScopeFacts }
+/** Reports a refused track of a hold (§5.10): a spring too long, or no reduced-motion fit. */
+export function diagnoseRefusal(
+    diagnostics: DetailedDiagnostics<'element' | 'reason'>,
+    element: HTMLElement,
+    refused: TrackRefusal,
+    detail: TrackRefusalDetail
+): void {
+    if (refused === 'spring-timeout')
+        diagnostics.diagnose('spring-timeout', 'snap', {
+            element,
+            reason: 'unsupported',
+            springSettleMs: settleMs(detail),
+        })
+    else
+        diagnostics.diagnose('reduced-no-fit', 'snap', {
+            element,
+            reason: 'reduced',
+        })
+}
+
+export type {
+    DetailedDiagnostics,
+    FaultPoint,
+    ReadAccounting,
+    RuntimeSink,
+    ScopeFacts,
+}

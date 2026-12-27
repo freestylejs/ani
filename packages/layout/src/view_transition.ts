@@ -1,18 +1,15 @@
-import {
-    type AniDevWarningCode,
-    type TimingFunction,
-    timing,
-} from '@freestylejs/ani-core'
-import { devKey, devWarn, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import { type TimingFunction, timing } from '@freestylejs/ani-core'
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
 import { cssEasing } from './easing'
 import { DEV } from './env'
-import { hasDOM, reducedLayoutMotion, supportsViewTransition } from './feature'
 import {
-    assertKeys,
-    invalidOptions,
-    validateMotion,
-    validateReducedMotion,
-} from './motion'
+    activeViewTransition,
+    hasDOM,
+    reducedLayoutMotion,
+    supportsViewTransition,
+} from './feature'
+import { validateMotion, validateReducedMotion } from './motion'
+import { warn } from './scope/ledger/diagnostics'
 import type {
     ViewTransitionMotion,
     ViewTransitionOptions,
@@ -25,9 +22,10 @@ interface SavedName {
 }
 
 interface ActiveTransition {
-    transition: { skipTransition?: () => void }
-    restore: () => void
-    lifecycle: { interrupted: boolean }
+    readonly transition: { skipTransition?: () => void }
+    interrupted: boolean
+    /** Gives every name back; the update names nothing any more. */
+    end(): void
 }
 
 const shared = new Map<string, Set<HTMLElement>>()
@@ -39,12 +37,6 @@ function defaultTiming(): TimingFunction {
         p2: { x: 0.2, y: 0 },
         p3: { x: 0, y: 1 },
     })
-}
-
-/** A coded development warning (ARCHITECTURE §7.5), once per (code, subject). */
-function warn(code: AniDevWarningCode, subject: object, message: string): void {
-    if (!DEV) return
-    devWarn(code, message, devKey(subject, code))
 }
 
 function hash(value: string): string {
@@ -73,12 +65,9 @@ function uniqueName(id: string, used: Set<string>): string {
 }
 
 function latest(id: string): HTMLElement | null {
-    const set = shared.get(id)
-    if (!set) return null
     let candidate: HTMLElement | null = null
-    for (const element of set) {
+    for (const element of shared.get(id) ?? [])
         if (element.isConnected) candidate = element
-    }
     return candidate
 }
 
@@ -103,40 +92,17 @@ function restoreNames(saved: Map<HTMLElement, SavedName>): void {
     saved.clear()
 }
 
-function nativeActive(): object | null {
-    if (!hasDOM()) return null
-    const active = (
-        document as Document & {
-            activeViewTransition?: object | null
-        }
-    ).activeViewTransition
-    if (active) return active
-    try {
-        if (document.documentElement.matches(':active-view-transition')) {
-            // Without the activeViewTransition object we cannot prove that
-            // the transition is ours. Treat it as foreign and yield.
-            return document
-        }
-    } catch {
-        // selector unsupported
-    }
-    return null
-}
-
 /**
  * Registers a shared-element candidate. No name is written until a transition
  * actually shares `id`.
  */
 export function shareElement(element: HTMLElement, id: string): () => void {
-    let set = shared.get(id)
-    if (!set) {
-        set = new Set()
-        shared.set(id, set)
-    }
+    const set = shared.get(id) ?? new Set()
+    shared.set(id, set)
     set.add(element)
     return () => {
-        set?.delete(element)
-        if (set?.size === 0) shared.delete(id)
+        set.delete(element)
+        if (set.size === 0) shared.delete(id)
     }
 }
 
@@ -150,9 +116,9 @@ export async function viewTransition(
 ): Promise<ViewTransitionResult> {
     // Validate before naming elements, interrupting a run, or calling update,
     // including the unsupported-API fallback.
-    validateTransitionMotion(options.motion)
+    validateMotion(options.motion, 'viewTransition.motion')
     const policy = validateReducedMotion(options.reducedMotion, true)
-    if (!hasDOM() || !supportsViewTransition()) {
+    if (!supportsViewTransition()) {
         await update()
         return 'unsupported'
     }
@@ -164,29 +130,23 @@ export async function viewTransition(
             : null
     const skipForReduced = reduced === 'skip' || maxDuration === 0
 
-    const active = nativeActive()
-    const own = current && (!active || active === current.transition)
-    if (active && !own) {
-        if (current) {
-            current.restore()
-            current = null
+    const active = activeViewTransition()
+    const own = active === null || active === current?.transition
+    if (current) {
+        const last = current
+        if (own) {
+            last.interrupted = true
+            try {
+                last.transition.skipTransition?.()
+            } catch {
+                // already finished
+            }
         }
+        last.end()
+    }
+    if (skipForReduced || !own) {
         await update()
         return skipForReduced ? 'reduced' : 'yielded'
-    }
-    if (own && current) {
-        current.lifecycle.interrupted = true
-        try {
-            current.transition.skipTransition?.()
-        } catch {
-            // already finished
-        }
-        current.restore()
-        current = null
-    }
-    if (skipForReduced) {
-        await update()
-        return 'reduced'
     }
 
     const ids = [...new Set(options.share ?? [])]
@@ -197,13 +157,12 @@ export async function viewTransition(
     for (const id of ids) {
         if (names.length >= MAX_NAMES) {
             // the page-wide name registry is the subject: once per page
-            warn(
-                'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
-                shared,
-                DEV
-                    ? `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
-                    : ''
-            )
+            if (DEV)
+                warn(
+                    'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
+                    shared,
+                    `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                )
             break
         }
         const element = latest(id)
@@ -215,7 +174,6 @@ export async function viewTransition(
         named.set(id, { element, name })
     }
 
-    const lifecycle = { interrupted: false }
     let ran = false
     let closed = false
     let failed = false
@@ -224,41 +182,29 @@ export async function viewTransition(
     const runUpdate = async (): Promise<void> => {
         if (ran) return
         ran = true
-        const started =
-            typeof performance === 'undefined' ? null : performance.now()
+        const started = DEV ? performance.now() : 0
         try {
             await update()
             if (closed) return
-            if (
-                started !== null &&
-                typeof performance !== 'undefined' &&
-                performance.now() - started > 100
-            ) {
+            if (DEV && performance.now() - started > 100) {
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
                     update,
-                    DEV
-                        ? 'viewTransition: update took more than 100ms; load data before starting the transition.'
-                        : ''
+                    'viewTransition: update took more than 100ms; load data before starting the transition.'
                 )
             }
             for (const id of ids) {
                 const lead = latest(id)
                 const previous = named.get(id)
                 if (!lead || !previous || lead === previous.element) continue
-                const usedByOther = [...named.entries()].some(
+                const usedByOther = [...named].some(
                     ([other, value]) => other !== id && value.element === lead
                 )
                 if (usedByOther) continue
-                setName(
-                    previous.element,
-                    saved.get(previous.element)?.value ?? '',
-                    saved.get(previous.element)?.priority ?? ''
-                )
+                const was = saved.get(previous.element)!
+                setName(previous.element, was.value, was.priority)
                 saved.delete(previous.element)
-                if (!saved.has(lead)) {
-                    saved.set(lead, getSavedName(lead))
-                }
+                if (!saved.has(lead)) saved.set(lead, getSavedName(lead))
                 setName(lead, previous.name)
                 named.set(id, { element: lead, name: previous.name })
             }
@@ -297,32 +243,29 @@ export async function viewTransition(
         throw error
     }
 
-    const activeState: ActiveTransition = {
+    const state: ActiveTransition = {
         transition,
-        restore: () => {
+        interrupted: false,
+        end() {
             closed = true
             restoreNames(saved)
+            if (current === state) current = null
         },
-        lifecycle,
     }
-    current = activeState
+    current = state
     // Observe rejection even when an earlier ready/retiming failure exits.
     const finishedResult = transition.finished.then(
         () => true,
         () => false
     )
 
-    if (transition.updateCallbackDone) {
-        transition.updateCallbackDone.catch(() => undefined)
-    }
+    const updateDone = transition.updateCallbackDone?.catch(() => undefined)
 
-    if (options.types && transition.types) {
-        for (const type of options.types) {
-            try {
-                transition.types.add(type)
-            } catch {
-                // optional per engine
-            }
+    for (const type of options.types ?? []) {
+        try {
+            transition.types?.add(type)
+        } catch {
+            // optional per engine
         }
     }
 
@@ -339,9 +282,7 @@ export async function viewTransition(
         }
     }
     if (failed) {
-        closed = true
-        restoreNames(saved)
-        if (current === activeState) current = null
+        state.end()
         throw updateError
     }
 
@@ -373,17 +314,13 @@ export async function viewTransition(
             }
         }
         finished = await finishedResult
-        if (finished && transition.updateCallbackDone) {
-            await transition.updateCallbackDone.catch(() => undefined)
-        }
+        if (finished && updateDone) await updateDone
     } finally {
-        closed = true
-        restoreNames(saved)
-        if (current === activeState) current = null
+        state.end()
     }
 
     if (failed) throw updateError
-    if (lifecycle.interrupted) return 'interrupted'
+    if (state.interrupted) return 'interrupted'
     if (reducedFallback) return 'reduced'
     if (skippedByReady || !finished) return 'skipped'
     return 'finished'
@@ -397,21 +334,8 @@ export function retimeViewTransition(
     motion: ViewTransitionMotion,
     names?: readonly string[]
 ): number {
-    validateTransitionMotion(motion)
-    return retimeEffects(motion, names, null).count
-}
-
-function validateTransitionMotion(motion: unknown): void {
     validateMotion(motion, 'viewTransition.motion')
-    if (motion === undefined) return
-    const value = motion as Record<string, unknown>
-    assertKeys(value, ['type', 'duration', 'timing'], 'viewTransition.motion')
-    if (value.type !== undefined && value.type !== 'timing') {
-        throw invalidOptions(
-            'type',
-            DEV ? 'View Transitions support timing motion only.' : ''
-        )
-    }
+    return retimeEffects(motion, names, null).count
 }
 
 /** Retiming metadata stays local; no public spring fallback or second motion law. */

@@ -1,18 +1,11 @@
 import type { ExecutionSegment, Groupable } from '~/ani/core'
 import { type PlanLoop, planStateOf } from '~/ani/core/plan_state'
 import { numericError } from '~/error/numeric'
-import {
-    type AnimationNode,
-    assertNoExtraArguments,
-    type NodeOptions,
-    parseNodeOptions,
-} from './base'
+import type { AnimationNode, NodeOptions } from './base'
 import { CompositionNode, type CompositionPlan } from './composition'
 import { type Footprint, loopFootprint } from './footprint'
 
 declare const __ANI_DEV__: boolean
-
-const LOOP_FORM = '`loop(child, count, { timing, id })`'
 
 /** Iterations written out before the plan repeats the last one. */
 const UNROLLED = 3
@@ -36,12 +29,7 @@ export class LoopNode<G extends Groupable> extends CompositionNode<
         loopCount: number,
         options?: NodeOptions
     ) {
-        const { timing: resolvedTiming, id: resolvedId } = parseNodeOptions(
-            options,
-            'loop',
-            LOOP_FORM
-        )
-        super([child], resolvedTiming, resolvedId)
+        super([child], options?.timing, options?.id)
         if (
             loopCount !== Infinity &&
             (!Number.isInteger(loopCount) || loopCount < 0)
@@ -131,13 +119,6 @@ export function loop<G extends Groupable>(
     child: AnimationNode<G>,
     loopCount: number,
     options?: NodeOptions
-): LoopNode<G>
-export function loop<G extends Groupable>(
-    child: AnimationNode<G>,
-    loopCount: number,
-    options?: NodeOptions,
-    ...extra: unknown[]
 ): LoopNode<G> {
-    assertNoExtraArguments('loop', LOOP_FORM, extra)
     return new LoopNode(child, loopCount, options)
 }

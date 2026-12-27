@@ -3,20 +3,17 @@
  * over the distance at the second pointer's join; it begins when the distance
  * has changed by `slop` px.
  */
-import type { TrackedPointer } from '../tracker/pointer'
 import type { PinchEvent } from '../types'
 import type { PinchOptions } from './options'
 import { Recognizer } from './recognizer'
 import { TwoPointerCore } from './two_pointer'
 
 class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
-    protected evaluate(_pointer: TrackedPointer): void {
-        if (!this.measuring) return
-        if (Math.abs(this.distance - this.baseDistance) >= this.slop)
-            this.meet()
+    protected travelled(): number {
+        return Math.abs(this.distance - this.baseDistance)
     }
 
-    protected event(time: number): PinchEvent {
+    protected override event(): PinchEvent {
         const point = this.point()
         const translation = this.translationOf(point)
         return Object.freeze({
@@ -24,18 +21,18 @@ class PinchCore extends TwoPointerCore<PinchEvent, PinchOptions> {
             press: this.press,
             translation,
             travel: this.travelOf(translation),
-            velocity: this.velocityAt(time),
+            velocity: this.velocity(),
             pointerType: this.kind,
             pointers: this.pointerCount(),
             target: this.pressTarget(),
-            time,
+            time: this.lastTime,
             scale: this.scale,
             // the ratio to the begin scale; fingers together at begin (scale 0)
             // have no ratio, so zoom = 1 + scale there (G-4.4)
             zoom: this.scaleAtBegin
                 ? this.scale / this.scaleAtBegin
                 : 1 + this.scale,
-            scaleVelocity: this.scaleVelocity(time),
+            scaleVelocity: this.rate(this.scales),
             focal: point,
         })
     }

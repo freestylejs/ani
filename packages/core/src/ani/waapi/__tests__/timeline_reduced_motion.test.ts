@@ -88,9 +88,6 @@ describe('WebAniTimeline reduced motion', () => {
 
     it('rejects a malformed policy at construction', () => {
         expect(() =>
-            waapiTimeline(tree, { reducedMotion: 'always' as never })
-        ).toThrow(TypeError)
-        expect(() =>
             waapiTimeline(tree, { reducedMotion: { maxDuration: Infinity } })
         ).toThrow(RangeError)
     })

@@ -10,7 +10,7 @@ import { useOwned } from '../ani/owned'
  */
 export function useAniEngine<T extends { dispose(): void }>(
     create: () => T,
-    deps: DependencyList = []
+    deps?: DependencyList
 ): T {
     return useOwned(create, deps).value
 }

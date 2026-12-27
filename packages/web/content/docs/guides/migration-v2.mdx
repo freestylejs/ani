@@ -498,7 +498,7 @@ const [refAction, controller] = useAniRef({
 
 ## Springs
 
-Ani has one spring, `{ duration, bounce }`: the perceptual duration in seconds and a bounce strictly between -1 and 1 (`0` critically damped). `timing.spring`, `follow`, a layout `motion: { type: 'spring' }` and `physics.spring` all take it. The `{ m, k, c }` form, `timing.dynamicSpring` and `physics.springConstants` of earlier 2.x builds are removed: `{ m, k, c }` throws `ANI_REMOVED_API` and names the form to use.
+Ani has one spring, `{ duration, bounce }`: the perceptual duration in seconds and a bounce strictly between -1 and 1 (`0` critically damped). `timing.spring`, `follow`, a layout `motion: { type: 'spring' }` and `physics.spring` all take it. The `{ m, k, c }` form, `timing.dynamicSpring` and `physics.springConstants` of earlier 2.x builds are removed; the types reject them.
 
 With `ω = √(k / m)` and `ζ = c / (2√(mk))` of the old constants:
 

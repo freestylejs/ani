@@ -125,87 +125,21 @@ export function invalidOptions(kind: 'type' | 'range', message: string): Error {
     )
 }
 
-/**
- * A rejected numeric option, by the rule errors.mdx states for every ani
- * error (the same rule as core's internal `numericError`): a `TypeError` when
- * any subject is not a number (a numeric string such as `'1'` included), a
- * `RangeError` when every subject is a number out of range. Code
- * `ANI_INVALID_OPTIONS`.
- */
-export function invalidNumber(
-    message: string,
-    ...subjects: readonly unknown[]
-): Error {
-    return invalidOptions(
-        subjects.some((subject) => typeof subject !== 'number')
-            ? 'type'
-            : 'range',
-        message
-    )
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return false
-    }
-    const proto = Object.getPrototypeOf(value)
-    return proto === Object.prototype || proto === null
-}
-
-export function assertKeys(
-    value: Record<string, unknown>,
-    allowed: readonly string[],
-    label: string
-): void {
-    for (const key of Object.keys(value)) {
-        if (!allowed.includes(key)) {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `${label} has an unknown option "${key}"; allowed: ${allowed.join(', ')}.`
-                    : ''
-            )
-        }
-    }
-}
-
-function assertSeconds(value: unknown, name: string): void {
-    if (
-        value !== undefined &&
-        (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
-    ) {
-        throw invalidNumber(
-            DEV
-                ? `motion.${name} must be a finite number of seconds >= 0, received ${String(value)}.`
-                : '',
-            value
-        )
-    }
-}
-
-const MOTION_KEYS = ['type', 'duration', 'delay', 'timing', 'bounce'] as const
-
-/** One motion layer, on its own (§5.1); the merged result is checked by `validateMotionLayers`. */
-export function validateMotion(value: unknown, label = 'motion'): void {
-    if (value === undefined) return
-    if (!isPlainObject(value)) {
+/** A number of seconds, finite and >= 0; `undefined` is an option not given. */
+function assertSeconds(value: number | undefined, name: string): void {
+    if (value !== undefined && !(Number.isFinite(value) && value >= 0)) {
         throw invalidOptions(
-            'type',
-            DEV ? `${label} must be an object, received ${String(value)}.` : ''
-        )
-    }
-    assertKeys(value, MOTION_KEYS, label)
-    const type = value.type
-    if (type !== undefined && type !== 'timing' && type !== 'spring') {
-        throw invalidOptions(
-            'type',
+            'range',
             DEV
-                ? `${label}.type must be 'timing' or 'spring', received ${String(type)}.`
+                ? `motion.${name} must be a finite number of seconds >= 0, received ${value}.`
                 : ''
         )
     }
-    assertSeconds(value.duration, 'duration')
-    if (type === 'spring' && value.duration === 0) {
+}
+
+/** A spring takes time; a jump is a timing motion of duration 0. */
+function assertSpringDuration({ type, duration }: LayoutMotion): void {
+    if (type === 'spring' && duration === 0) {
         throw invalidOptions(
             'range',
             DEV
@@ -213,49 +147,26 @@ export function validateMotion(value: unknown, label = 'motion'): void {
                 : ''
         )
     }
-    assertSeconds(value.delay, 'delay')
-    if (value.bounce !== undefined) {
-        if (type !== 'spring') {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `${label}.bounce needs type: 'spring'; a timing motion has no bounce.`
-                    : ''
-            )
-        }
-        const b = value.bounce
-        if (typeof b !== 'number' || !Number.isFinite(b) || b <= -1 || b >= 1) {
-            throw invalidNumber(
-                DEV
-                    ? `${label}.bounce must be a finite number strictly inside (-1, 1), received ${String(b)}.`
-                    : '',
-                b
-            )
-        }
+}
+
+/** One motion layer, on its own (§5.1); the merged result is checked by `validateMotionLayers`. */
+export function validateMotion(value: unknown, label = 'motion'): void {
+    if (value === undefined) return
+    const motion = value as LayoutMotion
+    const { duration, delay, bounce, timing: fn } = motion
+    assertSeconds(duration, 'duration')
+    assertSpringDuration(motion)
+    assertSeconds(delay, 'delay')
+    if (bounce !== undefined && !(bounce > -1 && bounce < 1)) {
+        throw invalidOptions(
+            'range',
+            DEV
+                ? `${label}.bounce must be a finite number strictly inside (-1, 1), received ${bounce}.`
+                : ''
+        )
     }
-    const fn = value.timing
     if (fn === undefined) return
-    if (type === 'spring') {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `${label}.timing cannot be combined with type: 'spring'; a spring is set by duration and bounce.`
-                : ''
-        )
-    }
-    if (
-        typeof fn !== 'object' ||
-        fn === null ||
-        typeof (fn as { step?: unknown }).step !== 'function'
-    ) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `${label}.timing must be a core timing function, received ${String(fn)}.`
-                : ''
-        )
-    }
-    if ((fn as TimingFunction).stateful === true) {
+    if (fn.stateful === true) {
         throw invalidOptions(
             'type',
             DEV
@@ -263,7 +174,7 @@ export function validateMotion(value: unknown, label = 'motion'): void {
                 : ''
         )
     }
-    if (!Number.isFinite(curveOf(fn as TimingFunction).slope0)) {
+    if (!Number.isFinite(curveOf(fn).slope0)) {
         throw invalidOptions(
             'range',
             DEV
@@ -280,122 +191,47 @@ export function validateMotion(value: unknown, label = 'motion'): void {
 export function validateMotionLayers(
     layers: readonly (LayoutMotion | undefined)[]
 ): void {
-    const merged = mergeMotion(layers)
-    if (merged.type === 'spring' && merged.duration === 0) {
-        throw invalidOptions(
-            'range',
-            DEV
-                ? 'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
-                : ''
-        )
-    }
+    assertSpringDuration(mergeMotion(layers))
 }
 
-const OPTION_KEYS = [
-    'layout',
-    'layoutId',
-    'layoutAnchor',
-    'layoutCrossfade',
-    'layoutDependency',
-    'layoutKey',
-    'radius',
-    'promote',
-    'motion',
-] as const
-
-export function validateLayoutOptions(value: unknown): void {
-    if (value === undefined) return
-    if (!isPlainObject(value)) {
+export function validateLayoutOptions(options: LayoutOptions = {}): void {
+    if (options.layoutId === '') {
         throw invalidOptions(
             'type',
-            DEV
-                ? `layout options must be an object, received ${String(value)}.`
-                : ''
+            DEV ? 'layoutId must be a non-empty string, received .' : ''
         )
     }
-    assertKeys(value, OPTION_KEYS, 'layout options')
-    const mode = value.layout
-    if (
-        mode !== undefined &&
-        mode !== true &&
-        mode !== 'position' &&
-        mode !== 'size'
-    ) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `layout must be true, 'position' or 'size', received ${String(mode)}.`
-                : ''
-        )
-    }
-    const id = value.layoutId
-    if (id !== undefined && (typeof id !== 'string' || id.length === 0)) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `layoutId must be a non-empty string, received ${String(id)}.`
-                : ''
-        )
-    }
-    const anchor = value.layoutAnchor
+    const anchor = options.layoutAnchor
     if (anchor !== undefined) {
-        if (!isPlainObject(anchor)) {
-            throw invalidOptions(
-                'type',
-                DEV
-                    ? `layoutAnchor must be an object { x, y }, received ${String(anchor)}.`
-                    : ''
-            )
-        }
-        assertKeys(anchor, ['x', 'y'], 'layoutAnchor')
         for (const axis of ['x', 'y'] as const) {
             const n = anchor[axis]
-            if (typeof n !== 'number' || !(n >= 0 && n <= 1)) {
-                throw invalidNumber(
+            if (!(n >= 0 && n <= 1)) {
+                throw invalidOptions(
+                    'range',
                     DEV
-                        ? `layoutAnchor.${axis} must be a number from 0 to 1, received ${String(n)}.`
-                        : '',
-                    n
+                        ? `layoutAnchor.${axis} must be a number from 0 to 1, received ${n}.`
+                        : ''
                 )
             }
         }
     }
-    for (const flag of ['layoutCrossfade', 'radius', 'promote'] as const) {
-        const v = value[flag]
-        if (v !== undefined && typeof v !== 'boolean') {
-            throw invalidOptions(
-                'type',
-                DEV ? `${flag} must be a boolean, received ${String(v)}.` : ''
-            )
-        }
-    }
-    validateMotion(value.motion)
+    validateMotion(options.motion)
 }
 
 export function validateReducedMotion(
-    policy: unknown,
+    policy: ReducedMotionPolicy = 'jump',
     allowZero = false
 ): ReducedMotionPolicy {
-    if (policy === undefined || policy === 'jump') return 'jump'
-    if (policy === 'ignore') return 'ignore'
-    const message = DEV
-        ? `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
-        : ''
-    if (isPlainObject(policy)) {
-        assertKeys(policy, ['maxDuration'], 'reducedMotion')
-        const max = policy.maxDuration
-        if (
-            typeof max === 'number' &&
-            Number.isFinite(max) &&
-            (max > 0 || (allowZero && max === 0))
-        ) {
-            return { maxDuration: max }
-        }
-        // a wrong-typed (or missing) maxDuration is a TypeError, an
-        // out-of-range number a RangeError
-        throw invalidNumber(message, max)
-    }
-    throw invalidOptions('type', message)
+    if (typeof policy === 'string') return policy
+    const max = policy.maxDuration
+    if (Number.isFinite(max) && (max > 0 || (allowZero && max === 0)))
+        return policy
+    throw invalidOptions(
+        'range',
+        DEV
+            ? `reducedMotion must be 'jump', 'ignore' or { maxDuration: number ${allowZero ? '>=' : '>'} 0 }, received ${String(policy)}.`
+            : ''
+    )
 }
 
 /**

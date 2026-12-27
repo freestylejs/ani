@@ -73,6 +73,8 @@ export class Run {
     pose = false
     /** What moves its time in place of the clock. */
     drive: Drive | null = null
+    /** Whether its value has it on the list of those on their way. */
+    place = 0
     answers: Answers | null = null
     /** Its length, once worked out for this start. */
     private length: number | null = null
@@ -183,15 +185,10 @@ export class Run {
                     ? '`scrub` follows an input every frame: it needs the frame engine.'
                     : ''
             )
-        if (
-            typeof progress !== 'function' ||
-            this.duration === Number.POSITIVE_INFINITY
-        )
+        if (this.duration === Number.POSITIVE_INFINITY)
             fail(
                 'ANI_INVALID_CONFIG',
-                __ANI_DEV__
-                    ? 'scrub(progress) needs a function that returns 0 to 1, and a motion that ends.'
-                    : ''
+                __ANI_DEV__ ? 'scrub(progress) needs a motion that ends.' : ''
             )
         core.follow(this, progress)
         return this
@@ -261,6 +258,7 @@ export class Run {
     lose(moving: boolean): void {
         if (moving) this.left--
         this.cut = true
+        this.core.leaves(this)
         this.end('interrupted')
     }
 

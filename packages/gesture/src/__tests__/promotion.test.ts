@@ -185,11 +185,11 @@ describe('press promotion (G-5.9)', () => {
         b.up(updated.el, 0, 0, 116)
     })
 
-    it('rejects a promote that is not a non-empty string', () => {
-        for (const promote of ['', '  ', 4, true]) {
+    it('rejects an empty promote', () => {
+        for (const promote of ['', '  ']) {
             let error: GestureRangeError | null = null
             try {
-                new Pan({ promote: promote as string })
+                new Pan({ promote })
             } catch (e) {
                 error = e as GestureRangeError
             }

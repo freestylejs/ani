@@ -1,9 +1,5 @@
 import { createAniError } from '~/error'
-import {
-    assertNoExtraArguments,
-    type NodeOptions,
-    parseNodeOptions,
-} from './base'
+import type { NodeOptions } from './base'
 import {
     type CompositionChildren,
     CompositionNode,
@@ -12,8 +8,6 @@ import {
 import { type Footprint, mergeFootprints, type Placed } from './footprint'
 
 declare const __ANI_DEV__: boolean
-
-const SEQUENCE_FORM = '`sequence(children, { timing, id })`'
 
 /**
  * Composition node that runs its children one after another.
@@ -26,12 +20,7 @@ export class SequenceNode<
     readonly footprint: Footprint
 
     constructor(children: Children, options?: NodeOptions) {
-        const { timing: resolvedTiming, id: resolvedId } = parseNodeOptions(
-            options,
-            'sequence',
-            SEQUENCE_FORM
-        )
-        super(children, resolvedTiming, resolvedId)
+        super(children, options?.timing, options?.id)
         let duration = 0
         let endless = -1
         const placed: Placed[] = []
@@ -71,12 +60,6 @@ export class SequenceNode<
 export function sequence<const Children extends CompositionChildren>(
     children: Children,
     options?: NodeOptions
-): SequenceNode<Children>
-export function sequence<const Children extends CompositionChildren>(
-    children: Children,
-    options?: NodeOptions,
-    ...extra: unknown[]
 ): SequenceNode<Children> {
-    assertNoExtraArguments('sequence', SEQUENCE_FORM, extra)
     return new SequenceNode(children, options)
 }

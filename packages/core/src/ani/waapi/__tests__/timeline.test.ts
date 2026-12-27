@@ -428,16 +428,6 @@ describe('WebAniTimeline', () => {
             expect(timeline.status).toBe('PLAYING')
         })
 
-        it('rejects a string seek time with a TypeError', () => {
-            const timeline = make()
-            timeline.play({} as Element, { from: { opacity: 0 } })
-            expect(codeOf(() => timeline.seek('1' as never))).toEqual([
-                'TypeError',
-                'ANI_INVALID_CONFIG',
-            ])
-            expect(timeline.status).toBe('PLAYING')
-        })
-
         it('rejects a bad durations override as ANI_INVALID_CONFIG', () => {
             const timeline = make()
             expect(

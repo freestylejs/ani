@@ -3,86 +3,85 @@
  * measured from the press, so the slop decides when a Pan begins, never where
  * from (D-G18).
  */
-import { assertAtLeast, invalidOptions } from '../errors'
+import { assertAtLeast, assertCount } from '../errors'
 import type { TouchActionNeed } from '../lease/touch_action'
 import type { TrackedPointer } from '../tracker/pointer'
 import type { GestureEvent, PointerKind } from '../types'
 import { RecognizerCore } from './core'
-import type { PanOptions } from './options'
+import type { PanOptions, Slop } from './options'
 import { Recognizer } from './recognizer'
-import { PAN_SLOP, type ResolvedSlop, resolveSlop } from './slop'
-import { validateCommon } from './validate'
+
+type ResolvedSlop = Readonly<Record<PointerKind, number>>
+
+/** Every pointer type's slop: the defaults are measured (touch), provisional (mouse) and no data (pen). */
+function resolveSlop(slop: Slop | undefined): ResolvedSlop {
+    if (typeof slop === 'number') {
+        assertAtLeast(slop, 0, 'slop')
+        return { touch: slop, mouse: slop, pen: slop }
+    }
+    const out = { touch: 4, mouse: 6, pen: 4 }
+    for (const kind of ['touch', 'mouse', 'pen'] as const) {
+        const value = slop?.[kind]
+        if (value === undefined) continue
+        assertAtLeast(value, 0, `slop.${kind}`)
+        out[kind] = value
+    }
+    return out
+}
 
 class PanCore extends RecognizerCore<GestureEvent, PanOptions> {
     protected readonly continuous = true
 
     protected validate(options: PanOptions): PanOptions {
-        validateCommon(options)
-        const axis = options.axis ?? null
-        if (axis !== null && axis !== 'x' && axis !== 'y')
-            throw invalidOptions("axis must be 'x', 'y' or null.")
-        const maxPointers = options.maxPointers ?? Number.POSITIVE_INFINITY
-        if (maxPointers !== Number.POSITIVE_INFINITY) {
-            assertAtLeast(maxPointers, 1, 'maxPointers')
-            if (!Number.isInteger(maxPointers))
-                throw invalidOptions('maxPointers must be an integer.')
-        }
+        const { axis = null, maxPointers = Number.POSITIVE_INFINITY } = options
+        if (maxPointers !== Number.POSITIVE_INFINITY)
+            assertCount(maxPointers, 'maxPointers')
         return {
             ...options,
             axis,
             maxPointers,
-            slop: resolveSlop(options.slop, PAN_SLOP),
+            slop: resolveSlop(options.slop),
         }
     }
 
-    private get slops(): ResolvedSlop {
-        return this.options.slop as ResolvedSlop
+    private slopOf(kind: PointerKind): number {
+        return (this.options.slop as ResolvedSlop)[kind]
     }
 
-    protected accepts(_pointer: TrackedPointer): boolean {
-        return this.pointers.size < (this.options.maxPointers as number)
+    protected accepts(): boolean {
+        return this.pointers.length < (this.options.maxPointers as number)
     }
 
-    protected evaluate(_pointer: TrackedPointer): void {
-        const slop = this.slops[this.kind]
-        const { x, y } = this.translation()
+    protected evaluate(): boolean {
+        const slop = this.slopOf(this.kind)
+        const x = this.lastX - this.press.x
+        const y = this.lastY - this.press.y
         const axis = this.options.axis
-        if (!axis) {
-            if (Math.hypot(x, y) >= slop) this.meet()
-            return
-        }
+        if (!axis) return Math.hypot(x, y) >= slop
         const along = Math.abs(axis === 'x' ? x : y)
         const cross = Math.abs(axis === 'x' ? y : x)
-        if (along >= slop && along >= cross) this.meet()
-        else if (cross >= slop) this.fail('axis')
+        if (along >= slop && along >= cross) return true
+        if (cross >= slop) this.fail('axis')
+        return false
     }
 
     protected lifted(pointer: TrackedPointer): void {
-        if (this.pointers.size > 1) {
-            this.removePointer(pointer)
-            return
-        }
-        if (this.isLive()) this.end()
+        if (this.pointers.length > 1) this.removePointer(pointer)
+        else if (this.isLive()) this.end()
         else this.fail('lifted')
-    }
-
-    protected event(time: number): GestureEvent {
-        return this.baseEvent(time)
     }
 
     isDragging(): boolean {
         return true
     }
 
-    touchActionNeed(): TouchActionNeed | null {
-        if (this.options.touchAction === false) return null
-        if (this.options.axis === 'x') return 'pan-y'
-        if (this.options.axis === 'y') return 'pan-x'
-        return 'none'
+    protected need(): TouchActionNeed {
+        const { axis } = this.options
+        return axis === 'x' ? 'pan-y' : axis === 'y' ? 'pan-x' : 'none'
     }
 
-    slopFor(kind: PointerKind): { role: 'pan'; slop: number } {
-        return { role: 'pan', slop: this.slops[kind] }
+    override slopFor(kind: PointerKind): { role: 'pan'; slop: number } {
+        return { role: 'pan', slop: this.slopOf(kind) }
     }
 }
 

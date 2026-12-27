@@ -14,10 +14,15 @@ export { endOf } from './motion/end'
 export {
     type Asked,
     type ComponentLink,
-    optionsOf,
     styleOf,
 } from './motion/link'
-export { Link, ListLink, styleNow, watchLooks } from './motion/link_face'
+export {
+    Link,
+    ListLink,
+    styled,
+    styleNow,
+    watchLooks,
+} from './motion/link_face'
 export type { Style } from './motion/look'
 export { same } from './motion/node'
 export { layoutWay } from './motion/timing'

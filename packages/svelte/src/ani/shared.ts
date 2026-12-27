@@ -1,13 +1,14 @@
 import type { Resolver } from '@freestylejs/ani-core'
 import { createStyleSheet } from '@freestylejs/ani-core/adapter'
+import type { Action } from 'svelte/action'
 import type { Readable } from 'svelte/store'
 
 export type StyleResolver = Resolver<Record<string, number>>
 
 export function isReadable<T>(value: unknown): value is Readable<T> {
     return (
-        !!value &&
-        typeof (value as { subscribe?: unknown }).subscribe === 'function'
+        typeof (value as { subscribe?: unknown } | null | undefined)
+            ?.subscribe === 'function'
     )
 }
 
@@ -31,10 +32,36 @@ export function toStyleString(
     )
 }
 
+/** The `style` string of a value that may not be given. */
+export function initialStyle(
+    initialValue: object | undefined,
+    resolver: StyleResolver | undefined
+): string | undefined {
+    return initialValue && toStyleString(initialValue, resolver)
+}
+
+/** Binds the node of an action to an object that is always the same. */
+export function bindTo(
+    source: {
+        bind(
+            node: HTMLElement,
+            options: { resolver?: StyleResolver }
+        ): () => void
+    },
+    resolver: StyleResolver | undefined
+): Action<HTMLElement> {
+    return (node) => ({ destroy: source.bind(node, bindOptions(resolver)) })
+}
+
+/** The styles written last, and their text: the rows of a list mostly look alike. */
+let last: object | null = null
+let text = ''
+
 /** Styles by camelCase name or custom property, as the text of a `style` attribute. */
 export function toDeclarations(
     sheet: Readonly<Record<string, string | number>>
 ): string {
+    if (sheet === last) return text
     const declarations: string[] = []
     for (const key in sheet) {
         const name = key.includes('-')
@@ -42,5 +69,6 @@ export function toDeclarations(
             : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
         declarations.push(`${name}: ${String(sheet[key])}`)
     }
-    return declarations.join('; ')
+    last = sheet
+    return (text = declarations.join('; '))
 }

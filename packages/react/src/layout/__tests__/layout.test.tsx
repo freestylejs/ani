@@ -990,11 +990,8 @@ describe('react layout adapter', () => {
             // Invalid outer group motion layers, even when the child switches to timing
             const invalidLayers: unknown[] = [
                 { type: 'spring', duration: 0 },
-                { type: 'spring', stiffness: 100 },
                 { type: 'spring', bounce: 1 },
                 { type: 'spring', bounce: -1 },
-                { type: 'timing', bounce: 0.2 },
-                { bounce: 0.2 },
             ]
             for (const bad of invalidLayers) {
                 recorder.fakes.length = 0

@@ -60,16 +60,4 @@ describe('NODE: options objects', () => {
         expect(a.delay(0.5, { id: 'd' }).id).toBe('d')
         expect(a.delay(0.5, { id: 'd2' }).id).toBe('d2')
     })
-
-    it('A5: unknown option keys throw a TypeError naming the key', () => {
-        const bogus = { bogus: 1 } as never
-        expect(() => a.sequence([leaf()], bogus)).toThrow(/bogus/)
-        expect(() => a.parallel([leaf()], bogus)).toThrow(/bogus/)
-        expect(() => a.loop(leaf(), 2, bogus)).toThrow(/bogus/)
-        expect(() =>
-            a.stagger([leaf()], { offset: 0.1, bogus: 1 } as never)
-        ).toThrow(/bogus/)
-        expect(() => a.delay(1, bogus)).toThrow(/bogus/)
-        expect(() => a.sequence([leaf()], bogus)).toThrow(TypeError)
-    })
 })

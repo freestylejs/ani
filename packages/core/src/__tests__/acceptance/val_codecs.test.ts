@@ -124,7 +124,6 @@ describe('VAL color codec', () => {
         for (const input of invalid) {
             expectCodecMismatch(() => color.encode(input))
         }
-        expectCodecMismatch(() => colorIn('lab' as never))
         expectCodecMismatch(() => color.decode([1, 2, 3]))
     })
 })
@@ -142,7 +141,6 @@ describe('VAL length codec', () => {
         expectCodecMismatch(() => rem.encode('12px'))
         expectCodecMismatch(() => rem.encode('12'))
         expectCodecMismatch(() => rem.encode('12 rem'))
-        expect(() => length('bogus' as never)).toThrow()
     })
 })
 
@@ -182,7 +180,6 @@ describe('VAL record codec', () => {
         expect(
             style.encode({ bg: '#fff', w: '10px', extra: 1 } as never)
         ).toEqual(encoded)
-        expectCodecMismatch(() => style.encode({ bg: '#fff' } as never))
     })
 })
 

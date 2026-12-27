@@ -64,17 +64,6 @@ describe('errors, promises and lifetimes', () => {
         )
     })
 
-    it('bounce and ease in one way are rejected where they are written', () => {
-        code(
-            () => springOf({ duration: 1, ease: 'out' } as any),
-            'ANI_INVALID_NODE'
-        )
-        code(
-            () => curve({ duration: 1, bounce: 0.1 } as any),
-            'ANI_INVALID_NODE'
-        )
-    })
-
     it('an array of numbers drawn as a style says how to draw it', () => {
         code(
             () =>
@@ -271,19 +260,13 @@ describe('errors, promises and lifetimes', () => {
 
     it('a wrong option is rejected where it is written', () => {
         for (const o of [
-            { reducedMotion: 'reduce' },
             { reducedMotion: { maxDuration: 0 } },
             { tolerance: { position: 0 } },
             { tolerance: { x: { speed: -1 } } },
-            { transitions: 1 },
         ])
             code(() => ani.value({ x: 0 }, o as any), 'ANI_INVALID_OPTIONS')
         const m = ani.value({ p: [0, 0] })
         code(() => m.set({ p: [NaN, 1] }), 'ANI_INVALID_CONFIG')
-        code(
-            () => m.bind(box(), { resolver: {} } as any),
-            'ANI_INVALID_OPTIONS'
-        )
     })
 
     it('a curve that throws goes on to its end', async () => {

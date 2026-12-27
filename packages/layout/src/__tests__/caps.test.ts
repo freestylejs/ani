@@ -430,38 +430,25 @@ describe('option validation', () => {
                 `maxParticipants ${String(value)}`
             ).toBe('ANI_INVALID_OPTIONS')
         }
-        expect(
-            errorCode(() =>
-                createLayoutGroup({
-                    maxParticipants: '2000' as unknown as number,
-                })
-            )
-        ).toBe('ANI_INVALID_OPTIONS')
         createLayoutGroup({ maxParticipants: 0 }).dispose()
         createLayoutGroup({ maxParticipants: 2000 }).dispose()
     })
 
-    // errors.mdx: a wrong type is a TypeError, a number out of range a
-    // RangeError (same rule as core); nothing is created on a throw
+    // nothing is created on a throw
     it.each([
-        ['threshold', -1, Number.NaN, '1'],
-        ['maxNodes', -1, 0.5, '1'],
-        ['maxParticipants', -1, Number.POSITIVE_INFINITY, '1'],
-        ['retain', -1, Number.NaN, '1'],
-    ] as const)('%s: RangeError for a number out of range, TypeError for a non-number', (key, low, odd, text) => {
-        for (const [value, Kind] of [
-            [low, RangeError],
-            [odd, RangeError],
-            [text, TypeError],
-            [null, TypeError],
-        ] as const) {
+        ['threshold', -1, Number.NaN],
+        ['maxNodes', -1, 0.5],
+        ['maxParticipants', -1, Number.POSITIVE_INFINITY],
+        ['retain', -1, Number.NaN],
+    ] as const)('%s: RangeError for a number out of range', (key, low, odd) => {
+        for (const value of [low, odd]) {
             let error: unknown
             try {
-                createLayoutGroup({ [key]: value } as never)
+                createLayoutGroup({ [key]: value })
             } catch (caught) {
                 error = caught
             }
-            expect(error, `${key} ${String(value)}`).toBeInstanceOf(Kind)
+            expect(error, `${key} ${String(value)}`).toBeInstanceOf(RangeError)
             expect(
                 (error as { code?: string }).code,
                 `${key} ${String(value)}`

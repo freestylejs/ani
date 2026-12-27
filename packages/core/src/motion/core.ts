@@ -16,7 +16,7 @@ import {
     type TimedClock,
 } from '~/loop'
 import { Aims, firstOf } from './aims'
-import { fail, report, SET, shown } from './fault'
+import { fail, report, SET } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
@@ -24,7 +24,7 @@ import { Painter, type Render, type Style, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { Item, type Values } from './shape'
+import { Item, itemOf, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -73,15 +73,6 @@ export interface CoreOptions {
         | undefined
 }
 
-const OPTIONS = [
-    'transition',
-    'engine',
-    'reducedMotion',
-    'tolerance',
-    'clock',
-    'count',
-]
-
 export type Listener = (frame: {
     readonly value: unknown
     readonly status: Status
@@ -89,6 +80,11 @@ export type Listener = (frame: {
 
 /** How often a render function may move what it draws, before it is left as it is. */
 const PASSES = 100
+
+/** Where a timeline is: not on the list of those on their way, on it, or on it though it is over. */
+const NONE = 0
+const LISTED = 1
+const OVER = 2
 
 /** Shared by every value until it has its own: never written to. */
 const NO_RUNS: Run[] = []
@@ -111,9 +107,11 @@ export class Core {
     }
     /** The way of a motion that names none. */
     how: How
-    readonly items: Item[] = []
+    items: Item[] = []
     /** What the items of a list are copies of, when they all start alike. */
-    private seed: Item | undefined = undefined
+    seed: Item | undefined = undefined
+    /** Nothing moved yet: its items have no lanes. */
+    still = true
     disposed = false
     private readonly reducedMotion: ReducedMotion
     private readonly tolerance: Readonly<Record<string, unknown>> | undefined
@@ -135,8 +133,9 @@ export class Core {
      */
     origin: number | null = null
 
-    /** The timelines on their way. */
+    /** The timelines on their way, and `over` that no longer are: they leave the list when it is walked. */
     runs: Run[] = NO_RUNS
+    private over = 0
     /** The items a frame works out: those with lanes that move. */
     protected movers: readonly Item[] = NO_ITEMS
     /** `movers` no longer holds. */
@@ -174,43 +173,51 @@ export class Core {
 
     get status(): Status {
         this.sync()
-        return this.runs.length > 0 ? 'PLAYING' : 'IDLE'
+        return this.busy ? 'PLAYING' : 'IDLE'
+    }
+
+    /** Whether any timeline is on its way. */
+    get busy(): boolean {
+        return this.runs.length > this.over
     }
 
     /* ───────────── items ───────────── */
 
     /** Adds items up to `count`. */
     protected grow(count: number): void {
-        const { items, initial } = this
-        const restOf = (key: string) => this.restOf(key)
-        while (items.length < count) {
-            if (typeof initial === 'function')
-                items.push(new Item(initial(items.length), restOf))
-            else if (this.one) items.push(new Item(initial, restOf))
-            else {
-                this.seed ??= new Item(initial, restOf)
-                items.push(new Item(initial, restOf, this.seed))
-            }
+        const { items } = this
+        const initial = this.initial as Values | ((index: number) => Values)
+        if (this.one && typeof initial !== 'function') {
+            this.items = [itemOf(initial)]
+            return
         }
+        while (items.length < count) {
+            let item: Item
+            if (typeof initial === 'function')
+                item = itemOf(initial(items.length))
+            else {
+                this.seed ??= itemOf(initial)
+                item = new Item(this.seed.shape, this.seed.block)
+            }
+            if (!this.still) item.wake(this)
+            items.push(item)
+        }
+    }
+
+    /** Something is to move, or to be read as if it might. */
+    private wake(): void {
+        if (!this.still) return
+        this.still = false
+        for (const item of this.items) item.wake(this)
     }
 
     /** One object a key: items that move alike are told by it. */
-    private restOf(key: string): Rest {
+    restOf(key: string): Rest {
         const { tolerance } = this
         if (tolerance === undefined) return REST
         this.rests ??= new Map()
-        let rest = this.rests.get(key)
-        if (rest === undefined) {
-            rest = this.makeRest(tolerance, key)
-            this.rests.set(key, rest)
-        }
-        return rest
-    }
-
-    private makeRest(
-        tolerance: Readonly<Record<string, unknown>>,
-        key: string
-    ): Rest {
+        const known = this.rests.get(key)
+        if (known !== undefined) return known
         // one for every key, or one a key: a key may be called `speed` itself
         const own = isFields(tolerance[key])
             ? tolerance[key]
@@ -219,14 +226,16 @@ export class Core {
               : {}
         const { position = REST.position, speed = REST.speed } =
             own as Partial<Rest>
-        return { position, speed }
+        const rest = { position, speed }
+        this.rests.set(key, rest)
+        return rest
     }
 
     /** Nothing moves it any more: whoever did lost it. */
-    protected free(lane: Lane): void {
+    protected free(item: Item, lane: Lane): void {
         lane.run?.lose(lane.moving)
         lane.run = null
-        lane.moving = false
+        turn(item, lane, false)
     }
 
     /** The items a timeline moves. */
@@ -267,30 +276,11 @@ export class Core {
     private make(motion: unknown, how: unknown, only: number): Run {
         if (how === undefined || isHow(how))
             return new Run(this, motion, how, undefined, only)
-        const options = isFields(how) ? how : { transition: null }
-        for (const name in options)
-            if (name !== 'transition' && name !== 'velocity')
-                fail(
-                    'ANI_INVALID_NODE',
-                    __ANI_DEV__
-                        ? `the second argument takes \`transition\` and \`velocity\`, received \`${name}\`: a way of moving is ani.spring(...) or ani.curve(...).`
-                        : ''
-                )
-        const { transition, velocity } = options
-        if (transition !== undefined && !isHow(transition))
-            fail(
-                'ANI_INVALID_NODE',
-                __ANI_DEV__
-                    ? 'the second argument is ani.spring(...), ani.curve(...) or { transition, velocity }.'
-                    : ''
-            )
-        return new Run(
-            this,
-            motion,
-            transition,
-            velocity as Speeds | undefined,
-            only
-        )
+        const { transition, velocity } = how as {
+            transition?: How
+            velocity?: Speeds
+        }
+        return new Run(this, motion, transition, velocity, only)
     }
 
     /**
@@ -303,7 +293,7 @@ export class Core {
         spare = null
         aims.list(run)
         if (this.disposed) {
-            this.warnDisposed()
+            if (__ANI_DEV__) warnDisposed(this)
             run.end('disposed')
         } else {
             const jumps = this.jumps
@@ -316,8 +306,7 @@ export class Core {
                 return doing
             }
             this.open()
-            if (run.speeds !== undefined && this.runs.length === 0)
-                this.origin = this.since
+            if (run.speeds !== undefined && !this.busy) this.origin = this.since
             this.since = null
             this.enter(run, aims)
             if (jumps) this.place(run, Number.POSITIVE_INFINITY, 'ENDED')
@@ -329,7 +318,7 @@ export class Core {
 
     /** The timeline that is already doing exactly this. */
     private doing(aims: Aims): Run | null {
-        if (!aims.pose) return null
+        if (!aims.pose || this.still) return null
         const run = aims.items[0]!.lanes[aims.keys[0]!.first]!.run
         if (
             run === null ||
@@ -395,10 +384,7 @@ export class Core {
                 }
                 const moves = !lane.settled(0)
                 if (moves) left++
-                if (moves !== lane.moving) {
-                    lane.moving = moves
-                    item.moving += moves ? 1 : -1
-                }
+                turn(item, lane, moves)
                 // a step at 0, and one that is over by now, is there
                 if (!moves || lane.plan !== null) {
                     item.block[lane.slot] = lane.value(0)
@@ -454,15 +440,17 @@ export class Core {
     move(run: Run, at: number, state: TimelineStatus): void {
         if (this.disposed) return
         this.open()
-        const fresh = run.cut || run.state === 'IDLE'
-        if (fresh) this.take(run)
-        const jumps = state === 'PLAYING' && this.jumps
-        const time =
-            jumps || at === run.at || at === Number.POSITIVE_INFINITY
-                ? at
-                : Math.min(Math.max(0, at), run.duration)
-        if (jumps) this.place(run, Number.POSITIVE_INFINITY, 'ENDED')
-        else this.place(run, time, state)
+        this.take(run)
+        if (state === 'PLAYING' && this.jumps)
+            this.place(run, Number.POSITIVE_INFINITY, 'ENDED')
+        else
+            this.place(
+                run,
+                at === run.at || at === Number.POSITIVE_INFINITY
+                    ? at
+                    : Math.min(Math.max(0, at), run.duration),
+                state
+            )
         this.settle(run)
     }
 
@@ -473,7 +461,7 @@ export class Core {
         const first = progress()
         if (this.disposed) return
         this.open()
-        if (run.cut || run.state === 'IDLE') this.take(run)
+        this.take(run)
         const { duration } = run
         const at = run.state === 'ENDED' ? duration : run.at
         const drive: Drive = { progress, next: at, was: 0, took: 0 }
@@ -483,18 +471,17 @@ export class Core {
         drive.was = run.at
         for (const item of this.items) {
             for (const lane of item.lanes)
-                if (lane.run === run && !lane.moving) {
-                    lane.moving = true
-                    item.moving++
-                }
+                if (lane.run === run) turn(item, lane, true)
         }
         run.left = run.size
+        this.read = readInputs
         this.settle(run)
     }
 
-    /** A timeline takes its keys over, and stands at 0. */
+    /** A timeline that has not started, or was cut, takes its keys over, and stands at 0. */
     private take(run: Run): void {
-        this.enter(run, new Aims().list(run))
+        if (run.cut || run.state === 'IDLE')
+            this.enter(run, new Aims().list(run))
     }
 
     /** Shows a time of a timeline, in a state. */
@@ -511,10 +498,7 @@ export class Core {
                 if (moved || this.stage !== null) this.touch(item)
                 const moves = state === 'PLAYING' && !lane.settled(at)
                 if (moves) run.left++
-                if (moves !== lane.moving) {
-                    lane.moving = moves
-                    item.moving += moves ? 1 : -1
-                }
+                turn(item, lane, moves)
             }
         }
     }
@@ -525,20 +509,23 @@ export class Core {
         for (const item of this.items)
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
-                if (lane.moving) item.moving--
+                turn(item, lane, false)
                 item.changed = true
                 this.touch(item)
                 lane.hold(item.block[lane.slot]!, 0)
-                lane.moving = false
                 lane.run = null
             }
         run.left = 0
+        this.leaves(run)
         this.settle()
     }
 
     /** Puts values in place, at rest. */
     set(values: unknown, only = -1): void {
-        if (this.disposed) return this.warnDisposed()
+        if (this.disposed) {
+            if (__ANI_DEV__) warnDisposed(this)
+            return
+        }
         if (only >= 0) this.assertItem(only)
         const { items } = this
         const count = items.length
@@ -551,14 +538,7 @@ export class Core {
                   )
                 : null
         for (let i = from; i < until; i++) {
-            const own = each === null ? values : each[i - from]
-            if (!isFields(own))
-                fail(
-                    'ANI_INVALID_NODE',
-                    __ANI_DEV__
-                        ? `set() takes values like { opacity: 1 }, received ${shown(own)}.`
-                        : ''
-                )
+            const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
             for (const name in own)
                 if (own[name] !== undefined)
@@ -577,8 +557,7 @@ export class Core {
                 for (let part = 0; part < key.size; part++) {
                     const lane = item.lanes[key.first + part]!
                     if (lane.run !== null) {
-                        if (lane.moving) item.moving--
-                        this.free(lane)
+                        this.free(item, lane)
                         lost = true
                     }
                     const x = numberOf(numbers, part)
@@ -604,10 +583,9 @@ export class Core {
         for (const run of this.runs) if (run.left === 0) run.lose(false)
         for (const item of this.items) {
             for (const lane of item.lanes) {
-                this.free(lane)
+                this.free(item, lane)
                 lane.hold(item.block[lane.slot]!, 0)
             }
-            item.moving = 0
             this.touch(item)
         }
         this.settle()
@@ -620,15 +598,16 @@ export class Core {
         const { stage } = this
         if (stage === null || this.runs.length === 0) return
         this.advance(stage.passed())
-        if (this.runs.length === 0) stage.rest()
+        if (!this.busy) stage.rest()
         // `stale`: some item came to rest
         if (this.arrived.length === 0 && !this.stale) return
         this.tell()
-        this.paint(this.runs.length === 0)
+        this.paint(!this.busy)
     }
 
     /** Before lanes go other ways: every item has its own numbers, as they are now. */
     protected open(): void {
+        this.wake()
         this.sync()
         this.stale = true
     }
@@ -643,54 +622,78 @@ export class Core {
             )
                 run.arrive()
             if (run.state === 'ENDED') run.endLater()
-            else if (run.state === 'PLAYING') {
-                if (this.runs === NO_RUNS) this.runs = [run]
-                else if (!this.runs.includes(run)) this.runs.push(run)
-            }
+            if (goesOn(run)) this.list(run)
+            else this.leaves(run)
         }
-        const { runs } = this
-        let kept = 0
-        let driven = false
-        for (const one of runs) {
-            if (!goesOn(one)) continue
-            runs[kept++] = one
-            if (one.drive !== null) driven = true
-        }
-        if (kept < runs.length) runs.length = kept
-        this.read = driven ? readInputs : undefined
-        if (kept > 0) this.start()
-        else this.halt()
+        // most calls only add one, and there may be one an item
+        if (
+            this.stage !== null ||
+            this.read !== undefined ||
+            this.over * 2 > this.runs.length
+        )
+            this.prune()
+        this.tick()
         this.draw()
         this.paint()
         this.heard?.()
+    }
+
+    /** Puts a timeline on the list; one that is over there leaves it first. */
+    private list(run: Run): void {
+        if (run.place === OVER) this.prune()
+        if (run.place !== NONE) return
+        run.place = LISTED
+        if (this.runs === NO_RUNS) this.runs = [run]
+        else this.runs.push(run)
+    }
+
+    /** One on the list may be over by now. */
+    leaves(run: Run): void {
+        if (run.place !== LISTED || goesOn(run)) return
+        run.place = OVER
+        this.over++
+    }
+
+    /** Takes those that are over off the list. */
+    private prune(): void {
+        const { runs } = this
+        let kept = 0
+        this.read = undefined
+        for (const run of runs) {
+            if (run.place === OVER) {
+                run.place = NONE
+                continue
+            }
+            runs[kept++] = run
+            if (run.drive !== null) this.read = readInputs
+        }
+        while (runs.length > kept) runs.pop()
+        this.over = 0
     }
 
     /** Lets another engine draw from the state things have now. */
     private draw(): void {
         const { stage } = this
         if (stage === null) return
-        if (this.runs.length === 0) return stage.rest()
+        if (!this.busy) return stage.rest()
         if (this.stale) this.sort()
         stage.draw()
     }
 
-    private start(): void {
-        if (this.ticking || this.stage !== null) return
-        this.ticking = true
-        this.clock.subscribe(this as Animatable)
-    }
-
-    private halt(): void {
-        if (!this.ticking) return
-        this.ticking = false
-        this.clock.unsubscribe(this as Animatable)
+    /** The clock runs it while it is busy, unless an engine draws it. */
+    private tick(): void {
+        const ticks = this.busy && this.stage === null
+        if (ticks === this.ticking) return
+        this.ticking = ticks
+        if (ticks) this.clock.subscribe(this as Animatable)
+        else this.clock.unsubscribe(this as Animatable)
     }
 
     update(seconds: number): void {
         const { origin } = this
         this.origin = null
         this.advance(origin === null ? seconds : this.timed!.startDelta(origin))
-        if (this.runs.length === 0) this.halt()
+        this.tick()
     }
 
     commit(): void {
@@ -703,6 +706,7 @@ export class Core {
         const { runs, movers } = this
         for (let i = 0; i < runs.length; i++) {
             const run = runs[i]!
+            if (run.place === OVER) continue
             const { drive } = run
             if (drive === null) run.at += seconds * run.pace
             else {
@@ -730,17 +734,17 @@ export class Core {
             if (item.moving === 0) still = true
         }
         if (still) this.stale = true
-        let kept = 0
         for (let i = 0; i < runs.length; i++) {
             const run = runs[i]!
-            if (goesOn(run)) runs[kept++] = run
-            else if (!run.cut && run.state === 'PLAYING') {
+            if (run.place === OVER || goesOn(run)) continue
+            if (!run.cut && run.state === 'PLAYING') {
                 run.arrive()
                 if (this.arrived === NO_RUNS) this.arrived = [run]
                 else this.arrived.push(run)
             }
+            this.leaves(run)
         }
-        if (kept < runs.length) runs.length = kept
+        if (this.over > 0) this.prune()
     }
 
     /** A lane of an item settled, and so did those that copy it. */
@@ -749,8 +753,7 @@ export class Core {
         for (let i = -1; i < (twins?.length ?? 0); i++) {
             const one = i < 0 ? item : twins![i]!
             const lane = one.lanes[k]!
-            lane.moving = false
-            one.moving--
+            turn(one, lane, false)
             lane.run!.left--
         }
     }
@@ -872,7 +875,7 @@ export class Core {
         if (this.telling) return
         const frame = Object.freeze({
             value: this.shape((item) => item.value),
-            status: this.runs.length > 0 ? 'PLAYING' : 'IDLE',
+            status: this.busy ? 'PLAYING' : 'IDLE',
         } as const)
         this.telling = true
         for (const listener of this.listeners)
@@ -893,17 +896,36 @@ export class Core {
         }
     }
 
-    /** One set of keys, or an array of them. */
-    protected shape<T>(of: (item: Item) => T): T | readonly T[] {
-        return this.one ? of(this.items[0]!) : Object.freeze(this.items.map(of))
+    /** Of one item, or of all of them in an array. */
+    protected shape<T>(
+        of: (item: Item) => T,
+        index = this.one ? 0 : -1
+    ): T | undefined | readonly T[] {
+        const { items } = this
+        if (index < 0) return Object.freeze(items.map(of))
+        const item = items[index]
+        return item && of(item)
     }
 
     get value(): unknown {
-        this.sync()
-        return this.shape((item) => item.value)
+        return this.valueAt()
     }
 
     get velocity(): unknown {
+        return this.velocityAt()
+    }
+
+    get target(): unknown {
+        return this.targetAt()
+    }
+
+    valueAt(index?: number): unknown {
+        this.sync()
+        return this.shape((item) => item.value, index)
+    }
+
+    velocityAt(index?: number): unknown {
+        this.wake()
         this.sync()
         return this.shape((item) => {
             const { lanes } = item.lead ?? item
@@ -913,37 +935,34 @@ export class Core {
                 // one that waits stands still, whatever it leaves with
                 return lane.how === null && !lane.run?.drive ? 0 : speed
             }, true)
-        })
+        }, index)
     }
 
-    get target(): unknown {
-        return this.shape((item) =>
-            item.record((slot) => item.lanes[slot]!.last())
+    targetAt(index?: number): unknown {
+        this.wake()
+        return this.shape(
+            (item) => item.record((slot) => item.lanes[slot]!.last()),
+            index
         )
     }
 
-    bindAt(index: number, target: Target, render?: Render | null): () => void {
-        if (typeof target?.style !== 'object')
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? 'bind() needs an element, or an object with a `style`.'
-                    : ''
-            )
-        const own = render ?? null
-        if (own !== null && typeof own !== 'function')
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? 'the second argument of bind() is a function from the values to styles.'
-                    : ''
-            )
+    bindAt(
+        index: number,
+        target: Target,
+        render: Render | null = null
+    ): () => void {
         if (this.disposed) {
-            this.warnDisposed()
+            if (__ANI_DEV__) warnDisposed(this)
             return () => undefined
         }
+        const painter = this.hang(index, target, render)
+        return () => this.unbind(painter)
+    }
+
+    /** `bindAt` for one that calls `unbind` itself, while it is not disposed. */
+    hang(index: number, target: Target, render: Render | null): Painter {
         const item = this.items[index]
-        const unstyled = own === null ? item?.shape.unstyled : undefined
+        const unstyled = render === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
         if (this.stage !== null && !('animate' in target))
             fail(
@@ -952,9 +971,9 @@ export class Core {
                     ? '`ani.browser` draws on elements: this one has no `animate`.'
                     : ''
             )
-        const painter = new Painter(target, index, own)
+        const painter = new Painter(target, index, render)
         this.attach(painter)
-        return () => this.unbind(painter)
+        return painter
     }
 
     /** An element shows its item from now on. */
@@ -965,11 +984,12 @@ export class Core {
         item.painters =
             painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
+        if (this.stage === null) return
         item.changed = true
         this.draw()
     }
 
-    protected unbind(painter: Painter): void {
+    unbind(painter: Painter): void {
         const item = this.items[painter.index]
         if (!item?.painters.includes(painter)) return
         // it keeps what it shows now
@@ -1020,7 +1040,8 @@ export class Core {
         if (this.awaited !== null)
             for (const run of [...this.awaited]) run.end('disposed')
         this.runs = NO_RUNS
-        this.halt()
+        this.over = 0
+        this.tick()
         for (const item of this.items) {
             for (const lane of item.lanes) {
                 if (lane.run !== null) lane.run.cut = true
@@ -1034,29 +1055,18 @@ export class Core {
         this.touched = null
         this.listeners = []
     }
-
-    private warnDisposed(): void {
-        if (__ANI_DEV__)
-            devWarn(
-                'ANI_DEV_DISPOSED_USE',
-                'a value was used after dispose(): nothing moves.',
-                devKey(this, 'disposed')
-            )
-    }
 }
+
+const warnDisposed = (core: Core): void =>
+    devWarn(
+        'ANI_DEV_DISPOSED_USE',
+        'a value was used after dispose(): nothing moves.',
+        devKey(core, 'disposed')
+    )
 
 /** The way a value moves by default, as an option gives it. */
-export function wayOf(transition: unknown): How {
-    if (transition === undefined) return DEFAULT
-    if (!isHow(transition))
-        fail(
-            'ANI_INVALID_CONFIG',
-            __ANI_DEV__
-                ? '`transition` is ani.spring(...) or ani.curve(...).'
-                : ''
-        )
-    return transition
-}
+export const wayOf = (transition: unknown): How =>
+    (transition as How | undefined) ?? DEFAULT
 
 function readInputs(this: Core): void {
     const { runs } = this
@@ -1096,6 +1106,13 @@ function aimAt(drive: Drive, progress: number, length: number): void {
         drive.next = Math.min(1, Math.max(0, progress)) * length
 }
 
+/** A lane moves, or no longer does. */
+function turn(item: Item, lane: Lane, moves: boolean): void {
+    if (moves === lane.moving) return
+    lane.moving = moves
+    item.moving += moves ? 1 : -1
+}
+
 const numberOf = (goal: unknown, part: number): number =>
     typeof goal === 'number' ? goal : (goal as readonly number[])[part]!
 
@@ -1124,7 +1141,13 @@ function start(
         const to = numberOf(goal, part)
         // the same step goes on as it is
         if (onItsWay && now.goes(to, how)) lane.shift(run.at, pace / run.pace)
-        else lane.go(to, how, x, (given ?? speedOf(now)) / pace)
+        else
+            lane.go(
+                to,
+                how,
+                x,
+                how.spring === null ? 0 : (given ?? speedOf(now)) / pace
+            )
         return
     }
     // until its first step it goes on as it did
@@ -1142,28 +1165,22 @@ function stepPlan(to: unknown, how: How): Plan {
     return lastPlan!
 }
 
-function assertOptions(options: CoreOptions, policy: ReducedMotion): void {
-    if (__ANI_DEV__)
-        for (const name in options)
-            if (!OPTIONS.includes(name))
-                fail('ANI_INVALID_OPTIONS', `there is no option \`${name}\`.`)
-    const isTime = (value: unknown) =>
-        typeof value === 'number' &&
-        value > 0 &&
-        value < Number.POSITIVE_INFINITY
-    if (
-        policy !== 'jump' &&
-        policy !== 'ignore' &&
-        !isTime((policy as { maxDuration?: unknown }).maxDuration)
-    )
+const isTime = (value: unknown): boolean =>
+    (value as number) > 0 && (value as number) < Number.POSITIVE_INFINITY
+
+function assertOptions(
+    { tolerance }: CoreOptions,
+    policy: ReducedMotion
+): void {
+    if (typeof policy === 'object' && !isTime(policy.maxDuration))
         fail(
             'ANI_INVALID_OPTIONS',
             __ANI_DEV__
-                ? "`reducedMotion` is 'jump', 'ignore' or { maxDuration: seconds above 0 }."
+                ? '`reducedMotion: { maxDuration }` is seconds above 0.'
                 : ''
         )
-    const { tolerance, engine } = options
-    for (const value of Object.values(tolerance ?? {}))
+    if (tolerance === undefined) return
+    for (const value of Object.values(tolerance as object))
         for (const n of isFields(value) ? Object.values(value) : [value])
             if (!isTime(n))
                 fail(
@@ -1171,14 +1188,4 @@ function assertOptions(options: CoreOptions, policy: ReducedMotion): void {
                     __ANI_DEV__ ? '`tolerance` is numbers above 0.' : '',
                     RangeError
                 )
-    if (
-        engine !== undefined &&
-        typeof (engine as Partial<Staging> | null)?.stage !== 'function'
-    )
-        fail(
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? '`engine` is ani.browser, or nothing for the frame clock.'
-                : ''
-        )
 }

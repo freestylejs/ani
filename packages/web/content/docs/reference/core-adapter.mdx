@@ -20,7 +20,7 @@ interface Asked { readonly goal: unknown; readonly answers: unknown; readonly co
 *interface* · `import type { ComponentLink } from '@freestylejs/ani-core/adapter'`
 
 ```text
-interface ComponentLink { again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
+interface ComponentLink { readonly core: object; again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; readonly asks: boolean; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
 ```
 
 ## `createAniError`
@@ -143,14 +143,6 @@ function normalizeRepeatCount(repeat?: number | undefined): number
 function noteOwnedWrite(target: object, property: string): void
 ```
 
-## `optionsOf`
-
-*function* · `import { optionsOf } from '@freestylejs/ani-core/adapter'`
-
-```text
-function optionsOf(said: object): object
-```
-
 ## `ownedWritesOf`
 
 *function* · `import { ownedWritesOf } from '@freestylejs/ani-core/adapter'`
@@ -205,6 +197,14 @@ interface Shown<V, P extends string = never> { readonly render?: Draw<V> | undef
 
 ```text
 type Style = Readonly<Record<string, string | number>>;
+```
+
+## `styled`
+
+*function* · `import { styled } from '@freestylejs/ani-core/adapter'`
+
+```text
+function styled(value: object, style: () => unknown): void
 ```
 
 ## `styleNow`

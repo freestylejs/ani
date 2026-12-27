@@ -29,7 +29,6 @@ const invalid = (call: () => unknown): GestureRangeError => {
 
 describe('options (G-6.5)', () => {
     const bad: [string, () => unknown][] = [
-        ["axis 'z'", () => new Pan({ axis: 'z' as 'x' })],
         ['maxPointers 0', () => new Pan({ maxPointers: 0 })],
         ['maxPointers 1.5', () => new Pan({ maxPointers: 1.5 })],
         ['maxPointers NaN', () => new Pan({ maxPointers: Number.NaN })],
@@ -37,34 +36,11 @@ describe('options (G-6.5)', () => {
         ['slop -1', () => new Pan({ slop: -1 })],
         ['slop NaN', () => new Pan({ slop: Number.NaN })],
         ['slop Infinity', () => new Pan({ slop: Infinity })],
-        ["slop '4'", () => new Pan({ slop: '4' as unknown as number })],
-        ['slop null', () => new Pan({ slop: null as unknown as number })],
         [
             'slop object with a negative member',
             () => new Pan({ slop: { mouse: -2 } }),
         ],
         ['slop object with NaN', () => new Pan({ slop: { pen: Number.NaN } })],
-        ['enabled 1', () => new Pan({ enabled: 1 as unknown as boolean })],
-        [
-            'touchAction true',
-            () => new Pan({ touchAction: true as unknown as false }),
-        ],
-        [
-            'simultaneousWith not an array',
-            () => new Pan({ simultaneousWith: {} as never }),
-        ],
-        [
-            'requireFailureOf not an array',
-            () => new Pan({ requireFailureOf: 'x' as never }),
-        ],
-        [
-            'a handler that is not a function',
-            () => new Pan({ onChange: 5 as never }),
-        ],
-        [
-            'shouldReceive that is not a function',
-            () => new Pan({ shouldReceive: true as never }),
-        ],
     ]
     it.each(
         bad
@@ -77,9 +53,6 @@ describe('options (G-6.5)', () => {
     it('update() validates too, and a rejected update leaves the options as they were', () => {
         const { el, pan, log } = panOn()
         expect(invalid(() => pan.update({ slop: -3 })).code).toBe(
-            'ANI_GESTURE_INVALID_OPTIONS'
-        )
-        expect(invalid(() => pan.update({ axis: 'q' as 'x' })).code).toBe(
             'ANI_GESTURE_INVALID_OPTIONS'
         )
         const f = new Finger('touch')
@@ -179,6 +152,26 @@ describe('slop (G-4.1)', () => {
 })
 
 describe('axis, lifted and the arena of one (G-4.1)', () => {
+    it('one terminal per press, also when its handler moves the Pan to another element between two samples', () => {
+        const other = mount()
+        const { el, log, pan } = panOn({
+            axis: 'x',
+            onFail: (reason) => {
+                log.push(`fail ${reason}`)
+                pan.attach(other)
+            },
+        })
+        const f = new Finger('touch')
+        f.down(el, 100, 100, 0)
+        f.move(el, 100, 130, 16, {
+            coalesced: [
+                { x: 100, y: 110, time: 8 },
+                { x: 100, y: 120, time: 12 },
+            ],
+        })
+        expect(log).toEqual(['press', 'fail axis'])
+    })
+
     it("axis 'x': the movement along x must reach the slop before the cross movement does", () => {
         const along = panOn({ axis: 'x' })
         const f = new Finger('touch')

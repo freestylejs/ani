@@ -1,23 +1,10 @@
 import { PROMOTE_PROPERTY, PROMOTE_VALUE } from '../../dom'
+import type { ScopeConfig } from '../ledger/config'
+import type { OwnedWrites } from '../ledger/writes'
 import type { Drive, Participant } from '../model'
 
-interface PromotionConfig {
-    readonly waapi: boolean
-}
-
-interface PromotionWrites {
-    writeValue(
-        element: HTMLElement,
-        d: Drive,
-        property: string,
-        value: string
-    ): void
-    queueRestore(
-        element: HTMLElement,
-        d: Drive,
-        properties: readonly string[]
-    ): void
-}
+type PromotionConfig = Pick<ScopeConfig, 'waapi'>
+type PromotionWrites = Pick<OwnedWrites, 'writeValue' | 'queueRestore'>
 
 const PROMOTED: readonly string[] = [PROMOTE_PROPERTY]
 

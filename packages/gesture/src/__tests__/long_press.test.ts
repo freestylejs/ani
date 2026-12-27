@@ -80,18 +80,6 @@ describe('options (G-6.5, G-4.3)', () => {
             'allowableMovement NaN',
             () => new LongPress({ allowableMovement: Number.NaN }),
         ],
-        ['track 1', () => new LongPress({ track: 1 as unknown as boolean })],
-        ["native 'maybe'", () => new LongPress({ native: 'maybe' as 'keep' })],
-        [
-            'timers missing clearTimeout',
-            () =>
-                new LongPress({
-                    timers: {
-                        now: () => 0,
-                        setTimeout: () => 0,
-                    } as unknown as Timers,
-                }),
-        ],
     ]
     it.each(
         bad

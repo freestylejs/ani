@@ -158,28 +158,4 @@ describe('clock visibility (M3)', () => {
         driver.frame(40)
         expect(dts[0]).toBeCloseTo(0.04)
     })
-
-    it('rejects every non-source, non-boolean value with a TypeError', () => {
-        const invalid: unknown[] = [
-            null,
-            0,
-            'visibility',
-            { hidden: false },
-            { hidden: false, addEventListener: () => undefined },
-            {
-                hidden: 1,
-                addEventListener: () => undefined,
-                removeEventListener: () => undefined,
-            },
-        ]
-        for (const value of invalid) {
-            expect(
-                () =>
-                    createClock({
-                        visibility: value,
-                    } as Parameters<typeof createClock>[0]),
-                `visibility: ${String(value)}`
-            ).toThrowError(TypeError)
-        }
-    })
 })

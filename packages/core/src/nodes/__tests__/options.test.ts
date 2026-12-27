@@ -7,9 +7,6 @@ import { ani } from '../segment'
 import { sequence } from '../sequence'
 import { stagger } from '../stagger'
 
-type Loose = (...args: unknown[]) => unknown
-const loose = (fn: unknown) => fn as Loose
-
 describe('node options-object form unit tests', () => {
     const ease = timing.ease()
     const leaf = () => ani({ to: { x: 10 }, duration: 1 })
@@ -19,12 +16,6 @@ describe('node options-object form unit tests', () => {
             const node = ani({ to: { x: 1 }, duration: 1, id: 'prop-id' })
             expect(node.id).toBe('prop-id')
             expect('id' in node.props).toBe(false)
-        })
-
-        it('throws TypeError naming the props id for an extra argument', () => {
-            expect(() =>
-                loose(ani)({ to: { x: 1 }, duration: 1 }, 'id')
-            ).toThrow(/id/)
         })
     })
 
@@ -37,17 +28,6 @@ describe('node options-object form unit tests', () => {
 
         it('has no id without options', () => {
             expect(delay(0.5).id).toBeUndefined()
-        })
-
-        it('throws TypeError on unknown option keys', () => {
-            expect(() => delay(1, { foo: 'bar' } as never)).toThrow(/foo/)
-        })
-
-        it('throws TypeError for a positional id or extra arguments', () => {
-            expect(() => loose(delay)(1, 'id')).toThrow(TypeError)
-            expect(() => loose(delay)(1, { id: 'a' }, 'extra')).toThrow(
-                TypeError
-            )
         })
     })
 
@@ -74,42 +54,9 @@ describe('node options-object form unit tests', () => {
             expect(l.id).toBe('l-id')
         })
 
-        it('throws TypeError on unknown option keys', () => {
-            expect(() =>
-                sequence([leaf()], { unknownKey: 1 } as never)
-            ).toThrow(/unknownKey/)
-            expect(() =>
-                parallel([leaf()], { invalid: 'opt' } as never)
-            ).toThrow(/invalid/)
-            expect(() => loop(leaf(), 2, { bad: true } as never)).toThrow(/bad/)
+        it('throws TypeError for a string count', () => {
             // a coercible string count is a wrong type
             expect(() => loop(leaf(), '2' as never)).toThrow(TypeError)
-        })
-
-        it('throws TypeError naming the options form for a positional timing', () => {
-            expect(() => loose(sequence)([leaf()], ease)).toThrow(
-                /sequence\(children, \{ timing, id \}\)/
-            )
-            expect(() => loose(parallel)([leaf()], ease)).toThrow(
-                /parallel\(children, \{ timing, id \}\)/
-            )
-            expect(() => loose(loop)(leaf(), 2, ease)).toThrow(
-                /loop\(child, count, \{ timing, id \}\)/
-            )
-        })
-
-        it('throws TypeError for extra arguments and non-object options', () => {
-            expect(() => loose(sequence)([leaf()], undefined, 'id')).toThrow(
-                TypeError
-            )
-            expect(() => loose(parallel)([leaf()], { id: 'p' }, 'x')).toThrow(
-                TypeError
-            )
-            expect(() => loose(loop)(leaf(), 2, { id: 'l' }, 'x')).toThrow(
-                TypeError
-            )
-            expect(() => loose(sequence)([leaf()], 'id')).toThrow(TypeError)
-            expect(() => loose(sequence)([leaf()], null)).toThrow(TypeError)
         })
     })
 
@@ -139,24 +86,6 @@ describe('node options-object form unit tests', () => {
             expect(() => stagger([leaf()], { offset: Number.NaN })).toThrow(
                 RangeError
             )
-        })
-
-        it('throws TypeError for unknown option keys in stagger', () => {
-            expect(() =>
-                stagger([leaf()], { offset: 0.1, unknownKey: 123 } as never)
-            ).toThrow(/unknownKey/)
-        })
-
-        it('throws TypeError naming the options form for a positional offset', () => {
-            expect(() => loose(stagger)([leaf()], 0.1)).toThrow(
-                /stagger\(children, \{ offset, timing, id \}\)/
-            )
-            expect(() => loose(stagger)([leaf()], 0.1, ease, 'id')).toThrow(
-                TypeError
-            )
-            expect(() =>
-                loose(stagger)([leaf()], { offset: 0.1 }, 'x')
-            ).toThrow(TypeError)
         })
     })
 })

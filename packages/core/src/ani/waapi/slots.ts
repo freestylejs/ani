@@ -226,21 +226,10 @@ export class ComposePolicy implements RetargetPolicy {
 
 /** Validates `retarget` (C-11.1) and the keys it allows (C-11.15). */
 export function resolveRetarget(
-    retarget: unknown,
+    retarget: WaapiFollowRetarget | undefined,
     keys: readonly string[]
 ): RetargetPolicy {
-    if (retarget === undefined || retarget === 'replace') {
-        return new ReplacePolicy()
-    }
-    if (retarget !== 'compose') {
-        throw createAniError(
-            TypeError,
-            'ANI_INVALID_OPTIONS',
-            __ANI_DEV__
-                ? `[waapiFollow] \`retarget\` is 'replace' or 'compose' (ARCHITECTURE C-11.1); received ${JSON.stringify(retarget) ?? String(retarget)}.`
-                : ''
-        )
-    }
+    if (retarget !== 'compose') return new ReplacePolicy()
     const foreign = keys.filter((key) => !TRANSLATION_KEYS.has(key))
     if (foreign.length > 0) {
         throw createAniError(

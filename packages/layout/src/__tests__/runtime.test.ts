@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // §7.2 runtime, kill switch and diagnostics; §9.2 callback isolation.
-import { isAniError, timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { injectLayoutFault } from '../fault'
@@ -94,20 +94,11 @@ async function startRun(
 }
 
 describe('§7.2 layoutRuntime', () => {
-    it('starts in animate mode; setMode validates and toggles synchronously', () => {
+    it('starts in animate mode; setMode toggles synchronously', () => {
         expect(layoutRuntime.mode).toBe('animate')
         layoutRuntime.setMode('snap')
         expect(layoutRuntime.mode).toBe('snap')
         layoutRuntime.setMode('animate')
-        expect(layoutRuntime.mode).toBe('animate')
-        expect(() => layoutRuntime.setMode('pause' as never)).toThrowError(
-            /ANI_INVALID_OPTIONS|setMode/
-        )
-        try {
-            layoutRuntime.setMode('pause' as never)
-        } catch (error) {
-            expect(isAniError(error)).toBe(true)
-        }
         expect(layoutRuntime.mode).toBe('animate')
     })
 
@@ -614,16 +605,6 @@ describe('§7.2 fault isolation: one failure never stops the others', () => {
             reportCallbackError(original, base)
         )
         expect(thrown).toEqual([original])
-    })
-
-    it('onDiagnostic validates its argument: a non-function throws ANI_INVALID_OPTIONS (§7.2, errors.mdx)', () => {
-        let code: unknown
-        try {
-            layoutRuntime.onDiagnostic(5 as never)
-        } catch (error) {
-            code = isAniError(error) ? error.code : 'not an AniError'
-        }
-        expect(code).toBe('ANI_INVALID_OPTIONS')
     })
 })
 

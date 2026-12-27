@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ani } from '..'
 import {
     bench,
@@ -106,6 +106,86 @@ describe('ani.browser', () => {
             els.map((e) => e.style.opacity),
             ['1', '1']
         )
+    })
+
+    it('rows that wait draw what the first of them that waits does, each after its wait', () => {
+        const spring = ani.spring({ duration: 0.4, bounce: 0.3 }),
+            turn = curve({ duration: 0.3, ease: 'inOut' }),
+            goals = [
+                { translateX: 200, opacity: 1 },
+                ani.sequence([
+                    ani.set({ translateX: 40 }),
+                    ani.to({ translateX: -90, opacity: 0.5 }, turn),
+                    { translateX: 10 },
+                ]),
+                ani.to({
+                    translateX: ani.sequence([ani.delay(0.07), 120]),
+                    opacity: ani.to(1, turn),
+                }),
+                ani.loop(ani.to({ translateX: 60 }, turn), 2),
+            ]
+        for (const goal of goals) {
+            const h = host(),
+                b = bench(),
+                els = [box(), box(), box(), box(), box()],
+                from = { translateX: 0, opacity: 0 },
+                options = { count: 5, transition: spring },
+                l = ani.list(from, { ...options, engine: h.engine }),
+                f = ani.list(from, { ...options, clock: b.clock })
+            l.bind(els)
+            for (const by of [0.13, 0.041]) {
+                // the second finds the first on its way
+                l.to(ani.stagger(goal, by))
+                f.to(ani.stagger(goal, by))
+                for (let i = 0; i < 45; i++) {
+                    b.run(0.01)
+                    h.pass(10)
+                    els.forEach((e, k) => {
+                        const { translateX, opacity } = f.value[k]!
+                        near(drawn(e, 'transform')[0]!, translateX, 0.11)
+                        near(
+                            drawn(e, 'opacity')[0]!,
+                            Math.min(1, Math.max(0, opacity)),
+                            0.002
+                        )
+                    })
+                }
+            }
+        }
+    })
+
+    it('WebKit is handed the keyframes one by one, others a list a style: the same ones', () => {
+        const drawnBy = (vendor: string) => {
+            vi.stubGlobal('navigator', { vendor })
+            const h = host(),
+                plain = box(),
+                own = box(),
+                from = { translateX: 0, opacity: 0 },
+                goal = ani.sequence([
+                    { translateX: 90, opacity: 1 },
+                    ani.set({ translateX: 40 }),
+                    ani.to({ translateX: 0 }, line(0.1)),
+                ]),
+                a = ani.value(from, { engine: h.engine }),
+                b = ani.value(from, { engine: h.engine })
+            a.bind(plain)
+            // a style that comes and goes
+            b.bind(own, ({ translateX }) => ({
+                left: `${translateX}px`,
+                ...(translateX > 50 && { color: 'red' }),
+            }))
+            a.to(goal)
+            b.to(goal)
+            h.pass(10)
+            return [plain.runs, own.runs]
+        }
+        try {
+            const one = drawnBy('Apple Computer, Inc.')
+            if (one[0]![0]!.frames.length < 4) throw Error('nothing drawn')
+            expect(drawnBy('Google Inc.')).toEqual(one)
+        } finally {
+            vi.unstubAllGlobals()
+        }
     })
 
     it('one timeline is held and sought while the browser draws another', () => {

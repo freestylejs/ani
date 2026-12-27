@@ -4,17 +4,10 @@
  * again whenever its state may have changed; only what differs does anything.
  */
 import { firstOf } from './aims'
-import { type Core, REST, wayOf } from './core'
-import { fail } from './fault'
-import {
-    type Painter,
-    type Render,
-    type Style,
-    type Target,
-    textsOf,
-} from './look'
+import { type Core, wayOf } from './core'
+import type { Painter, Render, Style, Target } from './look'
 import { Answers, answered, isFields, Node, same } from './node'
-import { Item, type Shape } from './shape'
+import { type Item, itemOf, type Shape } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -31,6 +24,8 @@ export interface Said {
 
 /** What a binding calls, whatever stands behind it. */
 export interface ComponentLink {
+    /** The value, or the list, it speaks of. */
+    readonly core: object
     /** Asks again where to go. A binding that watches what is read puts its own here. */
     again: () => void
     /** A render says `now`: elements it adds start as that says. */
@@ -43,6 +38,8 @@ export interface ComponentLink {
     ask(goal: unknown): Asked
     /** Goes there, when it says something else than before. */
     go(asked: Asked): void
+    /** Whether functions answered where it went last: they may say something else the next time. */
+    readonly asks: boolean
     /** The style an element starts with. */
     style(index?: number, name?: string): Style
     /** An element shows an item from now on. Returns what undoes it. */
@@ -50,14 +47,6 @@ export interface ComponentLink {
     /** Draws everything once more. */
     redraw(): void
     dispose(): void
-}
-
-/** The options of the value, without what only a binding knows. */
-export function optionsOf(said: object): object {
-    // only development reads the names of what it is given
-    if (!__ANI_DEV__) return said
-    const { to: _to, render: _render, parts: _parts, ...options } = said as Said
-    return options
 }
 
 type Drawer = Render | null
@@ -70,13 +59,20 @@ export interface Asked {
 }
 const NOWHERE: Asked = { goal: undefined, answers: undefined, count: 0 }
 
+const NO_FACES: readonly Face[] = []
 const NOTHING: Style = /*@__PURE__*/ Object.freeze({})
 
 /** Whether the items `only` names stand where `asked` says and nothing holds them: most components start like that. */
 function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
-    if (core.runs.length > 0) return false
-    const { items } = core
-    for (let i = firstOf(only); i < items.length; i++) {
+    if (core.busy) return false
+    const { items, still, seed } = core
+    const from = firstOf(only)
+    // items that start alike and never moved stand where the first does
+    const until =
+        still && seed !== undefined && !(answers instanceof Answers)
+            ? Math.min(from + 1, items.length)
+            : items.length
+    for (let i = from; i < until; i++) {
         let there = answers instanceof Answers ? answers.given[i] : goal
         while (
             there instanceof Node &&
@@ -93,7 +89,7 @@ function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
             const { first, size } = key
             const is = key.single ? item.block[first] : item.value[name]
             if (goes !== is && !same(goes, is)) return false
-            for (let lane = first; lane < first + size; lane++) {
+            for (let lane = first; !still && lane < first + size; lane++) {
                 const run = item.lanes[lane]!.run
                 if (run !== null && run.state !== 'ENDED') return false
             }
@@ -105,21 +101,14 @@ function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
 /** What an item looks like: as `render` says, or each key as the style of its name. */
 export function lookOf(item: Item, render: Drawer, index: number): Style {
     if (render !== null) return Object.freeze({ ...render(item.value, index) })
-    const { unstyled, declarations } = item.shape
+    const { shape } = item
     // it is only drawn by its parts
-    if (unstyled !== undefined) return NOTHING
-    const texts = textsOf(declarations, (item.lead ?? item).block)
-    const style: Record<string, string | number> = {}
-    for (let i = 0; i < declarations.length; i++)
-        style[declarations[i]!.name] = texts[i]!
-    return Object.freeze(style)
+    if (shape.unstyled !== undefined) return NOTHING
+    return shape.look((item.lead ?? item).block).style
 }
 
 const startOf = (initial: unknown, index: number): Item =>
-    new Item(
-        typeof initial === 'function' ? initial(index) : initial,
-        () => REST
-    )
+    itemOf(typeof initial === 'function' ? initial(index) : initial)
 
 /** What a value that starts from `initial` looks like. */
 export const styleOf = (
@@ -134,7 +123,7 @@ interface Face {
     /** One function an element binds with, whatever the component gives by then; `null`: a style a key. */
     drawer: Drawer
     /** The styles elements start with. */
-    starts: Style[]
+    starts: Style[] | null
 }
 
 /** What a component gives to draw a face. */
@@ -142,11 +131,12 @@ const givenOf = (said: Said, name: string | undefined): Render | undefined =>
     name === undefined ? said.render : said.parts?.[name]
 
 /** Items that look alike are drawn once, unless the function asks which one it draws. */
-const measured = (drawer: Render, given: Render | undefined): Render =>
-    Object.defineProperty(drawer, 'length', {
-        value: given === undefined || given.length > 1 ? 2 : 1,
-        configurable: true,
-    })
+function measured(drawer: Render, given: Render | undefined): Render {
+    const value = given === undefined || given.length > 1 ? 2 : 1
+    return drawer.length === value
+        ? drawer
+        : Object.defineProperty(drawer, 'length', { value, configurable: true })
+}
 
 /** An element is drawn by `render` from now on, in place of a style a key. */
 function dress(
@@ -167,7 +157,9 @@ export class Link implements ComponentLink {
     /** Whether the application may change what it said in place: a proxy that is watched. */
     readonly live: boolean
     /** Asks again where to go: the number of its items is another. A binding that watches what is read does it there. */
-    again: () => void = () => this.go(this.ask(this.said.to))
+    again(): void {
+        this.go(this.ask(this.said.to))
+    }
     said: Said
     /** What the render that goes on says: the page it makes may never be shown. */
     private draft: Said
@@ -175,9 +167,7 @@ export class Link implements ComponentLink {
     private before: Said | null = null
     /** Where it went last. */
     protected asked = NOWHERE
-    private readonly faces: Face[] = []
-    /** Nothing happened to it yet. */
-    private fresh = true
+    private faces: readonly Face[] = NO_FACES
     constructor(value: unknown, said: object, live = false) {
         this.core = value as Core
         this.said = said
@@ -234,6 +224,10 @@ export class Link implements ComponentLink {
         this.go(this.ask(said.to))
     }
 
+    get asks(): boolean {
+        return this.asked.goal !== this.asked.answers
+    }
+
     /** How many items its functions are asked for. */
     protected get counts(): number {
         return 1
@@ -243,12 +237,7 @@ export class Link implements ComponentLink {
     ask(goal: unknown): Asked {
         const { asked, counts: count, live } = this
         // the very same, and it asks nothing
-        if (
-            goal === asked.goal &&
-            goal === asked.answers &&
-            count === asked.count &&
-            !live
-        )
+        if (goal === asked.goal && count === asked.count && !this.asks && !live)
             return asked
         const answers = answered(goal, count, live)
         // values are kept as they are now
@@ -258,7 +247,6 @@ export class Link implements ComponentLink {
     /** Goes there, when it says something else than before. */
     go(asked: Asked): void {
         const { asked: before } = this
-        this.fresh = false
         this.asked = asked
         if (asked !== before && !same(asked.answers, before.answers))
             this.send(asked, -1)
@@ -292,46 +280,44 @@ export class Link implements ComponentLink {
 
     face(name: string | undefined): Face {
         const { faces, draft } = this
-        let face = faces.find((one) => one.name === name)
-        if (face !== undefined) return face
+        for (let i = 0; i < faces.length; i++)
+            if (faces[i]!.name === name) return faces[i]!
         const given = givenOf(draft, name)
-        if (name !== undefined && given === undefined)
-            fail(
-                'ANI_INVALID_OPTIONS',
-                __ANI_DEV__
-                    ? `there is no part "${name}" (parts: ${Object.keys(draft.parts ?? {}).join(', ')}).`
-                    : ''
-            )
-        face = {
+        const face: Face = {
             name,
             drawer: given === undefined ? null : this.drawerOf(name, given),
-            starts: [],
+            starts: null,
         }
-        faces.push(face)
+        this.faces = faces.length === 0 ? [face] : [...faces, face]
         return face
     }
 
     /** The style an element starts with, before the value draws it: also what a server sends. */
     style(index = 0, name?: string): Style {
         const { core } = this
-        const { drawer, starts } = this.face(name)
+        const face = this.face(name)
+        const { drawer, starts } = face
         const each = typeof core.initial === 'function'
         // one that starts like the others and is not asked for by its index
         const at = each || (drawer !== null && drawer.length > 1) ? index : 0
-        const known = starts[at]
+        const known = starts?.[at]
         if (known !== undefined) return known
         // before anything was said, a value still is as it starts
         const item =
-            core.one && this.fresh ? core.items[0]! : startOf(core.initial, at)
+            core.one && this.asked === NOWHERE
+                ? core.items[0]!
+                : startOf(core.initial, at)
         const style = lookOf(item, givenOf(this.draft, name) ?? null, at)
-        starts[at] = style
+        // an array written out takes the room it needs, one that grows more
+        if (starts === null && at === 0) face.starts = [style]
+        else (face.starts ??= [])[at] = style
         return style
     }
 
     /** Items from `count` on are gone: others may come in their place. */
     protected forget(count: number): void {
-        for (const face of this.faces)
-            if (face.starts.length > count) face.starts.length = count
+        for (const { starts } of this.faces)
+            if (starts !== null && starts.length > count) starts.length = count
     }
 
     /* ───────────── its elements ───────────── */
@@ -341,7 +327,8 @@ export class Link implements ComponentLink {
         const { core } = this
         // a component that comes back attaches its elements before it has a new value
         if (core.disposed) return () => undefined
-        return core.bindAt(index, target, this.face(name).drawer)
+        const painter = core.hang(index, target, this.face(name).drawer)
+        return () => core.unbind(painter)
     }
 
     redraw(): void {
