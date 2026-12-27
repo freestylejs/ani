@@ -5,6 +5,7 @@ import {
     Link,
     ListLink,
     type Shown,
+    styled,
     styleNow,
     type ValuesOf,
     watchLooks,
@@ -201,6 +202,12 @@ function byName<T>(make: (name: string) => T): (name: string) => T {
     }
 }
 
+/** What a value is given, one by one: an engine makes the object faster than by a copy. */
+interface Given {
+    ref: AniElement['ref']
+    part: (name: string) => AniElement
+}
+
 /**
  * A value of this component: `ani.value`, disposed with it.
  *
@@ -219,11 +226,11 @@ export function useAni<const I extends Initial, P extends string = never>(
     const link = new Link(made, options, true)
     follow(link, options)
     const own = elementOf(link)
-    Object.defineProperty(made, 'style', { get: () => own.style })
-    return Object.assign(made, {
-        ref: own.ref,
-        part: byName((name) => elementOf(link, name)),
-    }) as unknown as ReturnType<typeof useAni<I, P>>
+    styled(made, () => own.style)
+    const bound = made as object as Given
+    bound.ref = own.ref
+    bound.part = byName((name) => elementOf(link, name))
+    return made as unknown as ReturnType<typeof useAni<I, P>>
 }
 
 /**

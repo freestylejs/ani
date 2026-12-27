@@ -4,6 +4,7 @@ import {
     Link,
     ListLink,
     type Shown,
+    styled,
     styleNow,
     type ValuesOf,
     watchLooks,
@@ -127,6 +128,12 @@ function elementOf(
     }
 }
 
+/** What a value is given, one by one: an engine makes the object faster than by a copy. */
+interface Given {
+    ref: AniElement['ref']
+    part: (name: string) => AniElement
+}
+
 /**
  * A value of this component: `ani.value`, disposed with it.
  *
@@ -145,11 +152,11 @@ export function createAni<const I extends Initial, P extends string = never>(
     const link = new Link(made, options, true)
     follow(link, options)
     const own = elementOf(link, 0)
-    Object.defineProperty(made, 'style', { get: () => own.style })
-    return Object.assign(made, {
-        ref: own.ref,
-        part: (name: string) => elementOf(link, 0, name),
-    }) as unknown as ReturnType<typeof createAni<I, P>>
+    styled(made, () => own.style)
+    const bound = made as object as Given
+    bound.ref = own.ref
+    bound.part = (name) => elementOf(link, 0, name)
+    return made as unknown as ReturnType<typeof createAni<I, P>>
 }
 
 /**

@@ -55,6 +55,7 @@ describe('public api surface', () => {
             'sharedSpring',
             'styleNow',
             'styleOf',
+            'styled',
             'toIterationCount',
             'watchLooks',
         ])

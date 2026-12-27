@@ -28,3 +28,17 @@ export const watchLooks: (
     link: ComponentLink,
     asks: () => void
 ) => () => number = watch.watchLooks as never
+
+const STYLE = /*@__PURE__*/ Symbol()
+/** One getter for every value: with one each, no two would be alike to the engine that runs them. */
+const STYLED = {
+    get(this: { [STYLE]: () => unknown }): unknown {
+        return this[STYLE]()
+    },
+}
+
+/** Gives a value the `style` an element has now, asked for each time it is read. */
+export function styled(value: object, style: () => unknown): void {
+    ;(value as { [STYLE]: unknown })[STYLE] = style
+    Object.defineProperty(value, 'style', STYLED)
+}

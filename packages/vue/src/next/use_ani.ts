@@ -4,6 +4,7 @@ import {
     Link,
     ListLink,
     type Shown,
+    styled,
     styleNow,
     type ValuesOf,
     watchLooks,
@@ -180,6 +181,12 @@ function refsOf(link: ComponentLink) {
     }
 }
 
+/** What a value is given, one by one: an engine makes the object faster than by a copy. */
+interface Given {
+    ref: AniElement['ref']
+    part: (name: string) => AniElement
+}
+
 /**
  * A value of this component: `ani.value`, disposed with it.
  *
@@ -200,19 +207,15 @@ export function useAni<const I extends Initial, P extends string = never>(
     const link = new Link(made, options, true)
     const refAt = refsOf(link)
     follow(link, options)
-    Object.defineProperty(made, 'style', {
-        // Vue writes the style again with every patch: it is what it is by then
-        get: () => styleNow(link),
+    // Vue writes the style again with every patch: it is what it is by then
+    styled(made, () => styleNow(link))
+    const bound = made as object as Given
+    bound.ref = refAt()
+    bound.part = (name) => ({
+        ref: refAt(0, name),
+        style: styleNow(link, 0, name),
     })
-    return markRaw(
-        Object.assign(made, {
-            ref: refAt(),
-            part: (name: string) => ({
-                ref: refAt(0, name),
-                style: styleNow(link, 0, name),
-            }),
-        })
-    ) as unknown as ReturnType<typeof useAni<I, P>>
+    return markRaw(made) as unknown as ReturnType<typeof useAni<I, P>>
 }
 
 /**

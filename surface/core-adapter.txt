@@ -1,5 +1,5 @@
 interface Asked { readonly goal: unknown; readonly answers: unknown; readonly count: number; }
-interface ComponentLink { again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
+interface ComponentLink { readonly core: object; again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object): void; ask(goal: unknown): Asked; go(asked: Asked): void; readonly asks: boolean; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
 function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
 function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>
@@ -22,6 +22,7 @@ const SETTLE_SPEED: 1
 function sharedSpring(duration: number, bounce?: number | undefined): Spring
 interface Shown<V, P extends string = never> { readonly render?: Draw<V> | undefined; readonly parts?: { readonly [K in P]?: Draw<V> | undefined; } | undefined; }
 type Style = Readonly<Record<string, string | number>>;
+function styled(value: object, style: () => unknown): void
 const styleNow: (link: ComponentLink, index?: number | undefined, name?: string | undefined) => Readonly<Record<string, string | number>>
 const styleOf: (initial: unknown, render: Drawer, index: number) => Readonly<Record<string, string | number>>
 interface TimelineControllerHooks<G extends Groupable> { onPlay?: (config: RafTimelineConfig<G>) => void; onReset?: () => void; }
