@@ -46,7 +46,7 @@ describe('values codecs', () => {
         for (const value of [
             Number.NaN,
             Number.POSITIVE_INFINITY,
-            Number.NEGATIVE_INFINITY,
+            -Number.POSITIVE_INFINITY,
         ]) {
             expect(
                 mismatchCode(() => colorIn('srgb').decode([value, 0, 0, 1]))

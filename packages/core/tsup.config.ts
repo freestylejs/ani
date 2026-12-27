@@ -1,4 +1,5 @@
 import { defineConfig, type Options } from 'tsup'
+import { numbers } from '../../scripts/tsup_numbers'
 
 type Plugin = NonNullable<Options['esbuildPlugins']>[number]
 
@@ -33,7 +34,7 @@ const namespace: Plugin = {
 export default defineConfig((options) => [
     {
         entry,
-        esbuildPlugins: [namespace],
+        esbuildPlugins: [namespace, numbers],
         watch: options.watch ? ['src/**/*'] : false,
         clean: true,
         // one shared chunk per format, so `AniError` is a single class in cjs too

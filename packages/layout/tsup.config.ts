@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsup'
+import { numbers } from '../../scripts/tsup_numbers'
 
 const entry = {
     index: 'src/index.ts',
@@ -25,6 +26,7 @@ export default defineConfig((options) => [
             'Number.POSITIVE_INFINITY': 'Infinity',
         },
         minifySyntax: true,
+        esbuildPlugins: [numbers],
         // drop the never-constructed development modules
         treeshake: true,
     },

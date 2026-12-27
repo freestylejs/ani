@@ -225,7 +225,7 @@ class SpringChannel implements Channel {
 
     get settlesAt(): number {
         const n = this.count
-        if (n === 0) return Number.NEGATIVE_INFINITY
+        if (n === 0) return -Number.POSITIVE_INFINITY
         const r = (n - 1) * ROW
         return this.rows[r + TWEEN] === UNSOLVED
             ? this.solve(n - 1)
@@ -234,7 +234,7 @@ class SpringChannel implements Channel {
 
     settledAt(time: number): boolean {
         const n = this.count
-        if (n === 0) return time >= Number.NEGATIVE_INFINITY
+        if (n === 0) return time >= -Number.POSITIVE_INFINITY
         const r = (n - 1) * ROW
         return this.rows[r + TWEEN] === UNSOLVED
             ? this.unsolvedSettled(n - 1, time)
