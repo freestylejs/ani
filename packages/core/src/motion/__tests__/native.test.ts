@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ani } from '..'
 import {
     bench,
@@ -151,6 +151,40 @@ describe('ani.browser', () => {
                     })
                 }
             }
+        }
+    })
+
+    it('WebKit is handed the keyframes one by one, others a list a style: the same ones', () => {
+        const drawnBy = (vendor: string) => {
+            vi.stubGlobal('navigator', { vendor })
+            const h = host(),
+                plain = box(),
+                own = box(),
+                from = { translateX: 0, opacity: 0 },
+                goal = ani.sequence([
+                    { translateX: 90, opacity: 1 },
+                    ani.set({ translateX: 40 }),
+                    ani.to({ translateX: 0 }, line(0.1)),
+                ]),
+                a = ani.value(from, { engine: h.engine }),
+                b = ani.value(from, { engine: h.engine })
+            a.bind(plain)
+            // a style that comes and goes
+            b.bind(own, ({ translateX }) => ({
+                left: `${translateX}px`,
+                ...(translateX > 50 && { color: 'red' }),
+            }))
+            a.to(goal)
+            b.to(goal)
+            h.pass(10)
+            return [plain.runs, own.runs]
+        }
+        try {
+            const one = drawnBy('Apple Computer, Inc.')
+            if (one[0]![0]!.frames.length < 4) throw Error('nothing drawn')
+            expect(drawnBy('Google Inc.')).toEqual(one)
+        } finally {
+            vi.unstubAllGlobals()
         }
     })
 

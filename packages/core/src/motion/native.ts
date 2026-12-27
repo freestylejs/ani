@@ -254,14 +254,40 @@ const canCopy = (): boolean => {
     return copies
 }
 
+/**
+ * Keyframes in the shape this browser reads faster: WebKit takes them one by
+ * one in two thirds of the time it takes for a list a style, and Chromium the
+ * other way round.
+ */
+function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
+    if (/^Apple/.test(navigator.vendor)) return frames
+    const names = Object.keys(frames[0]!)
+    const lists: Record<string, unknown[]> = {}
+    for (const name of names) lists[name] = []
+    for (const frame of frames) {
+        // a style an application draws may come and go
+        if (Object.keys(frame).length !== names.length) return frames
+        for (const name of names) {
+            if (!(name in frame)) return frames
+            lists[name]!.push(frame[name])
+        }
+    }
+    return lists as PropertyIndexedKeyframes
+}
+
 /** An animation of an element. A copy of an effect takes its keyframes as they were read. */
 function animate(element: Element, part: Part): Animation {
     let effect: KeyframeEffect
     if (canCopy()) {
-        part.template ??= new KeyframeEffect(null, part.frames, part.timing)
+        part.template ??= new KeyframeEffect(
+            null,
+            readable(part.frames),
+            part.timing
+        )
         effect = new KeyframeEffect(part.template)
         effect.target = element
-    } else effect = new KeyframeEffect(element, part.frames, part.timing)
+    } else
+        effect = new KeyframeEffect(element, readable(part.frames), part.timing)
     return new Animation(effect, document.timeline)
 }
 

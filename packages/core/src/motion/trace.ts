@@ -90,7 +90,6 @@ export function framesOf(
     const least = fitted ? bounds[3] : null
     const starts = lanes.map(timeOf)
     const paces = lanes.map(paceOf)
-    // a browser reads them faster one by one than a list a style
     const frames: Keyframe[] = []
 
     /** The values where a curve starts, where it ends, and between. */

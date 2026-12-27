@@ -274,7 +274,7 @@ export async function M6(): Promise<string> {
     for (const row of rows) expectEqual(seen(row).translateX, -30, 'landed')
     list.dispose()
 
-    // why the engine hands its keyframes over one by one
+    // why the engine hands its keyframes over one by one in WebKit, and a list a style elsewhere
     const offsets = Array.from({ length: 24 }, (_, i) => i / 23)
     let rowwise = 0
     let listwise = 0
