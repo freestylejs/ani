@@ -53,6 +53,37 @@ function aliases(root: string): Record<string, string> {
     }
 }
 
+/**
+ * A merge-base from before the package roots took Ani 3 over: its own sources
+ * read the roots of then (the pages read `next`, as {@link aliases} says).
+ */
+function rootsOfThen(root: string): Plugin[] {
+    if (!existsSync(join(root, 'packages/core/src/next.ts'))) return []
+    return [
+        {
+            name: 'roots-of-then',
+            setup(builder) {
+                builder.onResolve(
+                    { filter: /^@freestylejs\/ani-(core|layout)(\/next)?$/ },
+                    ({ path, importer }) => {
+                        if (!importer.startsWith(join(root, 'packages')))
+                            return undefined
+                        const [, name, entry = 'index'] = path
+                            .replace('ani-', '')
+                            .split('/')
+                        return {
+                            path: join(
+                                root,
+                                `packages/${name}/src/${entry}.ts`
+                            ),
+                        }
+                    }
+                )
+            },
+        },
+    ]
+}
+
 export type BrowserBuildMode = 'development' | 'production'
 
 /**
@@ -192,7 +223,9 @@ async function bundle(
         loader: { '.css': 'text' },
         logLevel: 'silent',
         plugins: [
-            ...(consumer ? [packedPlugin(consumer)] : []),
+            ...(consumer
+                ? [packedPlugin(consumer)]
+                : rootsOfThen(variant.root ?? REPO_ROOT)),
             solidPages,
             ...(variant.compiler
                 ? [reactCompiler(variant.react18 === true)]
