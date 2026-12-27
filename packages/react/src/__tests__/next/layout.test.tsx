@@ -92,6 +92,38 @@ describe('usePresence of Ani 3', () => {
         await view.unmount()
     })
 
+    it('an entrance cut short by `popLayout` keeps what it draws and no longer moves', async () => {
+        const mc = createManualClock()
+        function Toast() {
+            const toast = usePresence(
+                {
+                    initial: { opacity: 1, translateY: 20 },
+                    enter: { opacity: 1, translateY: 0 },
+                    // where the entrance is when it is cut short
+                    exit: { opacity: 0, translateY: 10 },
+                },
+                { transition: line(1), clock: mc.clock }
+            )
+            return <p ref={toast.ref} style={toast.style} />
+        }
+        const page = (shown: boolean) => (
+            <AnimatePresence mode="popLayout" initial={true}>
+                {shown ? <Toast key="t" /> : null}
+            </AnimatePresence>
+        )
+        const view = await mount(page(true))
+        const toast = view.container.querySelector('p')!
+        await turn(mc, 5)
+        expect(toast.style.transform).toBe('translateY(10px)')
+        await view.rerender(page(false))
+        expect(toast.style.position).toBe('absolute')
+        expect(toast.style.transform).toBe('translateY(10px)')
+        await turn(mc, 5)
+        expect(toast.style.opacity).toBe('0.5')
+        expect(toast.style.transform).toBe('translateY(10px)')
+        await view.unmount()
+    })
+
     it('a server sends an element that will enter as it starts', () => {
         const { page } = setup()
         const html = renderToString(

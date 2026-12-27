@@ -24,7 +24,7 @@ type Known<G> = [G][G extends unknown ? 0 : never]
 export interface PresenceMotion<G = any> {
     /**
      * How it comes in. It ends as the page has the element anyway: where
-     * nothing else says, `{ opacity: 1, x: 0 }`.
+     * nothing else says, `{ opacity: 1, translateY: 0 }`.
      */
     readonly enter: Goal<G>
     /** How it goes. It may move only what `enter` brings back. */

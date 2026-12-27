@@ -34,8 +34,8 @@ type Each<V> = V | ((index: number, count: number) => V)
 
 /** How a `to` leaves. `velocity` takes the place of the speed it has: a finger's, when it lets go. */
 export interface Leaving<V> {
-    readonly transition?: Transition
-    readonly velocity?: V
+    readonly transition?: Transition | undefined
+    readonly velocity?: V | undefined
 }
 
 /** When a spring counts as settled, in a key's units (default 0.001 each). */
@@ -49,13 +49,16 @@ export type Clock = AnimationClockInterface
 
 export interface Options<G> {
     /** How it moves where a motion does not say. */
-    readonly transition?: Transition
+    readonly transition?: Transition | undefined
     /** `ani.browser`: the browser draws. Without it, every frame of the clock does. */
-    readonly engine?: Engine
+    readonly engine?: Engine | undefined
     /** What happens to a playing under `prefers-reduced-motion`. @default 'jump' */
-    readonly reducedMotion?: ReducedMotion
-    readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance }
-    readonly clock?: Clock
+    readonly reducedMotion?: ReducedMotion | undefined
+    readonly tolerance?:
+        | Tolerance
+        | { readonly [K in keyof G]?: Tolerance }
+        | undefined
+    readonly clock?: Clock | undefined
 }
 
 /** One passage of a motion through a value, on a time of its own from 0. */

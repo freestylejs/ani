@@ -38,14 +38,14 @@ reached type Fits<S, Field = Leaf | AnyMotion> = S extends Leaf | AnyMotion | An
 reached type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
 reached type Initial = { readonly [key: string]: number | readonly number[] | AniText; };
 reached type Leaf = number | string | readonly number[];
-reached interface Leaving<V> { readonly transition?: Transition; readonly velocity?: V; }
+reached interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 reached interface Movable<G> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline; scrub(motion: Goal<G>, progress: () => number): Timeline; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
-reached interface Options<G> { readonly transition?: Transition; readonly engine?: Engine; readonly reducedMotion?: ReducedMotion; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; }; readonly clock?: Clock; }
+reached interface Options<G> { readonly transition?: Transition | undefined; readonly engine?: Engine | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: Clock | undefined; }
 reached type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 reached type Result<S> = Whole<S, Moves<S>>;
 reached type RunResult = 'ended' | 'interrupted' | 'disposed';

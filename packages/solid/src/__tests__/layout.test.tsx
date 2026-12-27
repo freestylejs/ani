@@ -204,6 +204,39 @@ describe('AnimatePresence', () => {
         await view.unmount()
     })
 
+    it('an entrance cut short by `popLayout` keeps what it draws and no longer moves', async () => {
+        const mc = createManualClock()
+        function Row() {
+            const row = usePresence(
+                {
+                    initial: { opacity: 1, translateY: 20 },
+                    enter: { opacity: 1, translateY: 0 },
+                    // where the entrance is when it is cut short
+                    exit: { opacity: 0, translateY: 10 },
+                },
+                { transition: line(1), clock: mc.clock }
+            )
+            return <li ref={row.ref} style={row.style} />
+        }
+        const Page = (props: { items: string[] }) => (
+            <AnimatePresence each={props.items} mode="popLayout" initial={true}>
+                {() => <Row />}
+            </AnimatePresence>
+        )
+        const turn = (frames: number) => act(() => mc.frames(frames, 100))
+        const view = await mount(Page, { items: ['a'] })
+        const [a] = view.container.querySelectorAll('li')
+        await turn(5)
+        expect(a!.style.transform).toBe('translateY(10px)')
+        await view.rerender({ items: [] })
+        expect(a!.style.position).toBe('absolute')
+        expect(a!.style.transform).toBe('translateY(10px)')
+        await turn(5)
+        expect(a!.style.opacity).toBe('0.5')
+        expect(a!.style.transform).toBe('translateY(10px)')
+        await view.unmount()
+    })
+
     it('rows by a key: another item by the same key is the same row', async () => {
         const made: number[] = []
         const Page = (props: { items: { id: number; text: string }[] }) => (
