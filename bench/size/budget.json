@@ -52,12 +52,12 @@
     },
     "motion-react-layout": {
         "measured": {
-            "gzip": 75112,
-            "brotli": 66312
+            "gzip": 75107,
+            "brotli": 66255
         },
         "budget": {
-            "gzip": 77366,
-            "brotli": 68302
+            "gzip": 77361,
+            "brotli": 68243
         }
     },
     "layout": {
@@ -84,12 +84,12 @@
     },
     "adapter-react": {
         "measured": {
-            "gzip": 782,
-            "brotli": 719
+            "gzip": 767,
+            "brotli": 700
         },
         "budget": {
-            "gzip": 806,
-            "brotli": 741
+            "gzip": 791,
+            "brotli": 721
         }
     },
     "everything": {
