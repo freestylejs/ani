@@ -1,6 +1,7 @@
 interface Asked { readonly goal: unknown; readonly answers: unknown; readonly count: number; }
 const askItems: (link: ComponentLink, said: object) => Asked
-interface ComponentLink { readonly core: object; again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object, asked?: Asked): void; ask(goal: unknown): Asked; go(asked: Asked): void; readonly asks: boolean; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
+const behind: (link: ComponentLink) => boolean
+interface ComponentLink { readonly core: object; live: boolean; again: () => void; renders(now: object, initial: unknown): void; commits(now: object): void; say(now: object, asked?: Asked): void; ask(goal: unknown): Asked; go(asked: Asked): void; readonly asks: boolean; style(index?: number, name?: string): Style; attach(target: Target, index?: number, name?: string): () => void; redraw(): void; dispose(): void; }
 function createAniError<E extends Error>(Kind: new (message?: string | undefined, options?: ErrorOptions | undefined) => E, code: AniErrorCode, message: string, options?: ErrorOptions | undefined): E & { code: AniErrorCode; docs: string; }
 function createStyleSheet(animeStyleValue: StylesheetValueTarget, resolver?: Resolver<StylesheetValueTarget> | undefined): Record<string, any>
 function createTimelineController<G extends Groupable>(getTimeline: () => RafTimeline<G>, hooks?: TimelineControllerHooks<G> | undefined): RafTimeline<G>

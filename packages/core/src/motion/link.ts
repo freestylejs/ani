@@ -26,6 +26,8 @@ export interface Said {
 export interface ComponentLink {
     /** The value, or the list, it speaks of. */
     readonly core: object
+    /** Whether the application may change what it says in place: a proxy that is watched. */
+    live: boolean
     /** Asks again where to go. A binding that watches what is read puts its own here. */
     again: () => void
     /** A render says `now`: elements it adds start as that says. */
@@ -158,7 +160,7 @@ function dress(
 export class Link implements ComponentLink {
     readonly core: Core
     /** Whether the application may change what it said in place: a proxy that is watched. */
-    readonly live: boolean
+    live: boolean
     /** Asks again where to go: the number of its items is another. A binding that watches what is read does it there. */
     again(): void {
         this.go(this.ask(this.said.to))

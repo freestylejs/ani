@@ -16,7 +16,7 @@ import {
     useContext,
 } from 'solid-js'
 import { read, type Said, useElement } from '../reading'
-import { LayoutContext } from './context'
+import { ends, LayoutContext } from './context'
 
 export type UseLayoutOptions = LayoutOptions
 
@@ -33,17 +33,17 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
 ): (element: E | null) => void {
     const context = useContext(LayoutContext)
     const participant = new Participant()
-    const ref = useElement<E>((element) => {
-        participant.attach(element)
-        participant.commit()
-        return () => {
-            // it goes before the page changes: those that stay move
-            participant.touch()
-            participant.detach()
-            participant.commit()
-        }
-    })
-    createEffect(
+    return useElement<E, void>(
+        (element) => {
+            participant.attach(element)
+            return () => {
+                // it goes before the page changes: those that stay move
+                if (!ends(context && untrack(context).scope))
+                    participant.touch()
+                participant.detach()
+                participant.commit()
+            }
+        },
         () =>
             participant.render(
                 layoutMotioned(read(options)),
@@ -51,7 +51,6 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
             ),
         () => participant.commit()
     )
-    return ref
 }
 
 /**

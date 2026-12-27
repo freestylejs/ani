@@ -21,12 +21,14 @@ import type {
 } from '@freestylejs/ani-core/next'
 import type { JSX } from '@solidjs/web'
 import {
+    $PROXY,
     type Accessor,
     createEffect,
     createRenderEffect,
     createSignal,
     getOwner,
     NotReadyError,
+    type Owner,
     onCleanup,
     untrack,
 } from 'solid-js'
@@ -82,24 +84,43 @@ interface SaidOfAny extends Shown<unknown, string> {
     readonly count?: number | undefined
 }
 
+const ignore = (): void => undefined
+
 /**
- * Says what the options say, now and whenever they say something else.
+ * Whether `goal` is there to stay as it is: no store, which changes in place,
+ * and nothing that may answer one. It need not be copied, nor compared with
+ * itself.
+ */
+function stays(goal: unknown): boolean {
+    if (typeof goal !== 'object' || goal === null) return goal === undefined
+    if (Object.getPrototypeOf(goal) !== Object.prototype || $PROXY in goal)
+        return false
+    for (const key in goal)
+        if (typeof (goal as Record<string, unknown>)[key] === 'object')
+            return false
+    return true
+}
+
+/** Something to say of a change that no signal says. */
+const pulse = () => createSignal(undefined, { equals: false, ownedWrite: true })
+
+/**
+ * Makes what `make` does of the options, and says what they say, now and
+ * whenever they say something else. The options are asked for once a change.
  *
  * `each`: functions may be asked for each item. What they read is watched as
  * it changes, but an item is asked for only once the page has changed: by
  * then the elements that come are there, and those that go are not. Whoever
- * gives a list an element, or takes one, calls what comes back.
+ * gives a list an element, or takes one, calls `moved`.
  */
-function follow(
-    link: ComponentLink,
-    options: Said<object>,
+function useLinked<O extends object>(
+    options: Said<O>,
+    make: (now: O) => ComponentLink,
     each: boolean
-): () => void {
-    const [asked, ask] = createSignal(undefined, {
-        equals: false,
-        ownedWrite: true,
-    })
-    link.again = () => ask(undefined)
+): { readonly link: ComponentLink; readonly moved: () => void } {
+    let link: ComponentLink | null = null
+    /** Asks once more, where that is of any use. */
+    let again = each ? pulse() : null
     let looks: ReturnType<typeof watchLooks> | null = null
     let drawn = 0
     /** The page is as the items are. */
@@ -107,14 +128,16 @@ function follow(
     let failed = false
     createEffect(
         () => {
-            asked()
-            const { to, transition, render, parts, count }: SaidOfAny =
-                read(options)
+            again?.[0]()
+            const now = read(options)
+            const own = (link ??= untrack(() => make(now)))
+            const { to, transition, render, parts, count }: SaidOfAny = now
             const said = { to, transition, render, parts, count }
             if (!ready) return { said, goes: null, look: drawn }
+            own.live = !stays(to)
             let goes: Asked
             try {
-                goes = each ? askItems(link, said) : link.ask(to)
+                goes = each ? askItems(own, said) : own.ask(to)
                 failed = false
             } catch (error) {
                 // the page changed again before it was asked for: once more after that
@@ -123,8 +146,17 @@ function follow(
                 failed = true
                 return { said, goes: null, look: drawn }
             }
-            if (render !== undefined || parts !== undefined)
-                looks ??= watchLooks(link, link.again)
+            if (
+                looks === null &&
+                (render !== undefined || parts !== undefined)
+            ) {
+                if (again === null) {
+                    again = pulse()
+                    again[0]()
+                }
+                const [, ask] = again
+                looks = watchLooks(own, () => ask(undefined))
+            }
             return { said, goes, look: looks?.(said) ?? drawn }
         },
         ({ said, goes, look }) =>
@@ -132,41 +164,42 @@ function follow(
             untrack(() => {
                 ready = !each || goes === null
                 if (goes === null) {
-                    ask(undefined)
+                    again![1](undefined)
                     return
                 }
-                link.say(said, goes)
+                link!.say(said, goes)
                 if (look === drawn) return
                 drawn = look
-                link.redraw()
+                link!.redraw()
             })
     )
-    onCleanup(() => link.dispose())
-    if (!each) return ignore
-    const [came, come] = createSignal(undefined, {
-        equals: false,
-        ownedWrite: true,
-    })
+    // what the options throw, or wait for, is the component's to throw
+    const made = (link ??= untrack(() => make(read(options))))
+    onCleanup(() => made.dispose())
+    if (!each) return { link: made, moved: ignore }
+
+    const [, ask] = again!
+    made.again = () => ask(undefined)
+    const [came, come] = pulse()
     createEffect(
         came,
         () => {
-            if (!behind(link)) return
+            if (!behind(made)) return
             ready = true
             ask(undefined)
         },
         { defer: true }
     )
-    return () => come(undefined)
+    return { link: made, moved: () => come(undefined) }
 }
-
-const ignore = (): void => undefined
 
 /**
  * Shows an item on the element it is given, until what made the element ends.
- * Compiled JSX reads a `ref` where the element is made, so that is who asks.
+ * `home` is the component's: its value lets go of every element as it ends.
  */
 function refOf(
     link: ComponentLink,
+    home: Owner | null,
     index: ItemIndex,
     name?: string,
     moved = ignore
@@ -186,10 +219,11 @@ function refOf(
         leave = null
         moved()
     }
-    if (owner !== null) onCleanup(left)
-    // a row that moves shows another item
-    if (typeof index === 'function' && owner !== null)
-        createRenderEffect(index, show)
+    if (owner !== null) {
+        if (owner !== home) onCleanup(left)
+        // a row that moves shows another item
+        if (typeof index === 'function') createRenderEffect(index, show)
+    }
     return (element) => {
         shown = element
         show(typeof index === 'function' ? untrack(index) : index)
@@ -218,11 +252,12 @@ const styleOf = (
 
 const elementOf = (
     link: ComponentLink,
+    home: Owner | null,
     index: ItemIndex,
     name: string,
     moved?: () => void
 ): AniElement => ({
-    ref: refOf(link, index, name, moved),
+    ref: refOf(link, home, index, name, moved),
     get style() {
         return styleOf(link, index, name)
     },
@@ -233,11 +268,6 @@ interface Linked {
     [LINK]: ComponentLink
 }
 /** One getter for every value: with one each, no two would be alike to the engine that runs them. */
-const REF = {
-    get(this: Linked): ElementRef {
-        return refOf(this[LINK], 0)
-    },
-}
 const STYLE = {
     get(this: Linked): JSX.CSSProperties {
         return styleOf(this[LINK], 0)
@@ -260,18 +290,22 @@ export function useAni<const I extends Initial, P extends string = never>(
     initial: I,
     options: Said<UseAniOptions<ValuesOf<I>, P>> = {}
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const said = untrack(() => read(options))
-    const made = value(initial, said as Options<ValuesOf<I>>)
-    const link = new Link(made, said, true)
-    follow(link, options, false)
-    const bound = made as object as Linked & {
+    const { link } = useLinked(
+        options,
+        (now) =>
+            new Link(value(initial, now as Options<ValuesOf<I>>), now, true),
+        false
+    )
+    const home = getOwner()
+    const made = link.core as Linked & {
+        ref: ElementRef
         part(name: string): AniElement
     }
     // one by one: an engine makes the object faster than by a copy
-    bound[LINK] = link
-    Object.defineProperty(made, 'ref', REF)
+    made[LINK] = link
+    made.ref = refOf(link, home, 0)
     Object.defineProperty(made, 'style', STYLE)
-    bound.part = (name) => elementOf(link, 0, name)
+    made.part = (name) => elementOf(link, home, 0, name)
     return made as unknown as ReturnType<typeof useAni<I, P>>
 }
 
@@ -290,15 +324,18 @@ export function useAniList<const I extends Initial, P extends string = never>(
     initial: I | ((index: number) => I),
     options: Said<UseAniListOptions<ValuesOf<I>, P>> = {}
 ): AniList<ValuesOf<I>> & AniItems<P> {
-    const said = untrack(() => read(options))
-    const made = list(initial, said as Options<ValuesOf<I>>)
-    const link = new ListLink(made, said, true)
-    const moved = follow(link, options, true)
-    const bound = made as object as {
+    const { link, moved } = useLinked(
+        options,
+        (now) =>
+            new ListLink(list(initial, now as Options<ValuesOf<I>>), now, true),
+        true
+    )
+    const home = getOwner()
+    const made = link.core as {
         -readonly [K in keyof AniItems<string>]: AniItems<string>[K]
     }
-    bound.ref = (index) => refOf(link, index, undefined, moved)
-    bound.style = (index) => styleOf(link, index)
-    bound.part = (name, index) => elementOf(link, index, name, moved)
+    made.ref = (index) => refOf(link, home, index, undefined, moved)
+    made.style = (index) => styleOf(link, index)
+    made.part = (name, index) => elementOf(link, home, index, name, moved)
     return made as unknown as AniList<ValuesOf<I>> & AniItems<P>
 }

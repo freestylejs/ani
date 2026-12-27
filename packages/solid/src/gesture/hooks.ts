@@ -18,7 +18,7 @@ import {
     Tap,
     type TapOptions,
 } from '@freestylejs/ani-gesture'
-import { createEffect, untrack } from 'solid-js'
+import { untrack } from 'solid-js'
 import { read, type Said, useElement } from '../reading'
 
 function useRecognizer<O extends object, R extends Recognizer<unknown, O>>(
@@ -26,16 +26,15 @@ function useRecognizer<O extends object, R extends Recognizer<unknown, O>>(
     options: Said<O>
 ): R {
     const recognizer = new Kind(untrack(() => read(options)))
-    createEffect(
-        () => read(options),
-        (now) => recognizer.update(now),
-        { defer: true }
-    )
     const { attach } = recognizer
     ;(recognizer as { attach: typeof attach }).attach = useElement(
         (element) => {
             attach(element)
             return () => attach(null)
+        },
+        () => read(options),
+        (now, first) => {
+            if (!first) recognizer.update(now)
         }
     )
     return recognizer

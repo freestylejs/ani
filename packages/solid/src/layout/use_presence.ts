@@ -11,13 +11,7 @@ import {
     type PresenceOptions,
 } from '@freestylejs/ani-layout/next'
 import type { JSX } from '@solidjs/web'
-import {
-    createEffect,
-    createMemo,
-    createSignal,
-    untrack,
-    useContext,
-} from 'solid-js'
+import { createEffect, createSignal, untrack, useContext } from 'solid-js'
 import { toCssNames } from '../css'
 import { DEV } from '../env'
 import { read, type Said, useElement } from '../reading'
@@ -36,6 +30,12 @@ const ENGINE = { create: createPresence }
 
 /** What Solid is given for no style: `undefined` would take away what others wrote. */
 const NOTHING: JSX.CSSProperties = /*@__PURE__*/ Object.freeze({})
+
+/** What was said, as it is now. In development a copy, so what is read of it later is read here. */
+const given = <T extends object>(said: Said<T>): T =>
+    untrack(() =>
+        DEV || typeof said === 'function' ? read(said) : (said as T)
+    )
 
 /** Numbers of `popStyle` are pixels. */
 function popStyle(element: HTMLElement): JSX.CSSProperties {
@@ -63,8 +63,9 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
 ): UsePresenceResult<E> {
     const context = useContext(PresenceContext)
     const group = useContext(LayoutContext)
-    const motionNow = () => untrack(() => read(motion)) as PresenceMotion
-    const optionsNow = () => untrack(() => read(options)) as PresenceOptions
+    const motionNow = () => given(motion) as PresenceMotion
+    const optionsNow = () => given(options) as PresenceOptions
+    const moves = motionNow()
     const said = optionsNow()
     resolveMaxExit(said.maxExit, 'usePresence')
 
@@ -72,7 +73,7 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
     const [entering, enter] = createSignal(true, { ownedWrite: true })
     const binding = new PresenceBinding<PresenceMotion, PresenceOptions, E>(
         ENGINE,
-        motionNow(),
+        moves,
         said,
         () => enter(false)
     )
@@ -82,33 +83,38 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
     }
     hear(context ? untrack(context) : null)
 
-    const ref = useElement<E>((element) => {
-        binding.motion = motionNow()
-        binding.options = optionsNow()
-        binding.ref(element)
-        return () => binding.ref(null)
-    })
-    if (context)
-        createEffect(context, (now) => {
+    const ref = useElement<E, PresenceContextValue | null>(
+        (element) => {
+            binding.motion = motionNow()
+            binding.options = optionsNow()
+            binding.ref(element)
+            return () => binding.ref(null)
+        },
+        () => context?.() ?? null,
+        (now) => {
+            if (now === null) return
             hear(now)
             binding.start()
-        })
-
-    const willEnter = createMemo(() => context?.().willEnter === true)
-    const entrance = createMemo(() =>
-        willEnter()
-            ? toCssNames(enteringStyle(motionNow(), optionsNow()))
-            : NOTHING
+        }
     )
-    // measured before the page changes, as the element is about to leave it
-    const pop = createMemo((): JSX.CSSProperties | null => {
+
+    let entrance: JSX.CSSProperties | null = null
+    /** What the element of an exit took with it. */
+    let popped: { readonly token: number; readonly style: JSX.CSSProperties }
+    const style = (): JSX.CSSProperties => {
         const now = context?.()
+        if (now === undefined) return NOTHING
         const { element } = binding
-        return now && !now.present && now.popLayout && element
-            ? popStyle(element)
-            : null
-    })
-    const style = createMemo(() => pop() ?? (entering() ? entrance() : NOTHING))
+        if (!now.present && now.popLayout && element) {
+            // measured before the page changes, as the element is about to leave it
+            if (popped?.token !== now.token)
+                popped = { token: now.token, style: popStyle(element) }
+            return popped.style
+        }
+        if (!now.willEnter || !entering()) return NOTHING
+        entrance ??= toCssNames(enteringStyle(moves, said))
+        return entrance
+    }
     if (DEV) noteStyle(binding, style)
 
     return {

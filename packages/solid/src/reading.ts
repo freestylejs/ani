@@ -18,31 +18,38 @@ export type Said<T> = T | Accessor<T>
 export const read = <T extends object>(said: Said<T>): T =>
     typeof said === 'function' ? (said as Accessor<T>)() : { ...said }
 
-/** Runs `fn` when `owner` ends, whoever asks for it. */
+/** Runs `fn` when `owner` ends, whoever asks for it; at once where it has. */
 export function whenGone(
     owner: ReturnType<typeof getOwner>,
     fn: () => void
 ): void {
-    if (owner !== null && !isDisposed(owner))
-        runWithOwner(owner, () => onCleanup(fn))
+    if (owner === null) return
+    if (isDisposed(owner)) fn()
+    else runWithOwner(owner, () => onCleanup(fn))
+}
+
+interface Given {
+    readonly element: Element | null
+    readonly owner: ReturnType<typeof getOwner>
 }
 
 /**
  * A `ref` whose element is given to `attach` once it is in the page: Solid
  * gives a `ref` its element before that. What `attach` returns runs when the
  * element goes, before the page changes.
+ *
+ * `asks` reads what the hook goes by, before the page changes, and `says` is
+ * told of it after, once the element is there.
  */
-export function useElement<E extends Element>(
-    attach: (element: E) => () => void
+export function useElement<E extends Element, T>(
+    attach: (element: E) => () => void,
+    asks: () => T,
+    says: (now: T, first: boolean) => void
 ): (element: E | null) => void {
-    interface Given {
-        readonly element: E | null
-        readonly owner: ReturnType<typeof getOwner>
-    }
     let given: Given | null = null
     let shown: Given | null = null
     let leave: (() => void) | null = null
-    let mounted = false
+    let first = true
     const own = getOwner()
     const [came, come] = createSignal(undefined, {
         equals: false,
@@ -52,24 +59,32 @@ export function useElement<E extends Element>(
         leave?.()
         leave = null
     }
-    createEffect(came, () => {
-        mounted = true
-        if (given === shown) return
-        const now = given!
+    const show = (now: Given): void => {
         shown = now
         left()
         if (now.element === null) return
-        leave = attach(now.element)
+        leave = attach(now.element as E)
         // an element of a part of the page that goes before the component does
         if (now.owner !== own)
             whenGone(now.owner, () => {
                 if (shown === now) left()
             })
-    })
+    }
+    createEffect(
+        () => {
+            came()
+            return { now: asks() }
+        },
+        ({ now }) => {
+            if (given !== shown) show(given!)
+            says(now, first)
+            first = false
+        }
+    )
     onCleanup(left)
     return (element) => {
         given = { element, owner: getOwner() }
         // the first ones are there by the time the effect runs
-        if (mounted) come(undefined)
+        if (!first) come(undefined)
     }
 }

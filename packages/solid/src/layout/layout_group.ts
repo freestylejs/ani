@@ -16,11 +16,12 @@ import {
     createComponent,
     createEffect,
     createMemo,
+    getOwner,
     onCleanup,
     untrack,
     useContext,
 } from 'solid-js'
-import { LayoutContext } from './context'
+import { LayoutContext, ownScope } from './context'
 import { moving } from './moving'
 
 /** Every option may also be `undefined` (the default), as props are. */
@@ -122,7 +123,10 @@ export function LayoutGroup(props: LayoutGroupProps): JSX.Element {
             scope.commit()
         }
     )
-    if (owned) onCleanup(owned.hold())
+    if (owned) {
+        ownScope(scope, getOwner())
+        onCleanup(owned.hold())
+    }
 
     return createComponent(LayoutContext, {
         value: context,
