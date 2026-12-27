@@ -304,8 +304,11 @@ export async function MB3(): Promise<string> {
         throw new Error(`the box jumped to ${middle}`)
     await until(() => box.style.translate === '', 'the box')
     expectClose(at() - start, 200, 0.5, 'the box at rest')
-    await until(() => p.getAnimations().length === 0, 'the note')
-    expectEqual(p.style.opacity, '', 'at rest the note is as the page says')
+    // the browser's own animation may be over a moment before the presence hears of it
+    await until(
+        () => p.getAnimations().length === 0 && p.style.opacity === '',
+        'at rest the note is as the page says'
+    )
     show(200, false)
     await until(() => !p.isConnected, 'the note leaves')
     view.unmount()
