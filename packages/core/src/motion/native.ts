@@ -11,12 +11,12 @@
 
 import type { Core, Engine, Stage, Staging } from './core'
 import { report } from './fault'
-import { EPSILON } from './lane'
+import { DUE, EPSILON, type Lane, V0 } from './lane'
 import type { Said } from './link'
 import type { Render } from './look'
 import { type Plan, samePlan } from './read'
-import type { Item, Shape } from './shape'
-import { type Frames, framesOf, paceOf, timeOf } from './trace'
+import type { Item } from './shape'
+import { framesOf, paceOf, timeOf } from './trace'
 import { draw, viewsOf } from './views'
 
 /** How much of a movement is worked out at once, in seconds: sampled, and fitted. */
@@ -26,20 +26,21 @@ const FAR_HORIZON = 60
 
 /** Everything the rest of an item's movement depends on. */
 interface State {
-    readonly shape: Shape
     readonly numbers: readonly number[]
-    readonly hows: readonly unknown[]
-    readonly plans: readonly (Plan | null)[]
+    /** Its shape, and each lane's way and plan. */
+    readonly facts: readonly unknown[]
 }
 
 /** Something worked out once, and all it depends on. */
 interface Baked extends State {
     readonly parts: readonly Part[]
+    /** How long it stands before it moves, in seconds. */
+    readonly wait: number
 }
 
 /** One animation of an item: a passage of its movement, or a turn that repeats for ever. */
 interface Part {
-    readonly frames: Frames
+    readonly frames: Keyframe[]
     readonly timing: KeyframeEffectOptions
     /** When it is over, in ms from its start. */
     readonly end: number
@@ -52,32 +53,83 @@ interface Part {
 const recent: Baked[] = []
 const RECENT = 16
 
-function stateOf(item: Item): State {
-    const { shape, lanes } = item
-    const numbers = item.block.slice()
-    const hows: unknown[] = []
-    const plans: (Plan | null)[] = []
-    for (const lane of lanes) {
-        const { how, plan, rest, course } = lane
-        numbers.push(timeOf(lane), paceOf(lane), rest.position, rest.speed)
-        hows.push(how)
-        plans.push(plan)
-        if (plan !== null)
-            numbers.push(course!.part, course!.wait, course!.next, course!.turn)
+/** How long an item only waits, in seconds; 0 where some of it moves by now, or never ends. */
+function waitOf(item: Item): number {
+    let wait = Number.POSITIVE_INFINITY
+    for (const lane of item.lanes) {
+        if (!lane.moving) continue
+        if (lane.how !== null || lane.plan === null || lane.plan.cycle !== null)
+            return 0
+        wait = Math.min(wait, dueOf(lane))
     }
-    return { shape, numbers, hows, plans }
+    return wait > EPSILON ? wait : 0
 }
 
-function sameState(a: State, b: State): boolean {
-    if (a.shape !== b.shape || a.numbers.length !== b.numbers.length)
-        return false
-    for (let i = 0; i < a.numbers.length; i++)
-        if (a.numbers[i] !== b.numbers[i]) return false
-    for (let i = 0; i < a.hows.length; i++)
-        if (a.hows[i] !== b.hows[i] || !samePlan(a.plans[i]!, b.plans[i]!))
-            return false
-    return true
+/** Seconds until a lane's next step. */
+const dueOf = (lane: Lane): number =>
+    (lane.block[lane.base + DUE]! - timeOf(lane)) / paceOf(lane)
+
+/** One that waits is as it is after `wait`: the rows of a staggered list move alike, each after its own. */
+function stateOf(item: Item, wait: number): State {
+    const { shape, lanes } = item
+    const numbers = item.block.slice(0, wait > 0 ? shape.count : undefined)
+    const facts: unknown[] = [shape]
+    for (const lane of lanes) {
+        const { how, plan, rest, course } = lane
+        numbers.push(
+            wait > 0 ? dueOf(lane) - wait : timeOf(lane),
+            // what its step leaves with
+            lane.block[lane.base + V0]!,
+            paceOf(lane),
+            rest.position,
+            rest.speed
+        )
+        facts.push(how, plan)
+        if (plan !== null)
+            // its own wait is told by when that step comes
+            numbers.push(course!.part, course!.next, course!.turn)
+    }
+    return { numbers, facts }
 }
+
+/** The movement of one that waited `was`, after `wait`; `null` where more is to come. */
+function after(
+    [part]: readonly Part[],
+    was: number,
+    wait: number
+): readonly Part[] | null {
+    const { frames, end, more } = part!
+    const until = end / 1000
+    const over = until - was + wait
+    if (more || over > HORIZON) return null
+    const later = frames.map((frame) => ({
+        ...frame,
+        // the first stands at 0, from where it waits
+        offset: frame.offset! && (frame.offset! * until - was + wait) / over,
+    }))
+    return [passage(later, over * 1000, more)]
+}
+
+/** An animation up to `end`, in ms. */
+const passage = (frames: Keyframe[], end: number, more: boolean): Part => ({
+    frames,
+    timing: { duration: end, fill: 'both' },
+    end,
+    more,
+    template: null,
+})
+
+const sameState = (a: State, b: State): boolean =>
+    a.numbers.length === b.numbers.length &&
+    a.numbers.every((x, i) => x === b.numbers[i]) &&
+    a.facts.every(
+        (x, i) =>
+            x === b.facts[i] ||
+            // plans that say the same, each made for its own call
+            (i > 0 &&
+                i % 2 === 0 &&
+                samePlan(x as Plan | null, b.facts[i] as Plan | null))
+    )
 
 /* ───────────── loops ───────────── */
 
@@ -145,14 +197,17 @@ function bake(
     index: number
 ): readonly Part[] {
     if (render !== null) return passages(item, render, index)
-    const state = stateOf(item)
+    const wait = waitOf(item)
+    const state = stateOf(item, wait)
     for (let i = 0; i < recent.length; i++) {
         const one = recent[i]!
-        if (sameState(one, state)) return one.parts
+        if (!sameState(one, state)) continue
+        const parts =
+            one.wait === wait ? one.parts : after(one.parts, one.wait, wait)
+        if (parts !== null) return parts
     }
     const parts = passages(item, null, index)
-    recent.unshift({ ...state, parts })
-    if (recent.length > RECENT) recent.length = RECENT
+    if (recent.unshift({ ...state, parts, wait }) > RECENT) recent.pop()
     return parts
 }
 
@@ -164,14 +219,14 @@ function passages(item: Item, render: Render | null, index: number): Part[] {
     const most = render === null && item.shape.fitted ? FAR_HORIZON : HORIZON
     const until = loop === null ? Math.min(length, most) : loop[0]
     if (until > EPSILON)
-        parts.push({
-            frames: framesOf(item, render, index, 0, until, false),
-            timing: { duration: until * 1000, fill: 'both' },
-            end: until * 1000,
-            template: null,
-            // the rest is worked out when it is near
-            more: until < length && loop === null,
-        })
+        parts.push(
+            passage(
+                framesOf(item, render, index, 0, until, false),
+                until * 1000,
+                // the rest is worked out when it is near
+                until < length && loop === null
+            )
+        )
     if (loop !== null) {
         const [from, turn] = loop
         parts.push({
@@ -195,9 +250,7 @@ function passages(item: Item, render: Render | null, index: number): Part[] {
 let copies: boolean | null = null
 /** Whether the browser's own effects are there to be copied: a stand-in may not know how. */
 const canCopy = (): boolean => {
-    copies ??= /\[native code\]/.test(
-        Function.prototype.toString.call(KeyframeEffect)
-    )
+    copies ??= String(KeyframeEffect).includes('[native code]')
     return copies
 }
 

@@ -235,3 +235,69 @@ export async function M5(): Promise<string> {
     value.dispose()
     return 'three points and the end'
 }
+
+/** Rows one after another: each draws what the first that waits was worked out to, after its own wait. */
+export async function M6(): Promise<string> {
+    const rows = Array.from({ length: 6 }, box)
+    const list = ani.list(
+        { translateX: 0, scale: 1, opacity: 0 },
+        { engine: ani.browser }
+    )
+    list.bind(rows)
+    let line = list.to(
+        ani.stagger({ translateX: 120, scale: 1.4, opacity: 1 }, 0.09),
+        soft
+    )
+    for (let i = 0; i < 7; i++) {
+        await sleep(90)
+        line.pause()
+        await frames(2)
+        rows.forEach((row, k) => {
+            const { opacity, ...value } = list.value[k]!
+            // the page ends an opacity at 1, a spring goes past it
+            same(
+                { ...value, opacity: Math.min(1, Math.max(0, opacity)) },
+                row,
+                `row ${k}`
+            )
+        })
+        line.play()
+        // back from where they are, each at a speed of its own
+        if (i === 3)
+            line = list.to(
+                ani.stagger({ translateX: -30, scale: 1, opacity: 0.5 }, 0.05),
+                soft
+            )
+    }
+    expectEqual(await line.finished, 'ended')
+    await frames(2)
+    for (const row of rows) expectEqual(seen(row).translateX, -30, 'landed')
+    list.dispose()
+
+    // why the engine hands its keyframes over one by one
+    const offsets = Array.from({ length: 24 }, (_, i) => i / 23)
+    let rowwise = 0
+    let listwise = 0
+    for (let n = 0; n < 40; n++) {
+        const frame = (offset: number) => ({
+            offset,
+            easing: `cubic-bezier(.333333,${0.3 + n / 997},.666667,.71)`,
+            transform: `translateX(${offset * n * 7.13}px) scale(${1 + offset})`,
+            opacity: offset,
+        })
+        const one = offsets.map(frame)
+        const all = {
+            offset: offsets,
+            easing: one.map((f) => f.easing),
+            transform: one.map((f) => f.transform),
+            opacity: offsets,
+        }
+        const at = performance.now()
+        for (let i = 0; i < 50; i++) new KeyframeEffect(null, one, 1000)
+        const between = performance.now()
+        for (let i = 0; i < 50; i++) new KeyframeEffect(null, all, 1000)
+        rowwise += between - at
+        listwise += performance.now() - between
+    }
+    return `7 holds of 6 rows; 24 keyframes are read in ${(rowwise / 2).toFixed(0)} µs one by one, ${(listwise / 2).toFixed(0)} µs a list a style`
+}

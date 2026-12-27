@@ -191,12 +191,12 @@ const S = /*@__PURE__*/ new Float64Array(25)
  * time reads it back instead of computing it again.
  */
 let basisOwner: DampingRegime | null = null
-const BASIS = /*@__PURE__*/ new Float64Array(8)
+export const BASIS = /*@__PURE__*/ new Float64Array(8)
 const BT = 0
-const BU = 1
-const BW = 2
-const BE1 = 3
-const BE2 = 4
+export const BU = 1
+export const BW = 2
+export const BE1 = 3
+export const BE2 = 4
 const BF1 = 5
 const BF2 = 6
 /** Whether the basis is an overdamped one past `2γt ≥ 1` (two modes). */

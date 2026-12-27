@@ -209,7 +209,7 @@ export class Item {
     /** How many of its lanes move. */
     moving = 0
     /** Until when nothing of it changes, on the time of `sleeper`: a frame passes it by. */
-    wakes = Number.NEGATIVE_INFINITY
+    wakes = -Number.POSITIVE_INFINITY
     sleeper: Run | null = null
     /** Whether it changed since the last paint. */
     dirty = false
