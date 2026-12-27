@@ -632,8 +632,7 @@ export class Core {
             this.over * 2 > this.runs.length
         )
             this.prune()
-        if (this.busy) this.start()
-        else this.halt()
+        this.tick()
         this.draw()
         this.paint()
         this.heard?.()
@@ -681,23 +680,20 @@ export class Core {
         stage.draw()
     }
 
-    private start(): void {
-        if (this.ticking || this.stage !== null) return
-        this.ticking = true
-        this.clock.subscribe(this as Animatable)
-    }
-
-    private halt(): void {
-        if (!this.ticking) return
-        this.ticking = false
-        this.clock.unsubscribe(this as Animatable)
+    /** The clock runs it while it is busy, unless an engine draws it. */
+    private tick(): void {
+        const ticks = this.busy && this.stage === null
+        if (ticks === this.ticking) return
+        this.ticking = ticks
+        if (ticks) this.clock.subscribe(this as Animatable)
+        else this.clock.unsubscribe(this as Animatable)
     }
 
     update(seconds: number): void {
         const { origin } = this
         this.origin = null
         this.advance(origin === null ? seconds : this.timed!.startDelta(origin))
-        if (!this.busy) this.halt()
+        this.tick()
     }
 
     commit(): void {
@@ -1045,7 +1041,7 @@ export class Core {
             for (const run of [...this.awaited]) run.end('disposed')
         this.runs = NO_RUNS
         this.over = 0
-        this.halt()
+        this.tick()
         for (const item of this.items) {
             for (const lane of item.lanes) {
                 if (lane.run !== null) lane.run.cut = true

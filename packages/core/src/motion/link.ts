@@ -24,6 +24,8 @@ export interface Said {
 
 /** What a binding calls, whatever stands behind it. */
 export interface ComponentLink {
+    /** The value, or the list, it speaks of. */
+    readonly core: object
     /** Asks again where to go. A binding that watches what is read puts its own here. */
     again: () => void
     /** A render says `now`: elements it adds start as that says. */
@@ -36,6 +38,8 @@ export interface ComponentLink {
     ask(goal: unknown): Asked
     /** Goes there, when it says something else than before. */
     go(asked: Asked): void
+    /** Whether functions answered where it went last: they may say something else the next time. */
+    readonly asks: boolean
     /** The style an element starts with. */
     style(index?: number, name?: string): Style
     /** An element shows an item from now on. Returns what undoes it. */
@@ -127,11 +131,12 @@ const givenOf = (said: Said, name: string | undefined): Render | undefined =>
     name === undefined ? said.render : said.parts?.[name]
 
 /** Items that look alike are drawn once, unless the function asks which one it draws. */
-const measured = (drawer: Render, given: Render | undefined): Render =>
-    Object.defineProperty(drawer, 'length', {
-        value: given === undefined || given.length > 1 ? 2 : 1,
-        configurable: true,
-    })
+function measured(drawer: Render, given: Render | undefined): Render {
+    const value = given === undefined || given.length > 1 ? 2 : 1
+    return drawer.length === value
+        ? drawer
+        : Object.defineProperty(drawer, 'length', { value, configurable: true })
+}
 
 /** An element is drawn by `render` from now on, in place of a style a key. */
 function dress(
@@ -163,8 +168,6 @@ export class Link implements ComponentLink {
     /** Where it went last. */
     protected asked = NOWHERE
     private faces: readonly Face[] = NO_FACES
-    /** Nothing happened to it yet. */
-    private fresh = true
     constructor(value: unknown, said: object, live = false) {
         this.core = value as Core
         this.said = said
@@ -221,6 +224,10 @@ export class Link implements ComponentLink {
         this.go(this.ask(said.to))
     }
 
+    get asks(): boolean {
+        return this.asked.goal !== this.asked.answers
+    }
+
     /** How many items its functions are asked for. */
     protected get counts(): number {
         return 1
@@ -230,12 +237,7 @@ export class Link implements ComponentLink {
     ask(goal: unknown): Asked {
         const { asked, counts: count, live } = this
         // the very same, and it asks nothing
-        if (
-            goal === asked.goal &&
-            goal === asked.answers &&
-            count === asked.count &&
-            !live
-        )
+        if (goal === asked.goal && count === asked.count && !this.asks && !live)
             return asked
         const answers = answered(goal, count, live)
         // values are kept as they are now
@@ -245,7 +247,6 @@ export class Link implements ComponentLink {
     /** Goes there, when it says something else than before. */
     go(asked: Asked): void {
         const { asked: before } = this
-        this.fresh = false
         this.asked = asked
         if (asked !== before && !same(asked.answers, before.answers))
             this.send(asked, -1)
@@ -303,7 +304,9 @@ export class Link implements ComponentLink {
         if (known !== undefined) return known
         // before anything was said, a value still is as it starts
         const item =
-            core.one && this.fresh ? core.items[0]! : startOf(core.initial, at)
+            core.one && this.asked === NOWHERE
+                ? core.items[0]!
+                : startOf(core.initial, at)
         const style = lookOf(item, givenOf(this.draft, name) ?? null, at)
         // an array written out takes the room it needs, one that grows more
         if (starts === null && at === 0) face.starts = [style]

@@ -37,12 +37,12 @@ export function useAniStates<const S extends AnimationStateShape>(
     machine: StateController<S>
 } {
     const first = useRef(config)
-    const owned = useOwned(() => {
+    const slot = useOwned(() => {
         const { resolver: _resolver, ...props } = first.current
         return createStates<S>(props as StateProps<S>)
     })
-    const { value: machine, committed } = owned
-    const ref = useOwnedRef(owned, config.resolver)
+    const { value: machine, owner } = slot
+    const ref = useOwnedRef(slot, config.resolver)
     const style = useInitialStyle(
         config.initialValue as Record<string, number>,
         config.resolver
@@ -57,8 +57,8 @@ export function useAniStates<const S extends AnimationStateShape>(
     // Reads the live machine, which StrictMode may have re-created.
     const transitionTo: StateController<S>['transitionTo'] = useCallback(
         (newState, timelineConfig) =>
-            committed.current.value.transitionTo(newState, timelineConfig),
-        [committed]
+            owner.current.value.transitionTo(newState, timelineConfig),
+        [owner]
     )
 
     return { ref, style, state, transitionTo, machine }

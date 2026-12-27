@@ -1,7 +1,7 @@
 import type { Resolver } from '@freestylejs/ani-core'
 import { createStyleSheet } from '@freestylejs/ani-core/adapter'
 import { type CSSProperties, useMemo, useRef } from 'react'
-import { type Owned, useOwned } from './owned'
+import { type OwnedSlot, useOwned } from './owned'
 
 export type ElementRef = (element: HTMLElement | null) => void
 
@@ -58,7 +58,7 @@ interface Bindable {
  * its `resolver` read when an element attaches.
  */
 export function useOwnedRef(
-    { slot }: Owned<Bindable>,
+    slot: OwnedSlot<Bindable>,
     resolver: StyleResolver | undefined
 ): ElementRef {
     const latest = useLatest(resolver)
@@ -86,11 +86,11 @@ export function useFollowerOf<
     options: O & { resolver?: StyleResolver | undefined }
 ): { ref: ElementRef; style: CSSProperties | undefined; follower: F } {
     const first = useRef({ initial, options })
-    const owned = useOwned(() => {
+    const slot = useOwned(() => {
         const { resolver: _resolver, ...rest } = first.current.options
         return make(first.current.initial, rest as unknown as O)
     })
     const style = useInitialStyle(initial, options.resolver)
-    const ref = useOwnedRef(owned, options.resolver)
-    return { ref, style, follower: owned.value }
+    const ref = useOwnedRef(slot, options.resolver)
+    return { ref, style, follower: slot.value }
 }
