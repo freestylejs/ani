@@ -1,51 +1,61 @@
 ---
-title: Layout shared elements
-description: "Shared identity with layoutId: one element handed over to another, the crossfade and the rules."
+title: Shared elements
+description: "One element to the user, two in the code: a card that opens into a page, an underline that moves between tabs."
 ---
 
-Part of the [layout guide](/en/docs/guides/layout).
-
-Elements with the same `layoutId` are one element to the user. On the default `'raf'` engine (the only engine that accepts `layoutId`), when the element that carries an id leaves and another one with the id is rendered, the new one starts from the box and speed of the one that left.
-
--   **Lead.** Per id, the newest mounted element that is not exiting leads. Two mounted, non-exiting elements with one id warn `ANI_DEV_LAYOUT_DUPLICATE_ID` in development; the newest leads and the other animates on its own.
--   **Handoff.** The new lead starts from the drawn box of the element it replaces: the live box of an element exiting under presence, or the box of a removed element, kept for `retain` seconds (default 1). A handoff out of an actively scrolling container is a presence enter instead; where the browser has no `scrollend` event (WebKit 26), that active state is never cleared by time, so such handoffs stay presence enters.
--   **Crossfade.** When the previous element is exiting under [presence](/en/docs/guides/layout-presence) and the box moved, both draw at the lead's box while the lead fades in and the exiting element fades out, on the lead's curve. The lead fades in over the first half and the exiting element fades out only after it, so the pair never shows what is behind it. The exiting element stays invisible until presence removes it, and presence waits for the crossfade to end. `layoutCrossfade: false` on either element turns it off.
--   **Inert follower.** The exiting follower is `inert` from the crossfade's first frame, so there is one interactive and accessible target while the pair shares a box. Your own `inert` value, or its absence, is restored byte for byte when the element re-enters (a reversal), unmounts, or the run aborts or is disposed.
--   **Corners.** Unless either element sets `radius: false`, the corners blend from the radius the old element showed to the new element's own, on the same curve, so the shape changes with the box.
--   **Opacity.** If the exiting element's presence animates `opacity` itself, there is no crossfade and development builds warn `ANI_DEV_LAYOUT_PRESENCE_OPACITY`. Animate opacity on a child instead.
--   **Focus.** If focus is inside the exiting follower, the pair does not crossfade: the new lead appears at its final layout, the follower exits under presence alone, the `focus-in-follower` diagnostic is emitted with action `'none'`, and development builds warn `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`. Layout never moves focus; the author moves it.
-
-A card that opens into a detail view, with the surface, the image and the title as three nested ids:
+Give two elements the same `layoutId` and they are one element to the user. When the one on the page goes and the other comes, the new one starts from the place, the size and the speed of the old one.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { useState } from 'react'
+
+function Underline() {
+    return <span ref={useLayout({ layoutId: 'underline' })} className="underline" />
+}
+
+export function Tabs({ names }: { names: string[] }) {
+    const [selected, select] = useState(names[0])
+    return (
+        <LayoutGroup transition={ani.spring({ duration: 0.4, bounce: 0.15 })}>
+            {names.map((name) => (
+                <button key={name} type="button" onClick={() => select(name)}>
+                    {name}
+                    {name === selected && <Underline />}
+                </button>
+            ))}
+        </LayoutGroup>
+    )
+}
+```
+
+Ids are shared within a [group](/en/docs/guides/layout#groups). Two lists with the same ids need a `LayoutGroup` with an `id` each. Shared elements need the default engine.
+
+### A card that opens
+
+The surface, the image and the title each have an id of their own, so each finds its own way.
+
+```tsx
+import { ani } from '@freestylejs/ani-core/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { useState } from 'react'
 
 type CardData = { id: string; title: string; image: string }
 
-const cardMotion = {
-    type: 'spring',
-    duration: 0.5,
-    bounce: 0.15,
-} as const
-
-// An exit that changes nothing: presence keeps the detail mounted, and marks
-// it as exiting, until the crossfade back to the card has ended.
-const handoff = {
-    present: { translateY: 0 },
-    exit: ani({ to: { translateY: 0 }, duration: 0.1 }),
+// An exit that moves nothing: the detail stays on the page, marked as leaving,
+// until the crossfade back to the card is over.
+const STAY = {
+    enter: { translateY: 0 },
+    exit: ani.to({ translateY: 0 }, ani.curve({ duration: 0.1 })),
 }
 
 function Card({ card, onOpen }: { card: CardData; onOpen: () => void }) {
-    const surface = useLayout<HTMLButtonElement>({
-        layoutId: `card-${card.id}`,
-    })
+    const surface = useLayout<HTMLButtonElement>({ layoutId: `card-${card.id}` })
     const image = useLayout<HTMLImageElement>({ layoutId: `image-${card.id}` })
     const title = useLayout<HTMLSpanElement>({
         layoutId: `title-${card.id}`,
@@ -60,10 +70,8 @@ function Card({ card, onOpen }: { card: CardData; onOpen: () => void }) {
 }
 
 function Detail({ card, onClose }: { card: CardData; onClose: () => void }) {
-    const presence = usePresence(handoff)
-    const surface = useLayout<HTMLElement>({
-        layoutId: `card-${card.id}`,
-    })
+    const presence = usePresence(STAY)
+    const surface = useLayout<HTMLElement>({ layoutId: `card-${card.id}` })
     const image = useLayout<HTMLImageElement>({ layoutId: `image-${card.id}` })
     const title = useLayout<HTMLHeadingElement>({
         layoutId: `title-${card.id}`,
@@ -86,7 +94,7 @@ export function Cards({ cards }: { cards: CardData[] }) {
     const [openId, setOpenId] = useState<string | null>(null)
     const open = cards.find((card) => card.id === openId)
     return (
-        <LayoutGroup motion={cardMotion}>
+        <LayoutGroup transition={ani.spring({ duration: 0.5, bounce: 0.15 })}>
             <ul className="grid">
                 {cards.map((card) => (
                     <li key={card.id} className="cell">
@@ -98,11 +106,7 @@ export function Cards({ cards }: { cards: CardData[] }) {
             </ul>
             <AnimatePresence mode="popLayout">
                 {open && (
-                    <Detail
-                        key={open.id}
-                        card={open}
-                        onClose={() => setOpenId(null)}
-                    />
+                    <Detail key={open.id} card={open} onClose={() => setOpenId(null)} />
                 )}
             </AnimatePresence>
         </LayoutGroup>
@@ -110,8 +114,17 @@ export function Cards({ cards }: { cards: CardData[] }) {
 }
 ```
 
--   **Open.** The card unmounts and the detail mounts in the same commit. Each of the three ids starts from the card's boxes. The card is removed, not exiting, so there is no crossfade: the detail grows out of the card.
--   **Close.** The detail exits under presence and the card mounts again. The card starts from the detail's drawn boxes, and the two crossfade on the way back.
--   The grid cell stays rendered, so the grid keeps its shape while the card is open.
--   `layout: 'position'` keeps the title's text at its final size instead of stretching it.
--   Presence releases an exit after at most its exit duration plus one second of the clock's time (the `maxExit` watchdog, in seconds, on the presence's clock: an explicit `clock` option, else the `LayoutGroup`'s, else `defaultClock`). Keep the layout motion shorter than that, or raise `maxExit`.
+-   **Open.** The card goes and the detail comes in one commit. The detail grows out of the card.
+-   **Close.** The detail leaves under [presence](/en/docs/guides/layout-presence) and the card comes back. The two crossfade on the way.
+-   The cell of the grid stays, so the grid keeps its shape while a card is open.
+-   `layout: 'position'` keeps the letters of the title from being stretched.
+-   A presence lets go of its element one second after its own length at the latest. If layout takes longer, raise `maxExit`.
+
+### The rules
+
+-   **Who leads.** The newest element with the id that is not leaving. Two that both stay warn `ANI_DEV_LAYOUT_DUPLICATE_ID`, and the older one moves on its own.
+-   **After a gap.** The place of an element that went is kept for one second (`retain` of the group). It is not used if the element left a container that was scrolling: the new one then only enters.
+-   **Crossfade.** It takes place when the old element is still leaving under presence. Both are drawn in the same box: the new one fades in over the first half, the old one fades out over the second, so nothing behind them shows through. `layoutCrossfade: false` on either turns it off.
+-   **Corners** go from the radius of the old element to that of the new one. `radius: false` on either leaves them alone.
+-   **Opacity** belongs to layout here. A presence that animates `opacity` on the element itself turns the crossfade off and warns `ANI_DEV_LAYOUT_PRESENCE_OPACITY`. Put that presence on an element inside.
+-   **Focus.** The element that leaves is `inert` during the crossfade. If focus is inside it, there is no crossfade: [move focus as you open the new surface](/en/docs/guides/layout#accessibility).

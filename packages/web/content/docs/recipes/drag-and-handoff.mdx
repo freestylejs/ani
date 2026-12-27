@@ -1,43 +1,47 @@
 ---
-title: Drag, follow, layout handoff
-description: One card, three writers. A Pan holds it through layout, a follower lifts it, and the release hands the landing back to layout.
+title: Drag and hand back to layout
+description: A card is held under the finger by layout, lifted by a value, and lands in its new place with the velocity of the finger.
 ---
 
 {/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
 
-A card is dragged with a `Pan`. **Layout** holds it under the finger (`take`, `move`), a **follower** lifts it with `transform`, and the release hands the landing to layout with the finger's velocity, at the place the change put it. Each property has one writer, so a development build stays silent (see [Who writes what](/en/docs/guides/who-writes-what)).
+A `Pan` hears the finger. **Layout** holds the card under it (`take`, `move`) and writes `translate`. A **value** raises the card by 8 px and writes `transform`. Each property has one writer, so the two never meet (see [Who writes what](/en/docs/guides/who-writes-what)).
 
-Every terminal of the press is handled: the lift (`onEnd`) lands the card at the new slot, `onCancel` (the browser took the touch) and `onFail` (a press that never became a drag, a tap) hand the card back where it was. A press that fails to recognize must not leave the card held.
+The drop changes the page first and releases second, in the same task: the card then lands in its new place, starting from where it is drawn, as fast as the finger moved.
+
+A press can end in three ways, and each has to give the card back: `onEnd` is the drop, `onCancel` is a touch the browser took, `onFail` is a press that never became a drag, such as a tap.
 
 ```ts title="drag-follow-handoff.ts" recipe
-import { follow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { Pan } from '@freestylejs/ani-gesture'
-import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout/next'
 
 const board = document.querySelector<HTMLElement>('#board')!
 const card = document.querySelector<HTMLElement>('#card')!
 
 // layout owns the card's `translate` and `scale`
-const group = createLayoutGroup({ motion: { duration: 0.3 } })
+const group = createLayoutGroup({ transition: ani.spring({ duration: 0.3 }) })
 group.add(card, { layout: 'position' })
 
-// an engine owns its `transform`: a follower lifts the card 8 px while it is held
-const lift = follow({ lift: 0 }, { spring: { duration: 0.2, bounce: 0 } })
-lift.bind(card, {
-  resolver: { lift: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
-})
+// a value owns its `transform`: the card is 8 px higher while it is held
+const lift = ani.value({ translateY: 0 }, { transition: ani.spring({ duration: 0.2 }) })
+lift.bind(card)
 
 let hold: LayoutDriveHandle | null = null
-const letGo = () => {
+const putDown = () => {
   hold = null
-  void lift.set({ lift: 0 })
+  lift.to({ translateY: 0 })
+}
+const giveBack = () => {
+  void hold?.cancel()
+  putDown()
 }
 
 const pan = new Pan({
   // taken at the press, the card is under the finger from the first pixel: follow `translation`
   onPress: () => {
     hold = group.take(card)
-    void lift.set({ lift: 8 })
+    lift.to({ translateY: -8 })
   },
   onChange: (event) => {
     hold?.move(event.translation)
@@ -46,19 +50,16 @@ const pan = new Pan({
     // commit the change first and release second, in the same task
     void group.update(() => board.append(card)) // the drop: the card goes last
     void hold?.release(event.velocity) // px/s
-    letGo()
+    putDown()
   },
-  // a tap (the press lifted without a drag) or a touch the browser took: hand the card back
-  onFail: () => {
-    void hold?.cancel()
-    letGo()
-  },
-  onCancel: () => {
-    void hold?.cancel()
-    letGo()
-  },
+  onFail: giveBack, // a tap
+  onCancel: giveBack, // a touch the browser took
 })
 pan.attach(card)
 ```
 
-Development builds measure one fault on the held card: a write of a reserved property in a form with no author path (see [the development check](/en/docs/guides/who-writes-what#the-development-check)). Replacing `translate` or `scale` with a plain inline value, as your own CSS or a re-render does, is the author's path and prints nothing; what is reported is a change at layout's own `!important` priority. The warning's absence is therefore no proof that nothing else writes the property.
+**Without a drag.** Keys or buttons that call `group.update(() => board.append(card))` move the card the same way.
+
+**Reduced motion.** The card still follows the finger. The landing and the lift take no time.
+
+More on holds: [Direct manipulation](/en/docs/guides/layout-direct-manipulation).

@@ -1,197 +1,107 @@
 ---
-title: waapiTimeline (Web Animations API)
-description:  The controller that runs an animation tree with the browser's native Web Animations API, manages its state and controls its playback.
+title: timeline
+description: A timeline is one passage of a motion through a value, on a time of its own. Play it, hold it, seek it, or let a scroll move it.
 ---
 
-`waapiTimeline` compiles your declarative animation tree into native browser keyframes and plays them using `Element.animate()`. 
-This allows animations to run on the compositor thread (where possible), resulting in silky smooth performance even when the JavaScript main thread is busy.
+A **timeline** is what `to` and `timeline` of a [value](/en/docs/core-api/value) or a [list](/en/docs/core-api/list) return. It is one passage of a [motion](/en/docs/core-api/motion), with a time of its own that starts at 0.
 
 ### Example
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-// 1. Define the animation structure.
-const myAnimation = a.sequence([
-  a.ani({ to: { translateX: 100 }, duration: 1 }),
-  a.ani({ to: { translateY: 100 }, duration: 1 }),
-]);
+const card = ani.value({ opacity: 0, translateY: 24 });
+card.bind(element);
 
-// 2. Create a web-native timeline.
-const timeline = a.waapiTimeline(myAnimation);
-
-// 3. Play on a specific DOM element.
-const element = document.getElementById("box");
-if (element) {
-    timeline.play(element, {
-        from: { translateX: 0, translateY: 0 },
-        repeat: Infinity
-    });
-}
-```
-
-### Usage & Concepts
-
-#### Overview
-
-Unlike [`rafTimeline`](/en/docs/core-api/dynamic_timeline), which runs frame-by-frame via JavaScript, `waapiTimeline` uses the browser's native animation engine. This offers significant performance benefits, especially for continuous animations (loops) or on lower-end devices.
-
-> Runs natively using the web [`Animation API`](https://developer.mozilla.org/en-US/docs/Web/API/Web_Animations_API), so `waapiTimeline` does not emit `onUpdate` events. It reports `onStatus` changes and run results instead.
-> 
-> The browser's engine drives the animation. The plan value is available through `value` and `valueAt(index)`.
-
-`isWaapiTimeline(value)` is a type guard that is `true` for a timeline made by `waapiTimeline`.
-
-#### Key Differences from `rafTimeline`
-
-| Feature | `rafTimeline` (JS) | `waapiTimeline` (Native) |
-| :--- | :--- | :--- |
-| **Engine** | JavaScript `requestAnimationFrame` | Browser `Element.animate()` |
-| **Performance** | Good, but blocked by main thread | **Excellent**, often compositor-threaded |
-| **Events** | `onUpdate` for every frame | `onStatus` for status changes |
-| **Properties** | **Any numeric property** | **`CSS` properties only** |
-| **Targets** | Bind elements with `bind()` | `play()` takes one element or a list |
-| **Velocity on interruption** | Carries over | Position only |
-
-Both engines share the run results, the validation of the config and the reduced motion policy.
-
-#### Best Practices
-
-- **Do** use `waapiTimeline` for purely visual UI transitions (fades, slides, scaling) and infinite background loops.
-- **Do** use standard `CSS` property names like `translateX` instead of shorthands like `x` to ensure compatibility.
-- **Don't** use `waapiTimeline` if you need to sync non-DOM elements (like Canvas or WebGL) or if you need to react to value changes every frame.
-
-#### Timing Functions
-
-Since `waapiTimeline` compiles to native `CSS` Keyframes, standard easing functions are compiled directly to `CSS` strings, while complex physics-based timings are **sampled** into a series of linear keyframes.
-
-| Timing Function | Compilation Behavior |
-| :--- | :--- |
-| `linear()` | **Compiles** to `linear`. Recommended. |
-| `bezier()` | **Compiles** to `cubic-bezier(...)` when its segment maps 1:1 onto a keyframe interval; if adjacent segments subdivide the interval, it is **sampled** (every 1/120 s) so the curve is not restarted at split points. |
-| `spring()` | **Sampled** from the same closed form as the RAF engine, from the segment start and with no state shared between runs, into high-density linear keyframes (every 1/120 s). A spring may settle before its nominal duration; at a `duration` cap it lands with a jump, as in the RAF engine. |
-| *User Custom* | **Sampled**, provided the function is stateless (pure function of time) or declares `stateful` (see [Custom Timing Functions](/en/docs/core-api/advanced/custom_timing_function)). |
-
-> **Note:** Using `spring()` or subdivided `bezier()` timings with `waapiTimeline` will generate a larger number of keyframes to approximate the curve. This is generally performant but significantly more verbose than standard `CSS` easing.
-
-#### Compilation cache
-
-Compiling a tree to keyframes is cached per **root node**, `from` values and `resolver`. Playing the same tree again, or on many elements with the same `from`, reuses the compiled keyframes. Plans with `keyframes` or `durations` overrides, and array-shaped `from`, are not cached.
-
--   **Do** build the tree once and share it between timelines.
--   Reuse the same `resolver` object between calls so the cache can hit.
-
-#### Several targets
-
-`play()` accepts one element or a list of elements. Every target gets its own native `Animation` (`timeline.animations`), started `delay` seconds from now plus a per-target `stagger` offset:
-
-```typescript
-import * as a from "@freestylejs/ani-core";
-
-const timeline = a.waapiTimeline(
-    a.ani({ to: { opacity: 1, translateY: 0 }, duration: 0.4 })
+const enter = card.timeline(
+  ani.sequence([
+    ani.set({ opacity: 0, translateY: 24 }),
+    ani.to({ opacity: 1, translateY: 0 }, ani.curve({ duration: 0.4 })),
+  ])
 );
 
-const run = timeline.play(document.querySelectorAll('.card'), {
-    from: { opacity: 0, translateY: 20 },
-    delay: 0.2,
-    stagger: 0.05, // or (index, count) => (count - 1 - index) * 0.05
-})
+enter.duration; // 0.4, known before it plays
+enter.play();
 ```
 
-`from` may be a function of the target index. Targets whose `from` values are equal share the compiled keyframes. The animations use `fill: 'forwards'`, so they keep holding their final values until cancelled; call `cancel()` / `dispose()` when the elements are removed.
+`card.to(motion)` is `card.timeline(motion).play()`. Use `timeline` where something else decides when it plays, or how far.
 
-#### Results and status
+### Play, hold, seek
 
-`play()` returns a `Promise<RunResult>` that never rejects and settles exactly once per run:
+-   `play()` goes on from where the timeline is held. A new one, or one that is over, starts from the state its keys have **now**. Begin the motion with `ani.set` to start from the same place each time.
+-   `pause()` holds the keys this timeline moves. Others go on.
+-   `seek(seconds)` shows a time. If it was playing, it plays on from there. If not, it is held there. A time beyond the start or the end is the start or the end.
+-   `finish()` is at its end, at once.
+
+The same time of a timeline is always the same picture, whether it was played, sought or scrubbed there, springs included.
+
+### Follow an input
+
+`scrub(progress)` moves the time by a number from 0 to 1 in place of the clock: a scroll position, a finger. The function is asked once at once, and then at the start of every frame.
+
+```ts live
+import { ani } from "@freestylejs/ani-core/next";
+
+const hero = document.querySelector<HTMLElement>(".hero")!;
+const title = ani.value({ opacity: 0, translateY: 40 });
+title.bind(hero);
+
+const reveal = title.scrub({ opacity: 1, translateY: 0 }, () => window.scrollY / 400);
+
+// when the page leaves
+// reveal.pause();
+```
+
+-   `title.scrub(motion, progress)` is `title.timeline(motion).scrub(progress)`, where a step that names no way goes straight in place of springing.
+-   Below 0 is 0, above 1 is 1. What is no number leaves it where it was.
+-   Its status stays `'PLAYING'` at 0 and at 1, and `finished` waits: the input may come back. `pause()` holds it, `play()` goes on by the clock from there, and any `to` on the same keys takes over with their speed.
+-   A motion that never ends cannot be scrubbed.
+-   Reduced motion does not change it: the user moves it.
+
+### Who moves a key
+
+A key belongs to one timeline: the last that took it. The one that lost a key is **interrupted**. Its other keys still go to their end.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ translateX: 0, opacity: 0 });
+
+const enter = card.to({ translateX: 100, opacity: 1 });
+card.to({ translateX: -50 }); // takes translateX, with the speed it has
+
+await enter.finished; // "interrupted", while opacity still goes to 1
+```
+
+So several timelines can play on one value side by side, each on keys of its own.
+
+### How it ends
+
+`finished` is a promise of this playing. It never rejects.
 
 | Result | When |
 | :--- | :--- |
-| `'ended'` | Every animation finished, or `finish()` was called. |
-| `'interrupted'` | A later `play()` replaced the run. |
-| `'skipped'` | The timeline was running and `interrupt: false` was set. |
-| `'reset'` | `cancel()` / `reset()` / `dispose()` stopped the run. |
-| `'disposed'` | `play()` was called after `dispose()`. |
+| `'ended'` | Every step is over and every key has settled, or `finish()` was called. |
+| `'interrupted'` | Another timeline, `set` or `stop` took one of its keys. |
+| `'disposed'` | Its value was disposed. |
 
-`status` is `'IDLE'`, `'PLAYING'`, `'PAUSED'` or `'ENDED'`; `onStatus(listener)` is called on every change (a throwing listener never affects the others).
+Played again, it has a new promise. A motion that never ends keeps its promise open until something takes a key.
 
-#### Interruptions
+`duration` counts the settling of springs, so it is longer than the steps as written. `Infinity` is an endless motion. Before it plays, `duration` is worked out from the state its keys have at that moment.
 
-Playing again while the timeline is running commits the current styles of every old animation (`commitStyles()`, skipped for elements that are not rendered) and then cancels it, so the element continues from the value it showed instead of jumping back.
-
-> **Velocity is not continuous on WAAPI.** Only the position is kept. A spring restarts from rest. Use [`rafTimeline`](/en/docs/core-api/dynamic_timeline) when velocity must carry over.
-
-#### Reading values
-
-`timeline.value` (target 0) and `timeline.valueAt(index)` return the value of a target, computed from the plan at that animation's `currentTime` (minus its delay, wrapped for repeats, clamped to one run). Computed styles are never parsed. They are `null` without a run or for an index that does not exist. Options in `effect` that change the playhead mapping (`direction`, `easing`, `iterationStart`) are not reflected.
-
-#### Reduced motion
-
-`waapiTimeline` honors `prefers-reduced-motion` by default. With the preference on, the policy `'jump'` creates the animations and finishes them at once (status `ENDED`, result `'ended'`), and `{ maxDuration }` raises each animation's `playbackRate` for runs longer than `maxDuration`. Pass `reducedMotion: 'ignore'` for essential motion. `clock` only provides the preference and defaults to the shared clock. See [Reduced motion](/en/docs/guides/reduced-motion).
-
-```typescript
-import * as a from "@freestylejs/ani-core";
-
-const spinner = a.waapiTimeline(
-    a.loop(a.ani({ to: { rotate: 360 }, duration: 1 }), Infinity),
-    { reducedMotion: "ignore" }
-);
-```
-
-#### Endless loops
-
-Only a root `loop(child, Infinity)` is supported: the child is compiled once and played with `iterations: Infinity`. Any other tree with an endless loop throws a `RangeError` from `play()` that points to the RAF engine. See [loop](/en/docs/core-api/loop).
-
-#### Server rendering
-
-`waapiTimeline(...).play()` needs `KeyframeEffect` and `document.timeline`. Call it on the client only (for example in an effect or `onMount`). See [SSR](/en/docs/guides/ssr).
-
-### API Reference
-
-#### `waapiTimeline(rootNode, options?)`
-
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `rootNode` | `AnimationNode<G>` | Root of the animation tree. |
-| `options.reducedMotion` | `'jump' \| 'ignore' \| { maxDuration: number }` | (Optional) Policy while the preference is on. Default `'jump'`. |
-| `options.clock` | `{ readonly reducedMotion: boolean }` | (Optional) Provides the preference. Defaults to the shared [`defaultClock`](/en/docs/core-api/clock). |
-
-#### Members
+### Members
 
 | Member | Description |
 | :--- | :--- |
-| `play(targets, config)` | Compiles (or reuses cached keyframes) and plays on one element or a list. Returns `Promise<RunResult>`. |
-| `pause()` / `resume()` | No-op unless `PLAYING` / `PAUSED`. |
-| `seek(time)` | Seconds, clamped to the duration. Applies to every target and keeps their offsets. |
-| `finish()` | Jumps to the end: status `ENDED`, result `'ended'`. Throws for `repeat: Infinity`. |
-| `reset()` / `cancel()` | Cancels the native animations: status `IDLE`, result `'reset'`. |
-| `dispose()` | `cancel()` and drops the listeners. Further `play()` resolves `'disposed'`. Idempotent. |
-| `disposed` | Read-only; `true` once `dispose()` ran. |
-| `onStatus(listener)` | Called on every status change. Returns an unsubscribe function. |
-| `status` | `'IDLE'`, `'PLAYING'`, `'PAUSED'` or `'ENDED'`. |
-| `duration` | Seconds of one run, without delay or stagger. |
-| `animations` | The native `Animation` of every target. |
-| `value` / `valueAt(index)` | Plan value of a target, or `null`. |
+| `play()`, `pause()`, `seek(seconds)`, `finish()` | Return the timeline, so they chain: `enter.seek(0.2).play()`. |
+| `scrub(progress)` | Follows a number from 0 to 1. Not with [`ani.browser`](/en/docs/core-api/browser). |
+| `time` | Seconds from its start. |
+| `duration` | Seconds until all of it has settled. |
+| `status` | `'IDLE'` when new or interrupted, `'PLAYING'`, `'PAUSED'` or `'ENDED'`. |
+| `finished` | The promise of its result. |
 
-#### `play(targets, config)`
+### Related
 
-| Option | Type | Description |
-| :--- | :--- | :--- |
-| `from` | `G \| ((index: number) => G)` | Start values: a record of CSS properties, or a function of the target index. |
-| `repeat` | `number` | Additional runs. `Infinity` loops forever. |
-| `delay` | `number` | **Seconds** before the run starts (finite and `>= 0`). |
-| `stagger` | `number \| ((index: number, count: number) => number)` | Seconds of start offset per target. |
-| `keyframes` | `Array<G \| 'keep'>` | Override each `ani` node's `to`. |
-| `durations` | `Array<number \| 'keep'>` | Override each `ani` node's duration (seconds). |
-| `resolver` | `Resolver<Record<string, number>>` | Maps values to style declarations. |
-| `effect` | `KeyframeEffectOptions` without `duration`, `iterations` and `delay` | Extra `KeyframeEffect` options. |
-| `interrupt` | `boolean` | Default `true`; `false` resolves `'skipped'` while running. |
-
-Invalid input (array `from`, negative or non-finite `delay` / stagger offsets, no target) throws synchronously before anything is touched.
-
-### Related Components
-
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - The standard JavaScript-based controller.
--   [`ani`](/en/docs/core-api/ani) - The building block for animations.
--   [`Dynamic Animations`](/en/docs/core-api/advanced/dynamic-animations) - For creating interactive animations.
--   [Reduced motion](/en/docs/guides/reduced-motion) - Policies and testing.
+-   [`value`](/en/docs/core-api/value) - Makes timelines.
+-   [`motion`](/en/docs/core-api/motion) - What a timeline plays.
+-   [Retarget a spring](/en/docs/recipes/spring-retarget) - One timeline taking over from another.

@@ -1,73 +1,117 @@
 ---
 title: Testing
-description: Test animations deterministically with a manual frame source and isolated clocks.
+description: Test motion with a clock you move by hand, so that every frame is exact and no test waits.
 ---
 
-Animations depend on time and `requestAnimationFrame`. Replace both with a clock you control and tests become exact and fast.
+Motion depends on time and on `requestAnimationFrame`. Give a value a clock that you move yourself, and a test is exact and fast.
 
-### A manual clock
+### A clock moved by hand
 
-`@freestylejs/ani-core/testing` ships `createManualClock`: a real clock ([`createClock`](/en/docs/core-api/clock)) fed by a hand-cranked frame source and time source. It follows the production code path with deterministic time. It is not part of the root entry, so it never reaches your bundle.
+`createManualClock` of `@freestylejs/ani-core/testing` is a real [clock](/en/docs/core-api/clock) with a time and frames that you make. The root entry does not have it, so it never reaches your bundle.
 
-```typescript
-import { createManualClock } from "@freestylejs/ani-core/testing";
-
-const manual = createManualClock(); // time starts at 1000 ms
-```
-
-| Member | Description |
-| :--- | :--- |
-| `clock` | The `Clock` to pass to timelines and `createStates`. |
-| `now` | Current time in ms. |
-| `pending` | Queued frame requests (0 or 1 for a healthy clock). |
-| `frame(ms = 16)` | Advance time by `ms` and run one frame. |
-| `frames(count, ms = 16)` | Run `count` frames. |
-| `advance(ms)` | Move time forward without delivering a frame. |
-| `drop()` | Lose the pending frame request, as a browser may. |
-| `setHidden(hidden)` | Flip the injected visibility source and fire `visibilitychange`. Throws `TypeError` with `visibility: false`. |
-
-Options: `lagThreshold`, `maxDeltaTime`, `timeScale`, `onError` (all forwarded to `createClock`), `visibility` (default `true`, the manual clock injects its own source) and `reducedMotion` (default `false`).
-
-| Member | Description |
-| :--- | :--- |
-| `setReducedMotion(on)` | Flip the injected reduced-motion preference. It is read at the start of each `play()`. |
-
-Time is in **milliseconds** on the manual clock (`now`, `frame(ms)`) because it feeds the frame source; timelines still receive their `dt` in seconds.
-
-### Test a timeline
-
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 import { createManualClock } from "@freestylejs/ani-core/testing";
 import { expect, it } from "vitest";
 
-it("reaches the target and leaves the clock", () => {
+it("slides to 100 and leaves the clock", () => {
   const manual = createManualClock();
-  const timeline = a.rafTimeline(
-    a.ani({ to: { x: 100 }, duration: 1, timing: a.timing.linear() }),
-    { clock: manual.clock }
-  );
+  const box = ani.value({ translateX: 0 }, { clock: manual.clock });
 
-  timeline.play({ from: { x: 0 } });
-  manual.frames(5, 100); // dt = 0.1 s each
-  expect(timeline.value).toEqual({ x: 50 });
-  expect(timeline.status).toBe("PLAYING");
+  box.to({ translateX: 100 }, ani.curve({ duration: 1, ease: "linear" }));
 
-  manual.frames(10, 100);
-  expect(timeline.status).toBe("ENDED");
-  expect(manual.clock.size).toBe(0); // no leaked subscriber
-  expect(manual.pending).toBe(0);    // no leaked frame request
+  manual.frames(5, 100); // 5 frames of 100 ms
+  expect(box.value.translateX).toBeCloseTo(50);
+  expect(box.status).toBe("PLAYING");
+
+  manual.frames(5, 100);
+  expect(box.value).toEqual({ translateX: 100 });
+  expect(box.status).toBe("IDLE");
+  expect(manual.clock.size).toBe(0);
 });
 ```
 
--   Frames up to the clock's `lagThreshold` (0.5 s) advance by their full duration. A longer `frame(ms)` simulates a suspension and advances by one ordinary frame; pass `lagThreshold: Infinity` to drive arbitrary jumps in wall-clock time.
--   Pass `clock` to `createStates`, and to timelines created by your code, so nothing touches the shared clock.
+| Member | What it does |
+| :--- | :--- |
+| `clock` | What you pass as `clock`. |
+| `frame(ms = 16)` | Moves time by `ms` and runs one frame. |
+| `frames(count, ms = 16)` | Runs `count` frames. |
+| `advance(ms)` | Moves time without a frame. |
+| `now` | The time in ms. It starts at 1000. |
+| `pending` | Frames asked for and not run: 0 or 1. |
+| `drop()` | Loses the frame that was asked for, as a browser may. |
+| `setHidden(hidden)` | Hides or shows the page. |
+| `setReducedMotion(on)` | Turns the preference on or off for the next motion. |
+| `timers`, `pendingTimers` | Timers on the same time, for [gesture](/en/docs/gesture/input-lifecycle) recognizers. |
+
+`createManualClock` takes `reducedMotion`, `visibility`, and `timeScale`, `lagThreshold`, `maxDeltaTime` and `onError` of [`createClock`](/en/docs/core-api/clock).
+
+This clock counts in **milliseconds**, since it stands in for the page's frames. Durations in Ani stay in seconds.
+
+A frame of more than 500 ms counts as a page that was suspended, and moves everything by one ordinary frame only. To go far in one step, use several frames, or pass `lagThreshold: Infinity`.
+
+### Look at the end, or at any time
+
+A timeline knows its time, so a test can go straight to the moment it asks about:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+import { expect, it } from "vitest";
+
+it("is half way after 0.5 s", () => {
+  const box = ani.value({ translateX: 0 });
+  const slide = box.timeline({ translateX: 100 }, ani.curve({ duration: 1, ease: "linear" }));
+
+  expect(slide.duration).toBe(1);
+  expect(box.value.translateX).toBe(0);
+
+  slide.seek(0.5);
+  expect(box.value.translateX).toBeCloseTo(50);
+
+  slide.finish();
+  expect(box.value.translateX).toBe(100);
+});
+```
+
+### Test a component
+
+Take the clock as a prop or from a context, and pass it to `useAni`. In a test, give it the manual one and look at the style of the element.
+
+```tsx
+import { ani, type Clock } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-react/next";
+
+const hidden = { opacity: 0 };
+const shown = { opacity: 1 };
+
+export function Notice({ clock }: { clock?: Clock }) {
+  const notice = useAni(hidden, {
+    to: shown,
+    transition: ani.curve({ duration: 0.2 }),
+    clock,
+  });
+
+  return (
+    <p ref={notice.ref} style={notice.style}>
+      Saved
+    </p>
+  );
+}
+```
+
+-   Render it in `jsdom`, call `manual.frames(20)`, and read `element.style.opacity`.
+-   A value moves without rendering, so frames need no `act`. Changes of state still do.
+-   `jsdom` has no Web Animations: binding a value with `engine: ani.browser` throws there. Leave `engine` out in such a test, or run it in a real browser.
+-   `jsdom` has no layout and no real CSS. Test layout animation, and anything about what is seen, in a real browser.
+-   A layout change is measured in the task that makes it. Let that task end before you call `manual.frame()`, or the change is not animated ([`ANI_DEV_LAYOUT_STALE`](/en/docs/errors#ani_dev_layout_stale)).
+
+A style is written rounded, and `value` is exact. `frameWritten(key, value)`, from the same entry, gives the number that is written.
 
 ### Reset the shared clock
 
-If your code uses the default clock (`defaultClock`), isolate tests with `resetDefaultClock()`. It disposes the shared clock and restores its defaults (timing options, `timeScale` 1, not paused). The instance stays the same, so references to `defaultClock` remain valid.
+Code that names no clock runs on `defaultClock`, which is `ani.clock`. `resetDefaultClock` empties it between tests and sets its options back.
 
-```typescript
+```ts
 import { resetDefaultClock } from "@freestylejs/ani-core/testing";
 import { afterEach } from "vitest";
 
@@ -76,55 +120,32 @@ afterEach(() => {
 });
 ```
 
-The same call is useful to tear down the shared clock on hot module reload.
+The fake timers of Vitest work with the shared clock too, since they replace `requestAnimationFrame` and `performance`. Turn them on before the first motion:
 
-### Test for leaks
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+import { expect, it, vi } from "vitest";
 
--   After unmounting views, `clock.size` (or `defaultClock.size`) must be `0`.
--   Count `onUpdate` subscriptions by wrapping `timeline.onUpdate` and counting subscribe minus unsubscribe calls.
--   Repeat mount and unmount many times (hundreds) and assert the counts do not grow.
+it("runs on fake timers", async () => {
+  vi.useFakeTimers();
+  const box = ani.value({ translateX: 0 });
+  box.to({ translateX: 100 });
 
-### Test bindings
-
--   Pass your manual clock to the timelines and to `useAniStates`, or `useAni` of Solid (`clock` option).
--   Run in `jsdom`. Wrap React updates in `act`.
--   `jsdom` has no layout and no stylesheet cascade: it can prove lifecycle, ordering, inline writes and warnings, never geometry, CSS or what is visible. Prove layout animation and anything visual in a real browser (Ani's own geometry rows run in Chromium and WebKit on a manual clock).
--   Assert on `element.style` after calling `manual.frame()`.
--   With layout, let the commit's flush run before you crank a frame: a layout change is captured during the render and flushed in a microtask after the commit. A `manual.frame()` called synchronously after `flushSync(...)`, in the same task, ages that capture, and the flush then reports the change as `'stale'` (`ANI_DEV_LAYOUT_STALE`) and moves it without motion, which a real clock never does. Await a microtask (or use `act`) between the update and the first `manual.frame()`.
--   For server rendering, run in the `node` environment and render. See [SSR](/en/docs/guides/ssr).
-
-### Test reduced motion
-
-The manual clock starts with the preference off, so existing timings hold. Turn it on to test the `'jump'` policy. See [Reduced motion](/en/docs/guides/reduced-motion#testing).
-
-```typescript
-import * as a from "@freestylejs/ani-core";
-import { createManualClock } from "@freestylejs/ani-core/testing";
-import { expect, it } from "vitest";
-
-it("completes at once when reduced motion is on", async () => {
-  const manual = createManualClock({ reducedMotion: true });
-  const timeline = a.rafTimeline(a.ani({ to: { x: 1 }, duration: 1 }), {
-    clock: manual.clock,
-  });
-
-  await expect(timeline.play({ from: { x: 0 } })).resolves.toBe("ended");
-  expect(manual.clock.size).toBe(0);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(box.value).toEqual({ translateX: 100 });
+  vi.useRealTimers();
 });
 ```
 
-### Test errors
+### Find a leak
 
-Callback errors are reported asynchronously. In a test, give the clock an `onError` to capture errors thrown by subscribers, and stub `queueMicrotask` to capture errors thrown by `onUpdate` callbacks:
+Unmount everything, then look at the clock: `clock.size` is the number of values and engines still on it, and must be `0`. Mount and unmount a few hundred times, and look again.
 
-```typescript
-import { createManualClock } from "@freestylejs/ani-core/testing";
+### Errors in callbacks
 
-const errors: unknown[] = [];
-const manual = createManualClock({ onError: (error) => errors.push(error) });
-```
+An error in a listener, a `render` function or an ease of yours does not stop the motion. It is thrown again in a microtask, so a test runner sees it as an uncaught error. An error in an engine of your own goes to `onError` of its clock.
 
-### Related Components
+### Related
 
--   [`clock`](/en/docs/core-api/clock) - `createClock` options and guarantees.
--   [`Large-scale usage`](/en/docs/guides/performance) - Ownership rules to assert in tests.
+-   [Reduced motion](/en/docs/guides/reduced-motion) - Test the jump.
+-   [Server rendering](/en/docs/guides/ssr) - Test in a `node` environment.

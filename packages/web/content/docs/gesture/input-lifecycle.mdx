@@ -5,7 +5,7 @@ description: What a recognizer reports from the press to the lift, the cancel an
 
 {/* Tested source: the fence below is the file packages/react/src/__tests__/recipes/published.test.tsx runs. */}
 
-`@freestylejs/ani-gesture` turns pointer events into numbers. It reads no media query, runs no animation and writes no style: motion is yours (a [layout drive](/en/docs/guides/layout-direct-manipulation), a [follower](/en/docs/core-api/follow), a [scroll model](/en/docs/recipes/scroller)). Every press ends in exactly one terminal.
+`@freestylejs/ani-gesture` turns pointer events into numbers. It moves nothing and reads no media query. What moves is yours: [a value](/en/docs/core-api/value), [an element held by layout](/en/docs/guides/layout-direct-manipulation) or [a scroll model](/en/docs/recipes/scroller). Every press ends in exactly one of `onEnd`, `onCancel` and `onFail` (a Tap: `onRecognize`).
 
 | Event | When | Carries |
 | :--- | :--- | :--- |
@@ -16,7 +16,7 @@ description: What a recognizer reports from the press to the lift, the cancel an
 | `onCancel(event, reason)` | the browser or an arbitrating recognizer took the press | the last geometry and the `CancelReason` |
 | `onFail(reason)` | the press ended without becoming the gesture, a tap for a Pan (`'lifted'`) | the `FailReason` |
 
-- **`translation`** is `point − press` and includes the slop. **`travel`** is the translation since the recognizing event: zero at `onBegin`, so an object that is not taken at the press follows `travel` and never steps by the slop. An object taken at the press (a layout hold) follows `translation`.
+- **`translation`** is `point − press` and includes the slop. **`travel`** is the translation since the recognizing event: zero at `onBegin`, so an object that you pick up at `onBegin` follows `travel` and never steps by the slop. One held since the press (a layout hold) follows `translation`.
 - **Velocity** is in px/s, measured over the last 8 to 32 ms of samples; **timestamps** (`event.time`) are milliseconds, as the platform's. Option durations are seconds.
 - **The terminal event repeats the last geometry**: `onEnd` has the same `point`, `translation` and `travel` as the last `onChange`, with `velocity` and `time` of the release.
 - **Arbitration**: `simultaneousWith: [other]` lets two recognizers run together (Pinch and Rotation); `requireFailureOf: [other]` holds one until another fails (a single tap waits for a double tap); `shouldReceive(target)` filters presses by target.
@@ -37,3 +37,7 @@ const pan = new Pan({
 })
 pan.attach(element)
 ```
+
+A value takes these numbers as they are: `card.set({ translateX: start + event.travel.x })` while the finger is down, and `card.to({ translateX: 0 }, { velocity: { translateX: event.velocity.x } })` when it lifts. A whole example is [A swipe row](/en/docs/recipes/swipe-row).
+
+Hooks: `usePan`, `useTap`, `useLongPress`, `usePinch` and `useRotation` in [React](/en/docs/reference/react-gesture) and [Solid](/en/docs/solid/gesture). In [Vue](/en/docs/recipes/vue) and [Svelte](/en/docs/recipes/svelte), use the recognizers themselves.

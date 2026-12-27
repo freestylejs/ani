@@ -3,7 +3,7 @@
 // is run here, in jsdom with the layout package's rect model for geometry (the
 // rect model draws boxes through the inline translate and scale of an element
 // and its ancestors, so a stretched child is measurable).
-import { layoutRuntime } from '@freestylejs/ani-layout'
+import { layoutRuntime } from '@freestylejs/ani-layout/next'
 import { useLayoutEffect } from 'react'
 import { vi } from 'vitest'
 import {

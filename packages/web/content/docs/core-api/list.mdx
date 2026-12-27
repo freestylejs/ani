@@ -1,0 +1,83 @@
+---
+title: list
+description: ani.list is one value for each element of a list, all moved by one motion.
+---
+
+`ani.list(initial, options?)` holds one set of numbers for each item: the cards of a grid, the letters of a title. One motion moves them all, each in its turn, on one place of the clock.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const cards = ani.list({ opacity: 0, translateY: 12 });
+cards.bind(document.querySelectorAll<HTMLElement>(".card"));
+
+cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.03));
+
+// when the list goes away
+// cards.dispose();
+```
+
+### Where the items go
+
+`to`, `timeline`, `set` and `scrub` are those of a [value](/en/docs/core-api/value). They take, besides:
+
+-   **One goal for all:** `cards.to({ opacity: 1 })`.
+-   **A function of the item:** `cards.to((index, count) => ({ translateX: index * 80 }))`. The `velocity` of `to` may be such a function too.
+-   **A [stagger](/en/docs/core-api/stagger):** each item a little after the one before. It may stand inside a sequence or a loop, and what follows waits for the last item.
+
+`cards.at(index)` is one item, with `to`, `timeline`, `scrub`, `set`, `value`, `velocity` and `target` of its own:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const rows = ani.list({ translateX: 0, opacity: 1 }, { count: 3 });
+
+rows.to({ opacity: 0.4 });
+rows.at(1).to({ translateX: -300, opacity: 0 });
+```
+
+Each item keeps its own position and speed when the list is sent somewhere new.
+
+### Where the items start
+
+`initial` is the start of every item, or a function of the index:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const deck = ani.list((index) => ({ translateY: index * -8 }), { count: 5 });
+deck.to({ translateY: 0 });
+```
+
+### Elements and count
+
+-   `bind(elements, render?)` draws element `i` from item `i`, and makes the list as long as the elements. `render(value, index)` is told which item it draws. With one parameter it is called once for items that show the same numbers.
+-   `bindAt(index, element, render?)` binds one element. Use it where elements come one at a time. It does not change the count: an element bound to an item that is not there yet waits for it.
+-   `count` in the options, or `resize(count)`, says how many items there are. Items go from the end. The ones that go stay as they were drawn, and new ones start from `initial`.
+
+### Cost
+
+A list is one subscriber of the clock, however long it is. Items that move exactly alike are worked out once and share one look, so a list without a stagger costs what one item does, and a write for each element.
+
+### Members
+
+| Member | Description |
+| :--- | :--- |
+| `to(goal, how?)`, `timeline(motion, how?)`, `scrub(motion, progress)` | As a value's. One [timeline](/en/docs/core-api/timeline) for the whole list, over when its last item is. |
+| `set(values)` | Values for all, or a function of the item. |
+| `at(index)` | One item. Throws where there is none. |
+| `value`, `velocity`, `target` | An array, an entry for each item. |
+| `count`, `resize(count)` | How many items there are. |
+| `bind(elements, render?)`, `bindAt(index, element, render?)` | Draw. Return what undoes it. |
+| `onUpdate(listener)` | `{ value, status }`, where `value` is the array. |
+| `status`, `stop()`, `redraw()`, `dispose()`, `disposed` | As a value's. |
+
+The options are [those of a value](/en/docs/core-api/value#options), and `count` (default `0`).
+
+### Related
+
+-   [`stagger`](/en/docs/core-api/stagger) - The turns of the items.
+-   [`useAniList`](/en/docs/react/use-ani-list) - The same in a React component.
+-   [Performance](/en/docs/guides/performance) - Long lists.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // The generic runtime consumer of the published Vue examples (P8 phase E, E-01): every Vue usage fence that no
-// page suite mounts (the README, the API reference, the migration guide) is compiled with Vue's SFC compiler and
+// page suite mounts (the README, the other examples of a page) is compiled with Vue's SFC compiler and
 // mounted as published, every element receives the pointer events of a reader between frames, the app is
 // unmounted, and nothing the page's own code throws may escape and no subscriber may outlive it.
 import { dirname, join } from 'node:path'

@@ -5,14 +5,19 @@ description: "One drag moves a sheet and its list. The sheet takes the drag up t
 
 {/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
 
-A bottom sheet holds a scrolling list. **One** `Pan` sits on the sheet, and each increment of the finger goes to the two owners in a fixed order. Finger up: the sheet rises to its top first, and the rest scrolls the list (past the list's bound, through the rubber band). Finger down: the list scrolls back to 0 first, and the rest lowers the sheet, with a rubber band past its lowest detent. At the lift the release goes to **the owner that took the last part**: the list coasts with the finger's velocity (a `ScrollModel`), while the sheet, which never rests between its detents, springs to the detent nearest to where the release would stop, with the finger's velocity (a `follow`). A press that never became a drag, and a touch the browser took, release at zero velocity, so that no overscroll or half-raised sheet is left. A tap that catches a moving sheet resumes the detent it was heading toward.
+A bottom sheet holds a scrolling list. **One** `Pan` sits on the sheet and shares each step of the finger between the two, always in this order:
 
-The package exports no scroller helper: this is the binding over public seams. The list stays a real `overflow: auto` element whose `touch-action: none` is author CSS on the list itself; a press starts from the list's own `scrollTop` (`ScrollModel.set`), so a list opened already scrolled continues from where it is. The sheet's raise is an engine's `transform` and the list's overscroll is a `transform` of its one content wrapper (see [Who writes what](/en/docs/guides/who-writes-what)). A wheel, a scroll key or an external scroll stops the list’s scripted motion. Call `dispose()` when removing the binding.
+-   **Finger up**: the sheet rises to its top. What is left scrolls the list, past its end too, with resistance.
+-   **Finger down**: the list scrolls back to 0. What is left lowers the sheet, below its lowest detent too, with resistance.
+-   **The finger lifts**: whichever took the last part gets the velocity. The list coasts. The sheet never rests between its detents: it springs to the one nearest to where the release would stop.
 
-Non-drag alternative: the list scrolls natively by keyboard, wheel and scrollbar, and the sheet's grabber is a button that moves it between its detents. Reduced motion: the finger still drives both directly; at the lift the list skips its momentum and the follower lands at once under the clock's `'jump'` policy.
+A tap and a touch the browser took release with no velocity, so nothing stays half raised or past its bound. A tap that catches a moving sheet lets it go on to where it was going.
+
+The list is bound as in [the scroller](/en/docs/recipes/scroller): a real `overflow: auto` element with `touch-action: none` in your CSS, whose own scrolling always wins. The sheet's height is a value that writes its `transform`.
 
 ```ts title="sheet-and-list.ts" recipe
-import { defaultClock, follow } from '@freestylejs/ani-core'
+import { defaultClock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { Pan, ScrollModel, snapTarget } from '@freestylejs/ani-gesture'
 
 const sheet = document.querySelector<HTMLElement>('#sheet')!
@@ -24,14 +29,13 @@ const TOP = 240 // how far the sheet rises: 0 collapsed, TOP expanded
 const DETENTS = [0, TOP]
 const maxScroll = () => Math.max(0, list.scrollHeight - list.clientHeight)
 
-// the sheet's raise is an engine's `transform`; the list's offset is a ScrollModel written to `scrollTop`
-const raise = follow({ y: 0 }, { spring: { duration: 0.35, bounce: 0.1 } })
-raise.bind(sheet, {
-  resolver: { y: (v) => ({ key: 'transform', value: `translateY(${-v}px)` }) },
-})
+// how high the sheet is
+const raise = ani.value({ y: 0 }, { transition: ani.spring({ duration: 0.35, bounce: 0.1 }) })
+raise.bind(sheet, ({ y }) => ({ transform: `translateY(${-y}px)` }))
+
+// where the list is, and what the finger does to the sheet: numbers with bounds
 let max = maxScroll()
 const model = new ScrollModel({ min: 0, max, size: Math.max(1, list.clientHeight) })
-
 const sheetDrag = new ScrollModel({ min: 0, max: TOP, size: Math.max(1, sheet.clientHeight) })
 let last = 0 // the finger's travel at the previous increment
 let owner: 'sheet' | 'list' | null = null
@@ -75,7 +79,7 @@ const settle = () => {
   model.release(0, defaultClock.now())
   if (!model.settled) defaultClock.subscribe(loop)
   const target = owner === null ? previousDetent : snapTarget(sheetDrag.offset, 0, DETENTS)
-  void raise.set({ y: target })
+  raise.to({ y: target })
 }
 
 const pan = new Pan({
@@ -85,8 +89,8 @@ const pan = new Pan({
     else model.stop() // catch the last painted offset, including any rubber band
     refreshBounds()
     previousDetent = raise.target.y
+    raise.stop() // catch the sheet where it is
     sheetDrag.set(raise.value.y)
-    raise.jump({ y: raise.value.y })
     last = 0
     owner = null
   },
@@ -103,7 +107,7 @@ const pan = new Pan({
       owner = rest === 0 ? 'list' : 'sheet'
       if (rest !== 0) sheetDrag.drag(rest, { overscroll: true })
     }
-    raise.jump({ y: sheetDrag.offset })
+    raise.set({ y: sheetDrag.offset })
     write(model.offset)
   },
   onEnd: (event) => {
@@ -117,7 +121,7 @@ const pan = new Pan({
       if (!model.settled) defaultClock.subscribe(loop)
     } else model.stop()
     const sheetVelocity = owner === 'sheet' ? velocity : 0
-    void raise.set(
+    raise.to(
       { y: snapTarget(sheetDrag.offset, sheetVelocity, DETENTS) },
       { velocity: { y: sheetVelocity } }
     )
@@ -150,3 +154,9 @@ function dispose() {
   raise.dispose()
 }
 ```
+
+Call `dispose()` when the sheet goes.
+
+**Without a drag.** The list scrolls by keyboard, wheel and scrollbar. Make the sheet's grabber a button that moves it: `raise.to({ y: TOP })`.
+
+**Reduced motion.** The finger still moves both. When it lifts the list does not coast, and the sheet is at its detent at once.

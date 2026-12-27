@@ -42,7 +42,7 @@ A component of React runs again and says its options again. A component of Solid
 
 -   **`card.ref`** shows the value on one element. Several elements that show it are its `parts`: `<i {...card.part("shadow")} />`.
 -   **`card.style`** is how the element looks as it is made, on the server too.
--   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.stop()`, `card.finished`, `card.value`.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.stop()`, `card.value`.
 
 ```tsx
 import { useAni } from "@freestylejs/ani-solid";
@@ -51,7 +51,7 @@ export function Lifted() {
   const card = useAni(
     { lift: 0 },
     {
-      render: ({ lift }) => ({ translateY: -8 * lift }),
+      render: ({ lift }) => ({ transform: `translateY(${-8 * lift}px)` }),
       parts: { shadow: ({ lift }) => ({ opacity: lift }) },
     }
   );

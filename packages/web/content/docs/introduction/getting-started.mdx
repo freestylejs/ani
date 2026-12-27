@@ -1,212 +1,199 @@
 ---
 title: Getting Started
-description: Install and create your first animation with FreestyleJS Ani.
+description: Install Ani and move an element, in plain TypeScript or in your framework.
 ---
-import { Steps, Step } from 'fumadocs-ui/components/steps';
-import { Callout } from 'fumadocs-ui/components/callout';
 import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 
-### Quick Start: Your First Animation
+### Install
 
-This example uses React and the `useAniRef` hook for a high-performance animation that updates the DOM directly.
-
-```tsx
-import * as a from "@freestylejs/ani-core";
-import { useAniRef, useTimeline } from "@freestylejs/ani-react";
-
-const MyAnimatedComponent = () => {
-  // 1. Define the animation's timeline. The component owns it.
-  const myTimeline = useTimeline(() =>
-    a.rafTimeline(
-      // Animation structure.
-      // >> move   to translateX: 500
-      // >> return to translateX: 0
-      a.sequence([
-        a.ani({ to: { translateX: 500 }, duration: 0.8 }),
-        a.ani({ to: { translateX: 0 }, duration: 1.2 }),
-      ]),
-    )
-  );
-
-  // 2. Connect the timeline to an element.
-  const { ref, style } = useAniRef(myTimeline, {
-    initialValue: { translateX: 0 }, // Set the initial animation value.
-  });
-
-  return (
-    <>
-
-      {/* 3. Attach the ref and the initial style to your element. */}
-      <div
-        ref={ref}
-        style={style}
-        className="h-20 w-20 rounded-lg bg-blue-500"
-      />
-
-      {/* 4. Use the timeline to play the animation. */}
-      <button
-        onClick={() => myTimeline.play({ from: { translateX: 0 } })}
-      >
-        Play
-      </button>
-
-    </>
-  );
-};
-
-export default MyAnimatedComponent;
-```
-
-<Callout>
-    Upgrading from ANI 1.x? Run the codemod and read [Migrating from 1.x](/en/docs/guides/migration-v2).
-</Callout>
-
----
-
-## How It Works
-
-The example above demonstrates the core workflow. Each step has its own heading below.
-
-<Steps>
-<Step>
-### Install the packages
-
-Install the `core` library and the `bindings` for your chosen framework.
-
-<Tabs items={['npm', 'pnpm', 'yarn']} defaultValue="npm" groupId="package-manager">
-  <Tab value="npm">
+<Tabs items={['React', 'Vue', 'Svelte', 'Solid', 'No framework']} defaultValue="React" groupId="framework">
+  <Tab value="React">
     ```bash
     npm install @freestylejs/ani-core @freestylejs/ani-react
     ```
   </Tab>
-  <Tab value="pnpm">
+  <Tab value="Vue">
     ```bash
-    pnpm add @freestylejs/ani-core @freestylejs/ani-react
+    npm install @freestylejs/ani-core @freestylejs/ani-vue
     ```
   </Tab>
-  <Tab value="yarn">
+  <Tab value="Svelte">
     ```bash
-    yarn add @freestylejs/ani-core @freestylejs/ani-react
+    npm install @freestylejs/ani-core @freestylejs/ani-svelte
+    ```
+  </Tab>
+  <Tab value="Solid">
+    ```bash
+    npm install @freestylejs/ani-core @freestylejs/ani-solid
+    ```
+  </Tab>
+  <Tab value="No framework">
+    ```bash
+    npm install @freestylejs/ani-core
     ```
   </Tab>
 </Tabs>
 
-<Callout>
-    Frameworks available: `react`, `solid`, `vue`, `svelte`.
-    
-    <Tabs items={['react', 'solid', 'vue', 'svelte']} defaultValue="react" groupId="framework-integration">
-        <Tab value="react">
-        ```bash
-        pnpm add @freestylejs/ani-react
-        ```
-        </Tab>
-        <Tab value="solid">
-        ```bash
-        pnpm add @freestylejs/ani-solid
-        ```
-        </Tab>
-        <Tab value="vue">
-        ```bash
-        pnpm add @freestylejs/ani-vue
-        ```
-        </Tab>
-        <Tab value="svelte">
-        ```bash
-        pnpm add @freestylejs/ani-svelte
-        ```
-        </Tab>
-    </Tabs>
-</Callout>
-
-Each binding lists its framework as a **peer dependency**, so the framework must be installed in your app:
-
-| Package | Peer dependency |
+| Package | Needs |
 | :--- | :--- |
 | `@freestylejs/ani-react` | `react` `>=18.0.0` |
 | `@freestylejs/ani-vue` | `vue` `>=3.0.0` |
-| `@freestylejs/ani-solid` | `solid-js` and `@solidjs/web` `>=2.0.0` |
 | `@freestylejs/ani-svelte` | `svelte` `>=4.0.0` |
+| `@freestylejs/ani-solid` | `solid-js` and `@solidjs/web` `^2.0.0` |
 
-</Step>
-<Step>
-### Define a structure
-
-You define an animation's structure using **composition nodes** like `sequence`, `parallel`, and `ani`. This structure is a blueprint for the animation—it describes *what* should happen, but it doesn't hold any live values.
+### Move an element
 
 ```ts
-import * as a from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core/next";
 
-// This structure is a reusable blueprint.
-const myAnimation = a.sequence([
-  a.ani({ to: { translateX: 500 }, duration: 0.8 }),
-  a.ani({ to: { translateX: 0 }, duration: 1.2 }),
-]);
+const box = document.createElement("div");
+document.body.append(box);
+
+// a value: what it starts from, and how it moves
+const card = ani.value(
+  { opacity: 0, translateY: 24 },
+  { transition: ani.spring({ duration: 0.5, bounce: 0.2 }) }
+);
+
+// it draws on the element: each key is the style of its name
+card.bind(box);
+
+// it goes there, from wherever it is
+card.to({ opacity: 1, translateY: 0 });
 ```
 
-Every duration, delay and offset is in **seconds**.
-</Step>
-<Step>
-### Create a timeline
+Call `card.to(...)` again at any time, also while the card moves: it turns around from where it is, with the speed it has. Call `card.dispose()` when the element goes away.
 
-The **timeline** is the engine that runs your animation structure. Create a [`rafTimeline`](/en/docs/core-api/dynamic_timeline) from your structure, and it gives you a controller to manage playback. Use a [`waapiTimeline`](/en/docs/core-api/timeline) instead when the browser's native engine should run the animation.
+### Write a longer motion
+
+`ani.sequence`, `ani.delay` and the others describe a motion with several steps. `to` plays it.
 
 ```ts
-import * as a from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core/next";
 
-const myAnimation = a.sequence([
-  a.ani({ to: { translateX: 500 }, duration: 0.8 }),
-  a.ani({ to: { translateX: 0 }, duration: 1.2 }),
+const enter = ani.sequence([
+  ani.to({ opacity: 1, translateY: 0 }),
+  ani.delay(0.2),
+  ani.to({ scale: 1.1 }, ani.curve({ duration: 0.15, ease: "out" })),
+  ani.to({ scale: 1 }),
 ]);
 
-// The timeline is the controller for the blueprint.
-const myTimeline = a.rafTimeline(myAnimation);
+const card = ani.value({ opacity: 0, translateY: 24, scale: 1 });
+card.bind(document.createElement("div"));
+await card.to(enter).finished;
 ```
-</Step>
-<Step>
-### Connect to the UI and play
 
-Use a framework-specific primitive (like `useAniRef` for React) to connect the timeline to a DOM element. Call the timeline's `play` method to start the animation, with a `from` value for the starting point.
+Every duration is in **seconds**.
+
+### In a component
+
+`useAni` makes the same value, owned by the component. Say where it goes with `to`: the value moves when that changes, and the component does not render while it moves. Give the element its `ref` and its `style`.
+
+**React**
 
 ```tsx
-import * as a from "@freestylejs/ani-core";
-import { useAniRef, useTimeline } from "@freestylejs/ani-react";
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-react/next";
+import { useState } from "react";
 
-export function Box() {
-  const myTimeline = useTimeline(() =>
-    a.rafTimeline(a.ani({ to: { translateX: 500 }, duration: 0.8 }))
-  );
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
+const soft = ani.spring({ duration: 0.4, bounce: 0.2 });
 
-  // Connect the timeline to an element...
-  const { ref, style } = useAniRef(myTimeline, { initialValue: { translateX: 0 } });
+export function Card() {
+  const [isOpen, setOpen] = useState(false);
+  const card = useAni(closed, { to: isOpen ? open : closed, transition: soft });
 
-  // ...and play it on demand.
   return (
-    <div
-      ref={ref}
-      style={style}
-      onClick={() => myTimeline.play({ from: { translateX: 0 } })}
-    />
+    <button ref={card.ref} style={card.style} onClick={() => setOpen(!isOpen)}>
+      Card
+    </button>
   );
 }
 ```
-</Step>
-</Steps>
 
-## Ownership
+**Vue**
 
--   You create timelines, so you own them. Call `timeline.dispose()` when their owner goes away, or create them with `useTimeline` (`createTimeline`) so the component disposes them. The bindings only **detach** from timelines you pass in.
--   Bindings that create their own state machine (`useAniStates`) or follower (`useFollow`) dispose it automatically.
--   Property names such as `translateX`, `rotate`, `scale` and `opacity` map to CSS (see [styles](/en/docs/core-api/advanced/building-bindings)). A name like `x` is not a CSS property: it is written as a style key `x`.
+```vue
+<script setup lang="ts">
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-vue/next";
+import { ref } from "vue";
 
-## Reduced motion
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
 
-Animations honor the operating system's **reduce motion** setting by default: a timeline jumps to its end state instead of animating. Mark essential motion with `reducedMotion: 'ignore'`. See [Reduced motion](/en/docs/guides/reduced-motion).
+const isOpen = ref(false);
+const card = useAni(closed, {
+  to: () => (isOpen.value ? open : closed),
+  transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+});
+</script>
 
-## Next Steps
+<template>
+  <button :ref="card.ref" :style="card.style" @click="isOpen = !isOpen">
+    Card
+  </button>
+</template>
+```
 
-You've successfully created your first animation! Now you're ready to dive deeper.
+**Svelte**
 
--   Read **[Large-scale usage](/en/docs/guides/performance)** before animating many elements.
--   Explore the **[Core Concepts](/en/docs/introduction/core-concepts)** to understand the foundational ideas of the library.
--   Jump into the **[Core API](/en/docs/core-api/dynamic_timeline)** documentation to see all the available animation primitives.
--   Test your animations deterministically with the **[Testing](/en/docs/guides/testing)** guide.
+```svelte
+<script lang="ts">
+  import { ani } from "@freestylejs/ani-core/next";
+  import { useAni } from "@freestylejs/ani-svelte/next";
+
+  const closed = { opacity: 0.4, translateY: 24 };
+  const open = { opacity: 1, translateY: 0 };
+
+  let isOpen = $state(false);
+  const card = useAni(closed, {
+    to: () => (isOpen ? open : closed),
+    transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+  });
+</script>
+
+<button use:card.ref style={card.style} onclick={() => (isOpen = !isOpen)}>
+  Card
+</button>
+```
+
+**Solid**
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-solid";
+import { createSignal } from "solid-js";
+
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
+
+export function Card() {
+  const [isOpen, setOpen] = createSignal(false);
+  const card = useAni(closed, () => ({
+    to: isOpen() ? open : closed,
+    transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+  }));
+
+  return (
+    <button ref={card.ref} style={card.style} onClick={() => setOpen(!isOpen())}>
+      Card
+    </button>
+  );
+}
+```
+
+### Good to know
+
+-   **Reduced motion.** When the user asks for it, a value goes to its end at once. Keep motion that carries information with `reducedMotion: 'ignore'`. See [Reduced motion](/en/docs/guides/reduced-motion).
+-   **Ownership.** `useAni` disposes its value with the component. A value you made with `ani.value` is yours to dispose.
+-   **Names.** `{ x: 1 }` is not a style. Use the names of CSS: `translateX`, `rotate`, `borderRadius`.
+
+### Next
+
+-   [Core concepts](/en/docs/introduction/core-concepts) - Definitions, values and timelines.
+-   `useAni` in [React](/en/docs/react/use-ani), [Vue](/en/docs/vue/use-ani), [Svelte](/en/docs/svelte/use-ani) and [Solid](/en/docs/solid/use-ani).
+-   [Layout](/en/docs/guides/layout) - Animate elements that change size or place.
+-   [Recipes](/en/docs/recipes) - Sheets, swipes and drags to copy.
+-   [Large-scale usage](/en/docs/guides/performance) - Before you move many elements.

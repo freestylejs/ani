@@ -1,66 +1,86 @@
 ---
 title: stagger
-description: A composition node that starts each child animation a fixed offset after the previous one started.
+description: Starts each item of a list, or each of some motions, a little after the one before.
 ---
 
-A `stagger` node is a composition that starts its children one after another, each `offset` seconds after the previous child **started**. Children overlap when `offset` is shorter than their duration.
+`ani.stagger(motion, offset)` plays one motion over the items of a [list](/en/docs/core-api/list). Each item starts `offset` seconds after the one before it, and does not wait for it to end.
 
 ### Example
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-// 1. Define the animation for a single list item.
-const itemAnimation = a.ani({ to: { opacity: 1, y: 0 }, duration: 0.5 });
+const cards = ani.list({ opacity: 0, translateY: 20 });
+cards.bind(document.querySelectorAll<HTMLElement>(".card"));
 
-// 2. Create a stagger animation for three items.
-// Each subsequent animation will start 0.1s after the previous one.
-const listEntrance = a.stagger(
-  [
-    itemAnimation, // for item 1
-    itemAnimation, // for item 2
-    itemAnimation, // for item 3
-  ],
-  { offset: 0.1 }
-);
-
-// 3. Create a timeline.
-const myTimeline = a.rafTimeline(listEntrance);
-
-// 4. Play the animation.
-// All three children animate the same properties, so the most recently
-// started child drives the value (see the overlap rule below).
-// To animate separate elements, use one timeline per element.
-myTimeline.play({ from: { opacity: 0, y: 20 } });
+cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.05));
 ```
 
-### Usage & Concepts
+### The offset
 
-#### Overview
+A number is the time between neighbours. A function says when each item starts, by its index, so any order is one line:
 
-`stagger` is a specialized composition node for creating cascading or "domino" effects, typically used for lists of elements. Child `i` starts at `i * offset`. Unlike `sequence`, a child does not wait for the previous one to finish.
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-The total duration is the latest end among the children: child `i` ends at `i * offset + duration`. `offset` must be a finite number `>= 0` (seconds): a number out of range throws a `RangeError`, a missing offset or one that is not a number (also a numeric string such as `'0.1'`) a `TypeError`.
+const show = { opacity: 1 };
 
-Children that animate the same property follow the timeline's [overlap rule](/en/docs/core-api/dynamic_timeline): the most recently started child wins, and its `from` is the value at its start time. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value.
+const backwards = ani.stagger(show, (index, count) => (count - 1 - index) * 0.05);
+const fromTheMiddle = ani.stagger(
+  show,
+  (index, count) => Math.abs(index - (count - 1) / 2) * 0.05
+);
+const neverLong = ani.stagger(show, (index) => Math.min(index, 20) * 0.03);
 
-#### Best Practices
+const dots = ani.list({ opacity: 0 }, { count: 7 });
+dots.to(fromTheMiddle);
+```
 
--   **Do** use `stagger` for animating lists of items into or out of view.
--   **Don't** use `stagger` if you need variable delays between animations; build a custom `sequence` with `delay` nodes instead.
+A start is a finite number of seconds, `0` or more.
 
-### API Reference
+### A motion for each item
 
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `children` | `AnimationNode[]` | Nodes started one `offset` after another. |
-| `options.offset` | `number` | Seconds between starts, finite and `>= 0`. Required. |
-| `options.timing` | `TimingFunction` | (Optional) Inherited by child segments without their own timing. |
-| `options.id` | `string` | (Optional) Identifier of the node. |
+The motion may be a function of the index as well:
 
-The second argument is an options object: `a.stagger(children, { offset, timing, id })`.
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-### Related Components
+const tiles = ani.list({ translateX: 0 }, { count: 4 });
+tiles.to(ani.stagger((index) => ({ translateX: index * 80 }), 0.05));
+```
 
--   [`sequence`](/en/docs/core-api/sequence) - The underlying concept for `stagger`.
--   [`delay`](/en/docs/core-api/delay) - A utility node that can be used to create custom stagger effects within a `sequence`.
+### Inside other motions
+
+A stagger fits wherever a motion does. The list goes on together after it: what follows starts when the last item is done.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const quick = ani.curve({ duration: 0.1 });
+
+const wave = ani.sequence([
+  ani.stagger(ani.to({ scale: 1.3 }, quick), 0.05),
+  ani.stagger(ani.to({ scale: 1 }, quick), 0.05),
+]);
+
+const bars = ani.list({ scale: 1 }, { count: 5 });
+bars.to(ani.loop(wave, 3));
+```
+
+A stagger over a list cannot hold another one.
+
+### Some motions of one value
+
+Given an array, `ani.stagger` starts each motion a little after the one before, on one value. Here the offset counts the motions:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ opacity: 0, translateY: 24, scale: 0.9 });
+card.to(ani.stagger([{ opacity: 1 }, { translateY: 0 }, { scale: 1 }], 0.08));
+```
+
+### Related
+
+-   [`list`](/en/docs/core-api/list) - What a stagger moves.
+-   [`parallel`](/en/docs/core-api/parallel#two-motions-of-one-key) - Who moves a key that two motions name.

@@ -6,7 +6,7 @@
 // One page per public entry under `packages/web/content/docs/reference/`, generated from the
 // committed declaration snapshots (`surface/*.txt`, see surface.ts): every exported name has an
 // entry with its kind, how to import it and its exact declaration. The prose of a concept stays
-// in the guides and in each package's API.md; this is the part that cannot drift, because a
+// in the guides and the pages of each package; this is the part that cannot drift, because a
 // snapshot change that is not in the pages fails `pnpm check`.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -18,7 +18,7 @@ const OUT = 'packages/web/content/docs/reference'
 
 /** Where the prose of an entry lives (a docs route, or the package README for the packages the site has no page for). */
 const PROSE: Record<string, string> = {
-    core: '[Core API](/en/docs/core-api/ani) and `packages/core/src/API.md`',
+    core: '[Core API](/en/docs/core-api/motion)',
     'core-values': '[Values](/en/docs/core-api/values)',
     'core-testing': '[Testing](/en/docs/guides/testing)',
     'core-adapter':
@@ -40,12 +40,12 @@ const PROSE: Record<string, string> = {
     'solid-layout':
         '[Layout](/en/docs/solid/layout) and [Presence](/en/docs/solid/presence)',
     'solid-gesture': '[Gestures](/en/docs/solid/gesture)',
-    react: '[React hooks](/en/docs/react/use-ani) and `packages/react/src/API.md`',
+    react: '[React hooks](/en/docs/react/use-ani)',
     'react-layout': '[Layout](/en/docs/guides/layout)',
     'react-gesture':
         '`packages/react/README.md` and `packages/gesture/README.md`',
-    vue: '[Vue composables](/en/docs/vue/use-ani) and `packages/vue/src/API.md`',
-    svelte: '[Svelte primitives](/en/docs/svelte/use-ani) and `packages/svelte/src/API.md`',
+    vue: '[Vue composables](/en/docs/vue/use-ani)',
+    svelte: '[Svelte primitives](/en/docs/svelte/use-ani)',
     solid: '[Solid hooks](/en/docs/solid/use-ani) and `packages/solid/src/API.md`',
     gesture: '`packages/gesture/README.md`',
     'gesture-testing': '`packages/gesture/README.md`',

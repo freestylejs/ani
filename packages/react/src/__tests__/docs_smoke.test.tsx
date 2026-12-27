@@ -6,7 +6,9 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
+import * as next from '@freestylejs/ani-core/next'
 import * as testing from '@freestylejs/ani-core/testing'
+import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -16,15 +18,19 @@ import {
     type FrameLoop,
     installFrameLoop,
     loadSmokeFence,
+    loadUsageFence,
     runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
-import * as ani from '../index'
+import * as reactGesture from '../gesture/index'
+import * as ani from '../next/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
+
+const README = 'packages/react/README.md'
 
 let loop: FrameLoop
 
@@ -40,20 +46,19 @@ afterEach(() => {
     document.body.innerHTML = ''
 })
 
-async function mount(
-    page: string,
-    name: string,
-    props: Record<string, unknown> = {}
-) {
-    const fence = loadSmokeFence(
-        ROOT,
-        `packages/web/content/docs/react/${page}`
-    )
+/** The component `name` of the smoke example of a page, or of the `other` example that has it. */
+async function mount(page: string, name: string, other = false) {
+    const path =
+        page === README ? page : `packages/web/content/docs/react/${page}`
+    const fence = other
+        ? loadUsageFence(ROOT, path, `function ${name}(`)
+        : loadSmokeFence(ROOT, path)
     const { component } = runFence(
         fence,
         {
-            '@freestylejs/ani-core': core,
-            '@freestylejs/ani-react': ani,
+            '@freestylejs/ani-core/next': next,
+            '@freestylejs/ani-react/next': ani,
+            '@freestylejs/ani-react/gesture': reactGesture,
             react: React,
             'react/jsx-runtime': jsxRuntime,
         },
@@ -63,7 +68,7 @@ async function mount(
     document.body.append(container)
     const root = createRoot(container)
     await act(async () => {
-        root.render(React.createElement(component, props))
+        root.render(React.createElement(component))
     })
     return {
         container,
@@ -82,97 +87,161 @@ const px = (value: string, name: string): number =>
         new RegExp(`${name}\\((-?[\\d.]+)`).exec(value)?.[1] ?? 'NaN'
     )
 
+const opacity = (element: HTMLElement): number =>
+    Number.parseFloat(element.style.opacity)
+const click = (element: Element | null) =>
+    act(async () => (element as HTMLElement).click())
+
 describe('the React pages: the published examples run', () => {
-    it('use-ani.mdx: the counter re-renders on each frame and the button plays it', async () => {
-        const m = await mount('use-ani.mdx', 'Counter')
-        const h1 = m.container.querySelector('h1') as HTMLElement
-        expect(h1.textContent).toBe('Counter: 0')
-        await act(async () =>
-            (m.container.querySelector('button') as HTMLElement).click()
-        )
-        await m.frames(2.5)
-        const n = Number.parseInt(h1.textContent?.replace(/\D/g, '') ?? '', 10)
-        expect(n).toBeGreaterThan(40)
-        expect(n).toBeLessThan(60)
-        await m.frames(3)
-        expect(h1.textContent).toBe('Counter: 100')
+    it('use-ani.mdx: a click opens the card, another on the way turns it back, and unmount leaves nothing', async () => {
+        const m = await mount('use-ani.mdx', 'Card')
+        const card = m.container.querySelector('button') as HTMLElement
+        expect(card.style.opacity).toBe('0.4')
+        expect(card.style.transform).toBe('translateY(24px)')
+        expect(core.defaultClock.size, 'it rests').toBe(0)
+        await click(card)
+        await m.frames(0.1)
+        expect(opacity(card)).toBeGreaterThan(0.45)
+        expect(opacity(card)).toBeLessThan(0.95)
+        await m.frames(1.5)
+        expect(card.style.opacity).toBe('1')
+        expect(px(card.style.transform, 'translateY')).toBe(0)
+        expect(core.defaultClock.size, 'it rests').toBe(0)
+
+        await click(card)
+        await m.frames(0.1)
+        const on = px(card.style.transform, 'translateY')
+        expect(on).toBeGreaterThan(1)
+        expect(on).toBeLessThan(23)
+        await click(card)
+        await m.frames(0.016)
+        // it turns back from where it is, with the speed it has
+        expect(
+            Math.abs(px(card.style.transform, 'translateY') - on)
+        ).toBeLessThan(5)
         await m.unmount()
         expect(core.defaultClock.size).toBe(0)
     })
 
-    it('use-ani-ref.mdx: the bound element follows the timeline the button plays', async () => {
-        const m = await mount('use-ani-ref.mdx', 'InteractiveBox')
-        const div = m.container.querySelector('div') as HTMLElement
-        expect(div.style.transform).toContain('translateX(0px)')
-        await act(async () =>
-            (m.container.querySelector('button') as HTMLElement).click()
-        )
-        await m.frames(1)
-        expect(px(div.style.transform, 'translateX')).toBeGreaterThan(200)
-        expect(px(div.style.transform, 'translateX')).toBeLessThan(300)
-        await m.unmount()
-    })
-
-    it('use-ani-states.mdx: a hover moves the machine and the element', async () => {
-        const m = await mount('use-ani-states.mdx', 'StateButton')
+    it('use-ani.mdx: the counter renders what it shows and the button plays it', async () => {
+        const m = await mount('use-ani.mdx', 'Counter', true)
         const button = m.container.querySelector('button') as HTMLElement
-        expect(button.getAttribute('data-state')).toBe('idle')
-        await act(async () => {
-            button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-        })
-        expect(button.getAttribute('data-state')).toBe('hover')
-        await m.frames(0.6)
-        expect(Number.parseFloat(button.style.opacity)).toBeCloseTo(1, 2)
-        expect(px(button.style.transform, 'scale')).toBeCloseTo(1.25, 2)
+        expect(button.textContent).toBe('0')
+        await click(button)
+        await m.frames(2.5)
+        expect(Number(button.textContent)).toBeGreaterThan(40)
+        expect(Number(button.textContent)).toBeLessThan(60)
+        await m.frames(3)
+        expect(button.textContent).toBe('100')
         await m.unmount()
+        expect(core.defaultClock.size).toBe(0)
     })
 
-    it('use-ani-group.mdx: the button reveals every item, staggered', async () => {
-        const m = await mount('use-ani-group.mdx', 'List', {
-            items: ['a', 'b', 'c'],
-        })
-        const items = [...m.container.querySelectorAll('li')] as HTMLElement[]
-        expect(items.map((li) => li.style.opacity)).toEqual(['0', '0', '0'])
-        await act(async () =>
-            (m.container.querySelector('button') as HTMLElement).click()
-        )
-        await m.frames(0.25)
-        const mid = items.map((li) => Number.parseFloat(li.style.opacity))
-        expect(mid[0]).toBeGreaterThan(mid[2] as number)
-        await m.frames(1)
-        expect(items.map((li) => Number.parseFloat(li.style.opacity))).toEqual([
-            1, 1, 1,
-        ])
-        await m.unmount()
-    })
-
-    it('use-follow.mdx: the dot springs to the pointer', async () => {
-        const m = await mount('use-follow.mdx', 'Chaser')
-        const dot = m.container.firstElementChild
-            ?.firstElementChild as HTMLElement
-        await act(async () => {
-            ;(m.container.firstElementChild as HTMLElement).dispatchEvent(
-                new MouseEvent('pointermove', {
-                    clientX: 100,
-                    clientY: 50,
-                    bubbles: true,
-                })
-            )
-        })
+    it('use-ani.mdx: the dot springs to the pointer', async () => {
+        const m = await mount('use-ani.mdx', 'Chaser', true)
+        const dot = m.container.querySelector('i') as HTMLElement
+        const move = (clientX: number, clientY: number) =>
+            act(async () => {
+                dot.parentElement?.dispatchEvent(
+                    new MouseEvent('pointermove', {
+                        clientX,
+                        clientY,
+                        bubbles: true,
+                    })
+                )
+            })
+        await move(100, 50)
         await m.frames(1.5)
         expect(px(dot.style.transform, 'translateX')).toBeCloseTo(100, 0)
-        await m.unmount()
-    })
-
-    it('use-timeline.mdx: the component owns the timeline and disposes it on unmount', async () => {
-        const m = await mount('use-timeline.mdx', 'Box')
-        const div = m.container.querySelector('div') as HTMLElement
-        await act(async () =>
-            (m.container.querySelector('button') as HTMLElement).click()
-        )
-        await m.frames(1.1)
-        expect(px(div.style.transform, 'translateX')).toBeCloseTo(300, 0)
+        expect(px(dot.style.transform, 'translateY')).toBeCloseTo(50, 0)
         await m.unmount()
         expect(core.defaultClock.size).toBe(0)
+    })
+
+    it('use-ani.mdx: one value lifts the card and shows its shadow', async () => {
+        const m = await mount('use-ani.mdx', 'Lifted', true)
+        const card = m.container.querySelector('div') as HTMLElement
+        const shadow = m.container.querySelector('i') as HTMLElement
+        expect(shadow.style.opacity).toBe('0')
+        await act(async () => {
+            card.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+        })
+        await m.frames(1.5)
+        expect(px(card.style.transform, 'translateY')).toBeCloseTo(-8, 1)
+        expect(opacity(shadow)).toBeCloseTo(1, 2)
+        await m.unmount()
+        expect(core.defaultClock.size).toBe(0)
+    })
+
+    it('use-ani-list.mdx: the rows come in staggered, and a late one goes where they went', async () => {
+        const m = await mount('use-ani-list.mdx', 'List')
+        const rows = () =>
+            [...m.container.querySelectorAll('li')] as HTMLElement[]
+        expect(rows().map((li) => li.style.opacity)).toEqual(['0', '0', '0'])
+        await m.frames(0.15)
+        const [a, b, c] = rows().map(opacity) as [number, number, number]
+        expect(a).toBeGreaterThan(b)
+        expect(b).toBeGreaterThan(c)
+        await m.frames(1.5)
+        expect(rows().map(opacity)).toEqual([1, 1, 1])
+
+        await click(m.container.querySelector('button'))
+        expect(rows().map(opacity)).toEqual([1, 1, 1, 0])
+        await m.frames(0.15)
+        expect(opacity(rows()[3] as HTMLElement)).toBeGreaterThan(0)
+        expect(opacity(rows()[3] as HTMLElement)).toBeLessThan(1)
+        await m.unmount()
+        expect(core.defaultClock.size, 'unmounted on the way').toBe(0)
+    })
+
+    it('use-ani-list.mdx: the tab that is picked is the one that shows', async () => {
+        const m = await mount('use-ani-list.mdx', 'Tabs', true)
+        const tabs = [...m.container.querySelectorAll('button')]
+        await m.frames(1.5)
+        expect(tabs.map(opacity)).toEqual([1, 0.5, 0.5])
+        await click(tabs[2] as HTMLElement)
+        await m.frames(1.5)
+        expect(tabs.map(opacity)).toEqual([0.5, 0.5, 1])
+        await m.unmount()
+        expect(core.defaultClock.size).toBe(0)
+    })
+
+    it('README.md: the card follows the finger, and goes home with its speed', async () => {
+        const restore = stubPointerCapture()
+        try {
+            const m = await mount(README, 'Draggable', true)
+            const surface = m.container.firstElementChild as HTMLElement
+            const card = surface.firstElementChild as HTMLElement
+            const finger = new Finger({
+                kind: 'touch',
+                clock: { now: () => loop.now },
+            })
+            const x = () => px(card.style.transform, 'translateX')
+            const drag = async () => {
+                finger.down(surface, 0, 0)
+                await m.frames(0.016)
+                for (let at = 20; at <= 60; at += 20) {
+                    finger.move(surface, at, 0)
+                    await m.frames(0.016)
+                }
+                expect(x(), 'under the finger').toBe(60)
+            }
+            await drag()
+            finger.up(surface, 60, 0)
+            await m.frames(0.032)
+            expect(x(), 'on with the speed of the finger').toBeGreaterThan(65)
+            await m.frames(1.5)
+            expect(x()).toBeCloseTo(0, 1)
+
+            await drag()
+            finger.cancel(surface)
+            await m.frames(0.032)
+            expect(x(), 'a cancelled touch only goes home').toBeLessThan(60)
+            await drag()
+            await m.unmount()
+            expect(core.defaultClock.size, 'unmounted in a drag').toBe(0)
+        } finally {
+            restore()
+        }
     })
 })

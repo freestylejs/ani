@@ -1,0 +1,78 @@
+---
+title: useAniList
+description: One value for each element of a list, in Vue.
+---
+
+`useAniList(initial, options)` makes an [`ani.list`](/en/docs/core-api/list), owned by the component. It has an item for each element that is given its `ref`.
+
+### Example
+
+```vue smoke
+<script setup lang="ts">
+import { ani } from "@freestylejs/ani-core/next";
+import { useAniList } from "@freestylejs/ani-vue/next";
+import { ref } from "vue";
+
+const hidden = { opacity: 0, translateY: 12 };
+const shown = { opacity: 1, translateY: 0 };
+
+const items = ref(["a", "b", "c"]);
+const rows = useAniList(hidden, { to: ani.stagger(shown, 0.05) });
+</script>
+
+<template>
+  <button @click="items.push(String(items.length))">Add</button>
+  <ul>
+    <li
+      v-for="(item, i) in items"
+      :key="item"
+      :ref="rows.ref(i)"
+      :style="rows.style(i)"
+    >
+      {{ item }}
+    </li>
+  </ul>
+</template>
+```
+
+### How it goes
+
+-   **By index.** `ref`, `style` and `part` take the index of an item. An item is a place in the list, not a key: a row that moves to another place shows the item of that place.
+-   **Late rows** go where the others were sent, by the same way, each in its turn among those that came with it.
+-   **A goal an item.** `to` may say a function of the index. Only the items it says something else of are sent. A function is always a getter, so return that one from it: `to: () => (i) => ...`.
+-   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element.
+-   **A start an item.** `initial` may be a function of the index too.
+
+```vue
+<script setup lang="ts">
+import { useAniList } from "@freestylejs/ani-vue/next";
+import { ref } from "vue";
+
+const names = ["one", "two", "three"];
+const picked = ref(0);
+const tabs = useAniList(
+  { opacity: 0.5 },
+  { to: () => (i) => ({ opacity: i === picked.value ? 1 : 0.5 }) }
+);
+</script>
+
+<template>
+  <button
+    v-for="(name, i) in names"
+    :key="name"
+    :ref="tabs.ref(i)"
+    :style="tabs.style(i)"
+    @click="picked = i"
+  >
+    {{ name }}
+  </button>
+</template>
+```
+
+Everything of `ani.list` is there: `rows.to(motion)` sends all of them from an event, `rows.at(2).to(goal)` one.
+
+### Related
+
+-   [`useAni`](/en/docs/vue/use-ani) - One value.
+-   [`stagger`](/en/docs/core-api/stagger) - Each a little after the one before.
+-   [Reference](/en/docs/reference/vue) - Every name and signature.

@@ -38,7 +38,7 @@ export default function HomePage() {
                 <FeatureCard
                     title="Wow, Blazing-Fast"
                     description="Unlock frictionless, zero-overhead animations powered by the native Web Animation API."
-                    link={`/${CONFIG.majorLang}/docs/core-api/timeline`}
+                    link={`/${CONFIG.majorLang}/docs/core-api/browser`}
                     code={performanceCode}
                 >
                     <PerformanceDemo />
@@ -47,7 +47,7 @@ export default function HomePage() {
                 <FeatureCard
                     title="Elegant State Management"
                     description="Manage complex UI states with declarative transitions."
-                    link={`/${CONFIG.majorLang}/docs/core-api/states`}
+                    link={`/${CONFIG.majorLang}/docs/core-api/motion`}
                     code={statesCode}
                 >
                     <StatesDemo />
@@ -56,7 +56,7 @@ export default function HomePage() {
                 <FeatureCard
                     title="Dynamic Keyframes"
                     description="Drive animations with runtime values from user input keyframes."
-                    link={`/${CONFIG.majorLang}/docs/core-api/advanced/dynamic-animations`}
+                    link={`/${CONFIG.majorLang}/docs/core-api/motion`}
                     code={dynamicCode}
                 >
                     <DynamicDemo />
@@ -65,7 +65,7 @@ export default function HomePage() {
                 <FeatureCard
                     title="Physics-Driven Spring Dynamics"
                     description="Create simulation based dynamic spring animations."
-                    link={`/${CONFIG.majorLang}/docs/core-api/timing`}
+                    link={`/${CONFIG.majorLang}/docs/core-api/transition`}
                     code={pointerFollowingCode}
                 >
                     <PointerFollowingBalls ballCount={9} />

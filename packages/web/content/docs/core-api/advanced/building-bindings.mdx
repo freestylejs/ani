@@ -1,108 +1,123 @@
 ---
-title: Styles & Building Bindings
-description: How animation values become CSS, and the helpers to write your own framework binding.
+title: Building bindings
+description: Own an ani.value in a framework Ani has no package for. Make it, bind it, send it, dispose it, and draw it on the server.
 ---
 
-The framework bindings are thin layers over a few core pieces. They live in the `@freestylejs/ani-core/adapter` entry, so you can use them to integrate Ani with any other UI layer; it is the entry for binding authors, not application API, and it is stable within one release of the packages.
+Ani has packages for React, Vue, Svelte and Solid. In any other framework, or in none, a component needs four calls: make a [value](/en/docs/core-api/value), bind its element, send it where the component's state says, dispose it.
 
-### From values to CSS: `createStyleSheet`
+### Example
 
-`createStyleSheet(values, resolver?)` converts an animation group (`{ translateX: 100, opacity: 0.5 }`) into a style object.
+A function that a framework calls with an element fits a directive, an action or a hook of its lifecycle:
 
-| Property | Output |
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const CLOSED = { opacity: 0, translateY: 24 };
+const OPEN = { opacity: 1, translateY: 0 };
+
+export function reveal(element: HTMLElement, open: boolean) {
+  const card = ani.value(open ? OPEN : CLOSED);
+  card.bind(element);
+
+  return {
+    update: (next: boolean) => void card.to(next ? OPEN : CLOSED),
+    destroy: () => card.dispose(),
+  };
+}
+```
+
+| When the framework says | Do |
 | :--- | :--- |
-| `translate`, `translateX/Y/Z` | `translateX(100px)` (px) |
-| `rotate`, `rotateX/Y/Z`, `skew`, `skewX/Y` | `rotate(45deg)` (deg) |
-| `scale`, `scaleX/Y/Z` | `scale(1.2)` (unitless) |
-| `width`, `height`, `top`, `left`, `margin*`, `padding*`, `borderRadius`, ... | `100px` |
-| `opacity`, `zIndex`, `lineHeight`, `fontWeight` | unitless number |
-| anything else | the number as is |
+| The component is made | `ani.value(initial, options)`. It touches no page, so it may run on the server. |
+| Its element is there | `card.bind(element)`. It is drawn at once. |
+| Its element is replaced or gone | Call what `bind` returned. The value goes on, and draws the next element from where it is. |
+| Its state changed | `card.to(goal)`. |
+| The component is gone | `card.dispose()`. It is final: make a new value if the component comes back. |
 
-All transform functions are joined in key order into **one** `transform` string.
+### Send it only when the state changed
 
-> A property such as `x` is **not** a transform shorthand: it is passed through as a style key named `x`. Use `translateX`, or map it with a resolver.
+`to` with the same values does nothing while the value is on its way there, and nothing that shows where it rests there already. But a sequence sent again plays again. So call `to` when what the component wants has changed, not each time it renders.
 
-```typescript
-import { createStyleSheet } from "@freestylejs/ani-core/adapter";
+Leave the events to the framework. Handlers call `card.to(...)` themselves.
 
-const style = createStyleSheet({ translateX: 100, opacity: 0.5 });
-// { transform: 'translateX(100px)', opacity: 0.5 }
+### The first paint
+
+An element should look right before any script runs: in the server's markup, and in the first frame. `bind` draws on anything that has a `style`, so a plain object collects the styles:
+
+```ts
+import { type AniValue, ani, type Style } from "@freestylejs/ani-core/next";
+
+export function styleOf<G>(
+  value: AniValue<G>,
+  render?: (value: Readonly<G>) => Style
+): Style {
+  const style: Record<string, string | number> = {};
+  value.bind({ style }, render)(); // draws it, and lets go
+  return style;
+}
+
+const card = ani.value({ opacity: 0, translateY: 24 });
+
+styleOf(card); // { opacity: 0, transform: "translateY(24px)" }
 ```
 
-#### Custom `resolver`
+-   Put these styles in the markup once. After that the value writes them. A framework that writes the `style` again on each render would undo a motion.
+-   A key like `--accent` is written with `setProperty`, which a plain object does not have. Draw such a value with a function instead, and call that function for the markup.
+-   A value with `engine: ani.browser` binds real elements only. Collect the styles from a value of the same `initial` without the engine.
+-   Do not call `to` on the server: no frame comes there. See [SSR](/en/docs/guides/ssr).
 
-Pass a `resolver` to `bind()` to control the style key and value of a property. The returned key may be a CSS custom property (`--progress`) or a hyphenated name.
+### A whole component
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+The same calls in a custom element, with no framework at all:
 
-const timeline = a.rafTimeline(a.ani({ to: { progress: 100 }, duration: 1 }));
-const element = document.createElement("div");
+```ts
+import { type AniValue, ani } from "@freestylejs/ani-core/next";
 
-timeline.bind(element, {
-  resolver: {
-    progress: (value) => ({ key: "--progress", value: `${value}%` }),
-  },
-});
-timeline.play({ from: { progress: 0 } });
+const POSES = {
+  off: { translateX: 0, scale: 1 },
+  on: { translateX: 24, scale: 1.1 },
+};
+
+class AniSwitch extends HTMLElement {
+  static observedAttributes = ["on"];
+  private knob: AniValue<typeof POSES.off> | null = null;
+
+  private get pose() {
+    return this.hasAttribute("on") ? POSES.on : POSES.off;
+  }
+
+  connectedCallback() {
+    const thumb = document.createElement("span");
+    this.replaceChildren(thumb);
+    this.knob = ani.value(this.pose, {
+      transition: ani.spring({ duration: 0.3, bounce: 0.2 }),
+    });
+    this.knob.bind(thumb);
+  }
+
+  attributeChangedCallback() {
+    this.knob?.to(this.pose);
+  }
+
+  disconnectedCallback() {
+    this.knob?.dispose();
+    this.knob = null;
+  }
+}
+
+customElements.define("ani-switch", AniSwitch);
 ```
 
-### Writing styles: `bind`
+### Lists
 
-`timeline.bind(element, { resolver })` writes the value to the element on every notification, in the commit phase and only for the declarations that changed:
+An [`ani.list`](/en/docs/core-api/list) is owned the same way. Where a framework gives the elements of a list one at a time, use `rows.bindAt(index, element)`, and `rows.resize(count)` when rows come or go.
 
--   camelCase keys (`opacity`, `transform`) are assigned as properties.
--   `--custom` and hyphenated keys (`--progress`, `background-color`) go through `style.setProperty`. Plain property assignment silently ignores them.
+### Show a value as content
 
-The same method exists on every animated object: `rafGroup` has `bind(targets)` and `bindAt(index, target)`, `createStates` and `follow` have `bind(target)`. Each returns an unbind function.
+A number shown as text belongs to the framework. `card.onUpdate(listener)` tells it that something changed, and `card.value` is the same object until it does, which is what a store or a signal asks for. Read it only where it is shown: an element that moves needs no render.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+### Related
 
-const timeline = a.rafTimeline(a.ani({ to: { opacity: 1 }, duration: 1 }));
-const element = document.createElement("div");
-
-const unbind = timeline.bind(element);
-// when the owner goes away
-unbind();
-```
-
-`createStyleSheet(values, resolver?)` is the pure part: use it where nothing can be bound yet, for example to render the first paint on the server.
-
-### A stable controller: `createTimelineController`
-
-State machines replace their timeline on every transition. `createTimelineController(getTimeline, hooks?)` returns a facade that forwards **every** public member of the timeline to whichever timeline `getTimeline()` returns *at call time*, so references handed to your users never go stale.
-
-```typescript
-import * as a from "@freestylejs/ani-core";
-import { createTimelineController } from "@freestylejs/ani-core/adapter";
-
-const states = a.createStates({
-  initial: "idle",
-  initialValue: { opacity: 0 },
-  states: { idle: a.ani({ to: { opacity: 1 }, duration: 0.2 }) },
-});
-
-const controller = createTimelineController(() => states.timeline(), {
-  onPlay: (config) => console.log(config.from), // runs before each forwarded play()
-  onReset: () => console.log("reset"), // runs after each forwarded reset()
-});
-
-controller.play({ from: { opacity: 0 } }); // plays on the current timeline
-```
-
--   `isRafTimeline(controller)` is `true` for the facade.
--   `dispose()` is forwarded as is. A binding must only call it on timelines it created itself.
-
-### Binding checklist
-
--   **Write styles with `bind`** (`bindAt` for list items, `machine.bind`, `follower.bind`) instead of re-rendering per frame. See [large-scale usage](/en/docs/guides/performance).
--   **Follow timeline swaps with the machine**: `machine.bind` and `machine.onUpdate` already follow every transition, and `machine.onTransition` tells you when the timeline changes.
--   **Dispose what you create** (state machines, timelines, followers), and only **detach** from what the user passes in.
--   **Render the initial style on the server** with `createStyleSheet`, and **never write to the DOM on the server**. Subscribe after mount. See [SSR](/en/docs/guides/ssr).
--   **Leave events to the framework.** Core has no event layer: the user attaches handlers with the framework's own syntax and calls the timeline.
-
-### Related Components
-
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - Provides `config`, `onUpdate`, `bind` and `value`.
--   [`createStates`](/en/docs/core-api/states) - The state machine whose timeline the controller follows.
+-   [`value`](/en/docs/core-api/value) - Every member used here.
+-   [Channels and engines](/en/docs/core-api/channels-and-engines) - Own an engine the same way.
+-   [Performance](/en/docs/guides/performance).

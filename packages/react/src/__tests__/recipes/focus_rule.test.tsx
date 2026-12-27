@@ -6,7 +6,7 @@
 // does not crossfade (diagnostic `focus-in-follower`, development warning
 // ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER); the author moves focus, in the same commit
 // (here from a layout effect), and the crossfade runs.
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { useLayoutEffect, useRef } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -14,7 +14,7 @@ import {
     LayoutGroup,
     useLayout,
     usePresence,
-} from '../../layout'
+} from '../../next/layout'
 import { type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World
@@ -25,12 +25,11 @@ afterEach(() => {
 
 // presence without opacity: the opacity of a `layoutId` pair belongs to layout
 const motion = {
-    present: { translateY: 0 },
-    exit: a.ani({
-        to: { translateY: 8 },
-        duration: 0.5,
-        timing: a.timing.linear(),
-    }),
+    enter: { translateY: 0 },
+    exit: ani.to(
+        { translateY: 8 },
+        ani.curve({ duration: 0.5, ease: 'linear' })
+    ),
 }
 
 function Surface({
@@ -71,7 +70,7 @@ function Screen({ open, takeFocus }: { open: boolean; takeFocus?: boolean }) {
     return (
         <LayoutGroup
             clock={w.mc.clock}
-            motion={{ duration: 0.4, timing: a.timing.linear() }}
+            transition={ani.curve({ duration: 0.4, ease: 'linear' })}
         >
             <AnimatePresence initial={false}>
                 {open ? (

@@ -1,31 +1,32 @@
 ---
 title: Gesture and layout in Svelte
-description: Svelte uses gesture and layout through their framework-free APIs; an action owns the card for as long as it is mounted.
+description: A card dragged with the finger and dropped into another place of a row, in Svelte.
 ---
 
 {/* Tested source: the component below is compiled and mounted by packages/svelte/src/__tests__/docs_smoke.test.ts. */}
 
-Svelte has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` are framework-free. A Svelte action is the natural owner of one element: it registers the card with the layout group, attaches the `Pan`, and releases both in `destroy`. Svelte writes the DOM on `tick()`, so the change is bracketed by the group: `capture()` before the state change, `flush()` after `tick()`, and the `release(velocity)` in the same task as the flush.
+`Pan` and `createLayoutGroup` need no framework. An action owns one element, so it gives the card to both, and takes it back in `destroy`. `group.update` looks at the page, runs the change and moves what it moved. The change has to be on the page by then: `flushSync` sees to that. The `release` that follows lands the card at its new place with the velocity of the finger.
 
 ```svelte smoke
 <script>
-  import { onDestroy, tick } from 'svelte';
+  import { flushSync, onDestroy } from 'svelte';
+  import { ani } from '@freestylejs/ani-core/next';
   import { Pan } from '@freestylejs/ani-gesture';
-  import { createLayoutGroup } from '@freestylejs/ani-layout';
+  import { createLayoutGroup } from '@freestylejs/ani-layout/next';
 
-  let slot = 0; // the card's place in the row: the layout state
+  let slot = $state(0); // the card's place in the row: the layout state
 
-  const group = createLayoutGroup({ motion: { duration: 0.3 } });
+  const group = createLayoutGroup({ transition: ani.spring({ duration: 0.3 }) });
   onDestroy(() => group.dispose());
 
-  /**
-   * The card is a layout participant and a Pan surface while it is mounted.
-   * @param {HTMLElement} node
-   */
+  /** @param {HTMLElement} node */
   function card(node) {
-    const remove = group.add(node, { layout: 'position' });
-    /** @type {import('@freestylejs/ani-layout').LayoutDriveHandle | null} */
+    /** @type {import('@freestylejs/ani-layout/next').LayoutDriveHandle | null} */
     let hold = null;
+    const letGo = () => {
+      void hold?.cancel();
+      hold = null;
+    };
     const pan = new Pan({
       onPress: () => {
         hold = group.take(node);
@@ -33,25 +34,16 @@ Svelte has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` ar
       onChange: (event) => {
         hold?.move(event.translation);
       },
-      onEnd: async (event) => {
+      onEnd: (event) => {
         const dropped = hold;
         hold = null;
-        group.capture(); // read the boxes before the change
-        slot = 2; // the change; Svelte renders it on the next tick
-        await tick();
-        void group.flush(); // read the boxes after it and start the run...
-        void dropped?.release(event.velocity); // ...and land there with the finger's velocity
+        void group.update(() => flushSync(() => (slot = 2)));
+        void dropped?.release(event.velocity); // land there with the finger's velocity
       },
-      // a tap, or a touch the browser took: hand the card back
-      onFail: () => {
-        void hold?.cancel();
-        hold = null;
-      },
-      onCancel: () => {
-        void hold?.cancel();
-        hold = null;
-      },
+      onFail: letGo, // a tap: hand the card back
+      onCancel: letGo, // a touch the browser took
     });
+    const remove = group.add(node, { layout: 'position' });
     pan.attach(node);
     return {
       destroy() {
@@ -63,6 +55,10 @@ Svelte has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` ar
 </script>
 
 <div class="row">
-  <div use:card class="card" style:order={slot} />
+  <div use:card class="card" style:order={slot}></div>
 </div>
 ```
+
+Svelte 4 has no `flushSync`: say `group.capture()`, change the state, `await tick()`, then `group.flush()` and `release` in one task.
+
+For values that move without layout, use [`useAni`](/en/docs/svelte/use-ani).

@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as adapter from '../../adapter'
 import * as core from '../../index'
+import * as next from '../../next'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
 import { typecheckFences } from './check'
@@ -62,6 +63,7 @@ describe('P3B: every docs code example is a test', () => {
 
         const customRequire = (spec: string): unknown => {
             if (spec === '@freestylejs/ani-core') return core
+            if (spec === '@freestylejs/ani-core/next') return next
             if (spec === '@freestylejs/ani-core/adapter') return adapter
             if (spec === '@freestylejs/ani-core/testing') return testing
             if (spec === '@freestylejs/ani-core/values') return values
@@ -306,14 +308,15 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
             ambient
         )
 
-    it('accepts a block that uses the v1 API (positive control)', () => {
+    it('accepts a block that uses the grammar (positive control)', () => {
         expect(
             check(
                 [
                     '```ts',
-                    "import * as a from '@freestylejs/ani-core'",
-                    'const t = a.rafTimeline(a.ani({ to: { x: 1 }, duration: 1, timing: a.timing.spring({ duration: 0.5, bounce: 0.2 }) }))',
-                    't.dispose()',
+                    "import { ani } from '@freestylejs/ani-core/next'",
+                    'const box = ani.value({ x: 0 })',
+                    'box.to({ x: 1 }, ani.spring({ duration: 0.5, bounce: 0.2 }))',
+                    'box.dispose()',
                     '```',
                 ].join('\n')
             )
@@ -321,11 +324,9 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
     })
 
     it.each([
-        ['a removed timing', 'a.timing.dynamicSpring({ m: 1, k: 100, c: 10 })'],
-        [
-            'the spring constants form',
-            'a.timing.spring({ m: 1, k: 100, c: 10 })',
-        ],
+        ['a spring by its constants', 'ani.spring({ stiffness: 100 })'],
+        ['a definition by an object', 'ani.to({ to: { x: 1 }, duration: 1 })'],
+        ['a stagger with options', 'ani.stagger({ x: 1 }, { offset: 0.1 })'],
         [
             'a removed export',
             "import { createVelocityEstimator } from '@freestylejs/ani-gesture'",
@@ -336,12 +337,12 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
         ],
         [
             'a removed presence option',
-            "import { usePresenceControl } from '@freestylejs/ani-react/layout'\nusePresenceControl({ maxExitMs: 500 })",
+            "import { usePresenceControl } from '@freestylejs/ani-react/next/layout'\nusePresenceControl({ maxExitMs: 500 })",
         ],
     ])('rejects %s in a usage block', (_name, line) => {
         const code = line.startsWith('import ')
             ? line
-            : `import * as a from '@freestylejs/ani-core'\n${line}`
+            : `import { ani } from '@freestylejs/ani-core/next'\n${line}`
         expect(check(['```ts', code, '```'].join('\n')).length).toBeGreaterThan(
             0
         )
@@ -368,14 +369,24 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
 
 describe('P8-E: no trace of a removed API in the public documents', () => {
     const repoRoot = resolve(__dirname, '../../../../..')
-    // a removed name, in any public document that is not the migration guide or the codemod
-    const REMOVED =
-        /\b(?:dynamicSpring|springConstants|physics\.decay|maxExitMs|bounceMs|createVelocityEstimator|VelocityEstimator)\b|\{ m, k, c \}/
-    // the places that state a removal: the migration guide, the codemod, and a line that says it is removed
+    // a removed name, in any public document
+    const REMOVED = new RegExp(
+        [
+            // the API before `ani`
+            String.raw`\b(?:rafTimeline|waapiTimeline|rafGroup|waapiFollow|createStates|compileToKeyframes|RafTimeline|WaapiTimeline|RafGroup)\b`,
+            String.raw`\b(?:useAniRef|useAniGroup|useAniStates|useFollow|useWaapiFollow|useTimeline|createTimeline)\b`,
+            String.raw`\ba\.(?:ani|follow|timing|physics|sequence|parallel|stagger|loop|delay)\b|\btiming\.(?:spring|linear|bezier|ease\w*)\(`,
+            // older still
+            String.raw`\b(?:dynamicSpring|springConstants|physics\.decay|maxExitMs|bounceMs|createVelocityEstimator|VelocityEstimator)\b`,
+            String.raw`\{ m, k, c \}`,
+        ].join('|')
+    )
+    // a line that says it is removed
     const STATES_REMOVAL = /ANI_REMOVED_API|\bremoved\b|\bno `\{ m, k, c \}`/
+    // the codemod is about the removed names
+    // the generated pages name what the entries still export
     const exempt = (file: string): boolean =>
-        file.endsWith('guides/migration-v2.mdx') ||
-        file.startsWith('packages/codemod/')
+        file.startsWith('packages/codemod/') || file.includes('/reference/')
 
     const traces = (file: string, text: string): string[] =>
         text
@@ -396,16 +407,28 @@ describe('P8-E: no trace of a removed API in the public documents', () => {
     })
 
     it('finds a removed name that no removal statement covers (negative control)', () => {
-        expect(
-            traces('packages/x/README.md', 'new Pan({ maxExitMs: 5 })')
-        ).toHaveLength(1)
-        expect(
-            traces('packages/x/README.md', 'timing.dynamicSpring(...)')
-        ).toHaveLength(1)
+        for (const line of [
+            'new Pan({ maxExitMs: 5 })',
+            'timing.dynamicSpring(...)',
+            'const t = a.rafTimeline(tree)',
+            'a.ani({ to: { x: 1 }, duration: 1 })',
+            '`waapiFollow` plays it in the browser',
+            'a.createStates({ states })',
+            'const { ref } = useAniGroup(group)',
+            'timing: a.timing.spring()',
+        ])
+            expect(traces('packages/x/README.md', line), line).toHaveLength(1)
         expect(
             traces(
                 'packages/x/README.md',
                 'the `{ m, k, c }` form is removed (`ANI_REMOVED_API`)'
+            )
+        ).toEqual([])
+        // the names that stay
+        expect(
+            traces(
+                'packages/x/README.md',
+                'card.timeline(ani.sequence([ani.delay(0.2)])) and useAniList'
             )
         ).toEqual([])
     })

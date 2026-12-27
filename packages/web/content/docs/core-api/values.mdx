@@ -1,44 +1,41 @@
 ---
-title: values (value codecs)
-description: Animate colors, lengths and strings with numbers. Codecs turn display values into number vectors for the engine and back.
+title: values (codecs)
+description: Codecs turn colors, lengths and whole CSS strings into numbers and back, for engines and render functions of your own.
 ---
 
-The engine animates numbers only. A **codec** turns a display value into a number vector (to animate) and back (to display). Codecs live in a separate entry point, `@freestylejs/ani-core/values`, that the engine never imports and the root entry does not export.
+Ani moves numbers. A **codec** turns a text into some numbers, and back. [`ani.color` and `ani.length`](/en/docs/core-api/text) use two of them for you. The codecs themselves are in `@freestylejs/ani-core/values`, for a render function, a canvas or [an engine of your own](/en/docs/core-api/channels-and-engines).
 
 ### Example
 
-```typescript
-import * as a from "@freestylejs/ani-core";
-import { rafTimeline } from "@freestylejs/ani-core";
-import { color } from "@freestylejs/ani-core/values";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+import { template } from "@freestylejs/ani-core/values";
 
-const swatch = document.createElement("div");
-const tint = rafTimeline(a.ani({ to: color.encode("#ff3366"), duration: 0.4 }));
-tint.onUpdate(({ state }) => { swatch.style.backgroundColor = color.decode(state); });
-tint.play({ from: color.encode("rgb(51 85 255)") });
+const inset = template`inset(${"px"} ${"%"} round ${"px"})`;
+
+const photo = ani.value({ clip: inset.encode("inset(0px 0% round 0px)") });
+photo.bind(element, ({ clip }) => ({ clipPath: inset.decode(clip) }));
+
+photo.to({ clip: inset.encode("inset(20px 10% round 16px)") });
 ```
 
-### Usage & Concepts
+A key may be an array of numbers, so what a codec gives is a key like any other. It needs a function that draws it.
 
-A codec has a `size` (numbers per value), `encode(value)` and `decode(values)`. Decoded numbers are formatted with at most 4 decimals, trailing zeros removed, and `-0` printed as `0`.
+### `color` and `colorIn(space)`
 
-#### `color` / `colorIn(space)`
+Four numbers: three of the color, and its opacity from 0 to 1. `color` is `colorIn("oklab")`. `colorIn("srgb")` mixes as `rgb()` does, and `colorIn("srgb-linear")` as light does.
 
-Size 4: `[c1, c2, c3, alpha]`. `color` is `colorIn("oklab")`, which interpolates perceptually evenly (`L` in `0..1`). `colorIn("srgb")` uses gamma-encoded channels in `0..1` and `colorIn("srgb-linear")` linear-light channels. Alpha is `0..1`.
+It reads hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklab()`, `oklch()`, `transparent` and the 148 names of CSS. It writes `oklab(...)`, `rgb(...)` or `color(srgb-linear ...)`.
 
-`encode` accepts hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` (comma or space syntax, numbers or percentages, `/` alpha), `hsl()`/`hsla()` (`deg`, `turn`, `rad` hues), `oklab()`, `oklch()`, `transparent` and the 148 CSS named colors. Anything else (`currentcolor`, `color(...)`, malformed input) throws.
+### `length(unit)`
 
-`decode` renders `oklab(L a b / A)`, `rgb(R G B / A)` (channels clamped to `0..255`) or `color(srgb-linear r g b / A)`. Alpha is clamped to `0..1`.
+One number, in `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. `length("rem").encode("12.5rem")` is `[12.5]`. `0` needs no unit. Another unit throws: nothing is converted.
 
-#### `length(unit)`
+### `template`
 
-Size 1, for `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. `length("rem").encode("12.5rem")` is `[12.5]`. Unitless `0` is accepted; a different unit, a missing unit or extra text throws. There is no unit conversion.
+A CSS string with a slot for each number. A slot holds the unit of its number, `""` for none.
 
-#### `template`
-
-A tagged template with one slot per number. Each interpolation is the unit of its slot (`""` for unitless).
-
-```typescript
+```ts
 import { template } from "@freestylejs/ani-core/values";
 
 const transform = template`translate(${"px"}, ${"px"}) rotate(${"deg"})`;
@@ -47,30 +44,29 @@ transform.encode("translate(10px, 20px) rotate(45deg)"); // [10, 20, 45]
 transform.decode([10, 20, 45]); // "translate(10px, 20px) rotate(45deg)"
 ```
 
-Literal parts must match exactly, except that a run of whitespace matches any run of whitespace.
+What stands between the slots must be the same. Only the amount of space may differ.
 
-#### `record(codecs)`
+### `record(codecs)`
 
-Combines codecs into one. The size is the sum of the member sizes, laid out in `Object.keys` order. Every key is required (extra keys are ignored).
+Several codecs as one. The numbers follow each other in the order of the keys. Every key is needed.
 
-```typescript
+```ts
 import { color, length, record } from "@freestylejs/ani-core/values";
 
-const style = record({ bg: color, w: length("px") });
-style.encode({ bg: "#fff", w: "10px" }); // 5 numbers
+const style = record({ background: color, width: length("px") });
+style.encode({ background: "#fff", width: "10px" }); // 5 numbers
 ```
 
 ### Errors
 
-Invalid input, an unknown color space or unit, and a vector of the wrong length throw `AniError` with code `ANI_CODEC_MISMATCH`.
+A text it cannot read, a unit or a color space it does not know, and a wrong number of numbers throw an `AniError` with the code `ANI_CODEC_MISMATCH`.
 
-### API Reference
+### API
 
-| Export | Description |
+| Name | Description |
 | :--- | :--- |
-| `Codec<T>` | `{ size, encode(value), decode(values) }` |
-| `CodecValue<C>` | The display type of a codec. |
-| `color`, `colorIn(space)` | Color codecs in `oklab`, `srgb` or `srgb-linear`. |
-| `length(unit)` | Length codec for one unit. |
-| `template` | Tagged template codec. |
-| `record(codecs)` | Object codec. |
+| `Codec<T>` | `{ size, encode(value), decode(numbers) }`. `size` is how many numbers a value takes. |
+| `CodecValue<C>` | What a codec reads and writes. |
+| `color`, `colorIn(space)`, `length(unit)`, `template`, `record(codecs)` | The codecs. |
+
+Decoded numbers have at most 4 decimals.

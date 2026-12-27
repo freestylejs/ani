@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout'
+import * as layout from '@freestylejs/ani-layout/next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import {
@@ -24,6 +24,7 @@ import {
     type FrameLoop,
     installFrameLoop,
     loadSmokeFence,
+    loadUsageFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
 import { compileFence } from './docs_harness'
 
@@ -42,8 +43,13 @@ afterEach(() => {
     document.body.innerHTML = ''
 })
 
-async function mount(page: string) {
-    const fence = loadSmokeFence(ROOT, `packages/web/content/docs/vue/${page}`)
+/** The smoke example of a page, or the one with `contains` in it. */
+async function mount(page: string, contains?: string) {
+    const path = `packages/web/content/docs/vue/${page}`
+    const fence =
+        contains === undefined
+            ? loadSmokeFence(ROOT, path)
+            : loadUsageFence(ROOT, path, contains)
     const container = document.createElement('div')
     document.body.append(container)
     const app = vue.createApp(compileFence(fence.source))
@@ -67,79 +73,62 @@ const px = (value: string, name: string): number =>
         new RegExp(`${name}\\((-?[\\d.]+)`).exec(value)?.[1] ?? 'NaN'
     )
 
+const opacity = (element: HTMLElement): number =>
+    Number.parseFloat(element.style.opacity)
+
 describe('the Vue pages: the published examples run', () => {
-    it('use-ani.mdx: the counter reads the timeline through the ref and the button plays it', async () => {
+    it('use-ani.mdx: a click opens the card, another on the way turns it back, and unmount leaves nothing', async () => {
         const m = await mount('use-ani.mdx')
-        const h1 = m.container.querySelector('h1') as HTMLElement
-        expect(h1.textContent).toBe('Counter: 0')
-        ;(m.container.querySelector('button') as HTMLElement).click()
-        await m.frames(2.5)
+        const card = m.container.querySelector('button') as HTMLElement
+        const click = async () => {
+            card.click()
+            await vue.nextTick()
+        }
+        expect(card.style.opacity).toBe('0.4')
+        expect(card.style.transform).toBe('translateY(24px)')
+        expect(core.defaultClock.size, 'it rests').toBe(0)
+        await click()
+        await m.frames(0.1)
+        expect(opacity(card)).toBeGreaterThan(0.45)
+        expect(opacity(card)).toBeLessThan(0.95)
+        await m.frames(1.5)
+        expect(card.style.opacity).toBe('1')
+        expect(px(card.style.transform, 'translateY')).toBe(0)
+        expect(core.defaultClock.size, 'it rests').toBe(0)
+
+        await click()
+        await m.frames(0.1)
+        const on = px(card.style.transform, 'translateY')
+        expect(on).toBeGreaterThan(1)
+        expect(on).toBeLessThan(23)
+        await click()
+        await m.frames(0.016)
+        // it turns back from where it is, with the speed it has
         expect(
-            Number.parseInt(h1.textContent?.replace(/\D/g, '') ?? '', 10)
-        ).toBeGreaterThan(40)
-        expect(
-            Number.parseInt(h1.textContent?.replace(/\D/g, '') ?? '', 10)
-        ).toBeLessThan(60)
-        await m.frames(3)
-        expect(h1.textContent).toBe('Counter: 100')
-        // unmounted while it plays: the component owns the timeline, so nothing keeps running
-        ;(m.container.querySelector('button') as HTMLElement).click()
-        await m.frames(0.5)
+            Math.abs(px(card.style.transform, 'translateY') - on)
+        ).toBeLessThan(5)
         m.app.unmount()
         expect(core.defaultClock.size, 'the owner disposed what it made').toBe(
             0
         )
     })
 
-    it('use-ani-ref.mdx: the element renders the initial style and follows the timeline on click', async () => {
-        const m = await mount('use-ani-ref.mdx')
-        const div = m.container.querySelector('div') as HTMLElement
-        expect(div.style.transform).toContain('translateX(0px)')
-        div.click()
-        await m.frames(0.5)
-        expect(px(div.style.transform, 'translateX')).toBeGreaterThan(200)
-        expect(px(div.style.transform, 'translateX')).toBeLessThan(300)
-        await m.frames(1.6)
-        expect(px(div.style.transform, 'translateX')).toBeCloseTo(0, 0)
+    it('use-ani.mdx: the counter renders what it shows and the button plays it', async () => {
+        const m = await mount('use-ani.mdx', 'useAniValue')
+        const button = m.container.querySelector('button') as HTMLElement
+        expect(button.textContent).toBe('0')
+        button.click()
+        await m.frames(2.5)
+        expect(Number(button.textContent)).toBeGreaterThan(40)
+        expect(Number(button.textContent)).toBeLessThan(60)
+        await m.frames(3)
+        expect(button.textContent).toBe('100')
         m.app.unmount()
         expect(core.defaultClock.size).toBe(0)
     })
 
-    it('use-ani-states.md: a hover moves the machine to its state and the element to its pose', async () => {
-        const m = await mount('use-ani-states.md')
-        const button = m.container.querySelector('button') as HTMLElement
-        expect(button.getAttribute('data-state')).toBe('idle')
-        button.dispatchEvent(new MouseEvent('mouseenter'))
-        await vue.nextTick()
-        expect(button.getAttribute('data-state')).toBe('hover')
-        await m.frames(0.5)
-        expect(Number.parseFloat(button.style.opacity)).toBeCloseTo(1, 2)
-        expect(px(button.style.transform, 'scale')).toBeCloseTo(1.1, 2)
-        button.dispatchEvent(new MouseEvent('mouseleave'))
-        await vue.nextTick()
-        expect(button.getAttribute('data-state')).toBe('idle')
-        await m.frames(0.7)
-        expect(Number.parseFloat(button.style.opacity)).toBeCloseTo(0.7, 2)
-        m.app.unmount()
-    })
-
-    it('use-ani-group.md: the button plays every element of the group, staggered', async () => {
-        const m = await mount('use-ani-group.md')
-        const items = [...m.container.querySelectorAll('li')] as HTMLElement[]
-        expect(items.map((li) => li.style.opacity)).toEqual(['0', '0', '0'])
-        ;(m.container.querySelector('button') as HTMLElement).click()
-        await m.frames(0.25)
-        const mid = items.map((li) => Number.parseFloat(li.style.opacity))
-        expect(mid[0]).toBeGreaterThan(mid[2] as number) // the stagger: the first leads
-        await m.frames(1)
-        expect(items.map((li) => Number.parseFloat(li.style.opacity))).toEqual([
-            1, 1, 1,
-        ])
-        m.app.unmount()
-    })
-
-    it('use-follow.md: the dot springs to the pointer', async () => {
-        const m = await mount('use-follow.md')
+    it('use-ani.mdx: the dot springs to the pointer', async () => {
+        const m = await mount('use-ani.mdx', 'chase')
         const dot = m.container.querySelector('.dot') as HTMLElement
         ;(m.container.querySelector('.stage') as HTMLElement).dispatchEvent(
             new MouseEvent('pointermove', {
@@ -152,19 +141,58 @@ describe('the Vue pages: the published examples run', () => {
         expect(px(dot.style.transform, 'translateX')).toBeCloseTo(100, 0)
         expect(px(dot.style.transform, 'translateY')).toBeCloseTo(50, 0)
         m.app.unmount()
+        expect(core.defaultClock.size).toBe(0)
     })
 
-    it('use-timeline.md: the timeline made by the component plays on click and is disposed with it', async () => {
-        const m = await mount('use-timeline.md')
-        const div = m.container.querySelector('div') as HTMLElement
-        expect(div.style.opacity).toBe('0')
-        div.click()
-        await m.frames(1.1)
-        expect(Number.parseFloat(div.style.opacity)).toBeCloseTo(1, 2)
+    it('use-ani.mdx: one value lifts the card and shows its shadow', async () => {
+        const m = await mount('use-ani.mdx', 'shadow')
+        const card = m.container.querySelector('div') as HTMLElement
+        const shadow = m.container.querySelector('i') as HTMLElement
+        expect(shadow.style.opacity).toBe('0')
+        card.dispatchEvent(new MouseEvent('pointerenter'))
+        await m.frames(1.5)
+        expect(px(card.style.transform, 'translateY')).toBeCloseTo(-8, 1)
+        expect(opacity(shadow)).toBeCloseTo(1, 2)
+        card.dispatchEvent(new MouseEvent('pointerleave'))
+        await m.frames(1.5)
+        expect(px(card.style.transform, 'translateY')).toBeCloseTo(0, 1)
+        expect(opacity(shadow)).toBeCloseTo(0, 2)
         m.app.unmount()
-        expect(core.defaultClock.size, 'the owner disposed what it made').toBe(
-            0
-        )
+        expect(core.defaultClock.size).toBe(0)
+    })
+
+    it('use-ani-list.mdx: the rows come in staggered, and a late one goes where they went', async () => {
+        const m = await mount('use-ani-list.mdx')
+        const rows = () =>
+            [...m.container.querySelectorAll('li')] as HTMLElement[]
+        expect(rows().map((li) => li.style.opacity)).toEqual(['0', '0', '0'])
+        await m.frames(0.15)
+        const [a, b, c] = rows().map(opacity) as [number, number, number]
+        expect(a).toBeGreaterThan(b)
+        expect(b).toBeGreaterThan(c)
+        await m.frames(1.5)
+        expect(rows().map(opacity)).toEqual([1, 1, 1])
+
+        ;(m.container.querySelector('button') as HTMLElement).click()
+        await vue.nextTick()
+        expect(rows().map(opacity)).toEqual([1, 1, 1, 0])
+        await m.frames(0.15)
+        expect(opacity(rows()[3] as HTMLElement)).toBeGreaterThan(0)
+        expect(opacity(rows()[3] as HTMLElement)).toBeLessThan(1)
+        m.app.unmount()
+        expect(core.defaultClock.size, 'unmounted on the way').toBe(0)
+    })
+
+    it('use-ani-list.mdx: the tab that is picked is the one that shows', async () => {
+        const m = await mount('use-ani-list.mdx', 'picked')
+        const tabs = [...m.container.querySelectorAll('button')]
+        await m.frames(1.5)
+        expect(tabs.map(opacity)).toEqual([1, 0.5, 0.5])
+        tabs[2]?.click()
+        await m.frames(1.5)
+        expect(tabs.map(opacity)).toEqual([0.5, 0.5, 1])
+        m.app.unmount()
+        expect(core.defaultClock.size).toBe(0)
     })
 })
 
@@ -193,7 +221,7 @@ describe('recipes/vue.mdx: the published Vue recipe', () => {
             document.body.append(container)
             app = vue.createApp(
                 compileFence(fence.source, {
-                    '@freestylejs/ani-layout': recorder.module,
+                    '@freestylejs/ani-layout/next': recorder.module,
                 })
             )
             app.mount(container)

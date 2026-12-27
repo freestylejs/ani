@@ -6,7 +6,7 @@
 // Two ways raise it: two flushes (mount at rest, raise in a later commit, with
 // `useLayoutTrigger` when the owner renders no participant), or a presence
 // `enter` that needs no layout run.
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { memo, useRef, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -15,7 +15,7 @@ import {
     useLayout,
     useLayoutTrigger,
     usePresence,
-} from '../../layout'
+} from '../../next/layout'
 import { act, type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World
@@ -26,7 +26,7 @@ afterEach(() => {
 
 const REST: Box = { x: 20, y: 300, w: 200, h: 80 }
 const RAISED: Box = { x: 20, y: 120, w: 200, h: 80 }
-const motion = { duration: 0.32, timing: a.timing.linear() }
+const transition = ani.curve({ duration: 0.32, ease: 'linear' })
 
 function Sheet({ raised }: { raised: boolean }) {
     const el = useRef<HTMLDivElement | null>(null)
@@ -37,7 +37,7 @@ function Sheet({ raised }: { raised: boolean }) {
 
 function Screen({ raised }: { raised: boolean }) {
     return (
-        <LayoutGroup clock={w.mc.clock} motion={motion}>
+        <LayoutGroup clock={w.mc.clock} transition={transition}>
             <Sheet raised={raised} />
         </LayoutGroup>
     )
@@ -116,7 +116,7 @@ describe('A10 mount-then-raise', () => {
             return <Memo place={place} />
         }
         const view = await mount(
-            <LayoutGroup clock={w.mc.clock} motion={motion}>
+            <LayoutGroup clock={w.mc.clock} transition={transition}>
                 <Owner />
             </LayoutGroup>
         )
@@ -161,7 +161,7 @@ describe('A10 mount-then-raise', () => {
             return <Memo place={place} />
         }
         const view = await mount(
-            <LayoutGroup clock={w.mc.clock} motion={motion}>
+            <LayoutGroup clock={w.mc.clock} transition={transition}>
                 <Owner />
             </LayoutGroup>
         )
@@ -184,18 +184,11 @@ describe('A10 mount-then-raise', () => {
     it('a presence enter raises it with no layout run', async () => {
         w = world()
         const enterMotion = {
-            present: { translateY: 0 },
-            initial: { translateY: 160 },
-            enter: a.ani({
-                to: { translateY: 0 },
-                duration: 0.32,
-                timing: a.timing.linear(),
-            }),
-            exit: a.ani({
-                to: { translateY: 160 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: ani.to({ translateY: 0 }, transition),
+            exit: ani.to(
+                { translateY: 160 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Raised() {
             const presence = usePresence(enterMotion, { clock: w.mc.clock })

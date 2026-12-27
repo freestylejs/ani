@@ -1,0 +1,55 @@
+---
+title: keyframes
+description: ani.keyframes turns a motion into frames you play yourself, where no value can reach, like a pseudo element or a view transition.
+---
+
+`ani.keyframes(motion, render?)` works a motion out into the keyframes the browser's own `animate` takes. Use it for what has no element to bind: a `::before`, a `::view-transition-new(...)`. For an element, use a [value](/en/docs/core-api/value) with [`ani.browser`](/en/docs/core-api/browser), which can be sent elsewhere halfway.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const { keyframes, duration } = ani.keyframes(
+  ani.sequence([
+    ani.set({ opacity: 0, translateY: 12 }),
+    ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4, bounce: 0.2 })),
+  ])
+);
+
+element.animate([...keyframes], {
+  duration: duration * 1000, // the browser counts in milliseconds
+  pseudoElement: "::before",
+  fill: "backwards",
+});
+```
+
+### What it needs
+
+-   **A start for every key.** There is no value to start from, so the motion begins with an `ani.set` of all its keys. Without it, `ani.keyframes` throws.
+-   **An end.** Give one turn of a loop, and repeat it with the `iterations` of `animate`.
+
+### What it gives
+
+| Name | Type | Description |
+| :--- | :--- | :--- |
+| `keyframes` | `readonly Style[]` | A frame every 1/120 s, evenly spaced, as CSS. |
+| `duration` | `number` | Seconds, the settling of springs included. |
+
+Each key is the style of its name, by the [same rules](/en/docs/core-api/value#drawing) as on an element. A color or a length is written as text, with no `ani.color` around it. With `render`, you say the styles of each frame:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const { keyframes } = ani.keyframes(
+  ani.sequence([ani.set({ open: 0 }), { open: 1 }]),
+  ({ open }) => ({ clipPath: `inset(0 ${(1 - open) * 100}% 0 0)` })
+);
+```
+
+Reduced motion is yours to respect here: ask `matchMedia("(prefers-reduced-motion: reduce)")` before you play them.
+
+### Related
+
+-   [`browser`](/en/docs/core-api/browser) - The browser draws a value.
+-   [`motion`](/en/docs/core-api/motion) - What the frames are made from.

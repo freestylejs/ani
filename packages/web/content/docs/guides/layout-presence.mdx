@@ -1,102 +1,118 @@
 ---
-title: Layout presence
-description: "Enter and exit animations: usePresence, AnimatePresence and the exit watchdog."
+title: Presence
+description: How an element enters, and how it stays on the page until it has left.
 ---
 
-Part of the [layout guide](/en/docs/guides/layout).
-
-`AnimatePresence` keeps a removed child mounted while it exits. It renders no DOM and never clones its children; each child that should animate calls `usePresence` with its motion.
-
-| `AnimatePresence` prop | Default | Meaning |
-| :--- | :--- | :--- |
-| `initial` | `false` | Whether the children of the first render play their enter. |
-| `mode` | `'sync'` | `'sync'`: exits and enters run together. `'popLayout'`: the exiting child leaves the flow at once, so its siblings move from the first frame. `'wait'`: an entering child waits until the exit has finished. |
-| `custom` | — | Data passed to the children as `usePresence().custom`. |
-| `onExitComplete` | — | `(key) => void` when a child's exit has finished and it is removed. |
-
-`usePresence(motion, options?)` returns `{ ref, style, isPresent, custom }`. The motion has `present` (the resting values), a required `exit` node, and an optional `enter` node and `initial` values. Spread `style` after your own styles: it carries `initial` from the first render (also on the server) until the enter has finished, and the position of an exiting child under `popLayout`. `isPresent` is available for your own inert/disabled states; layout owns `inert` itself on an exiting crossfade follower (see [Accessibility](/en/docs/guides/layout#accessibility)). For an exit you run yourself, `usePresenceControl({ maxExit? })` returns `{ isPresent, safeToRemove }`; it gets no `popLayout` style and takes no part in a crossfade. Its watchdog (`maxExit` seconds, default 10, `Infinity` disables) runs on the same clock rule and releases the exit as `safeToRemove()` would.
-
-**`custom`: data, not a resolver.** `AnimatePresence`'s `custom` is any value, handed unchanged to every child as `usePresence().custom`; it is never called and never names a variant. It exists for one case: a departing child's own props are frozen at the render that removed it, so an exit that depends on a prop changed in that same render (a carousel's direction, the way a page was left) cannot read the prop. The child reads `custom` instead, which `AnimatePresence` keeps current for children that are leaving. The exit motion itself is fixed when the child mounts, so `custom` decides what the child renders during its exit, for example a CSS variable on an inner layer, not how the presence animation runs.
-
-{/* Tested example: packages/react/src/__tests__/recipes/presence_custom.test.tsx */}
+`AnimatePresence` keeps a child that you no longer render until its exit is over. `usePresence` says how the child enters and leaves.
 
 ```tsx
-import * as a from '@freestylejs/ani-core'
-import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
-import type { CSSProperties } from 'react'
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/next/layout'
+import { useState } from 'react'
 
-const fade = {
-    present: { opacity: 1 },
-    exit: a.ani({ to: { opacity: 0 }, duration: 0.2 }),
-}
-
-function Slide({ id }: { id: string }) {
-    const presence = usePresence(fade)
-    // `custom` is the direction of the change that removed this slide; an
-    // inner layer reads it (the presence owns the outer element's styles)
-    const exitX = presence.isPresent ? '0px' : presence.custom === 'next' ? '-40px' : '40px'
+function Toast() {
+    const toast = usePresence({
+        enter: { opacity: 1, translateY: 0 },
+        exit: { opacity: 0, translateY: 16 },
+    })
     return (
-        <li ref={presence.ref} style={presence.style}>
-            <div className="slide" style={{ '--exit-x': exitX } as CSSProperties}>
-                {id}
-            </div>
-        </li>
+        <p ref={toast.ref} style={toast.style}>
+            Saved
+        </p>
     )
 }
 
-function Slides({ ids, direction }: { ids: string[]; direction: 'next' | 'previous' }) {
+export function App() {
+    const [isShown, setShown] = useState(false)
     return (
-        <AnimatePresence custom={direction}>
-            {ids.map((id) => (
-                <Slide key={id} id={id} />
-            ))}
-        </AnimatePresence>
+        <>
+            <button type="button" onClick={() => setShown(!isShown)}>
+                Save
+            </button>
+            <AnimatePresence>{isShown && <Toast key="toast" />}</AnimatePresence>
+        </>
     )
 }
 ```
 
-**`popLayout`.** In the render where a child stops being present, its box is measured relative to its containing block: the nearest ancestor that contains absolutely positioned elements (a positioned, transformed, filtered or contained ancestor), or the initial containing block. The commit lifts it to `position: absolute` at that box, before the flush, so the siblings are measured without it. No wrapper is required; a `position: relative` list keeps an exiting child inside the list's own scrolling and clipping.
+### `usePresence(motion, options?)`
 
-A toast stack, where layout and presence share each element:
+`enter` and `exit` are motions like any other: values to go to, or a [definition](/en/docs/core-api/motion) such as `ani.sequence([...])`.
+
+-   **`enter`** ends as the page has the element anyway, most often `{ opacity: 1, translateY: 0 }`. Once the element is in, its styles are yours again.
+-   **`exit`** is how it goes. `enter` has to name every key that `exit` moves, or it throws `ANI_INVALID_CONFIG`.
+-   **`initial`** is what it comes in from. Without it, the element comes in from where `exit` ends.
+
+An exit that is turned back goes on from where the element is, as fast as it moves. Both motions are read when the element mounts.
 
 ```tsx
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import { usePresence } from '@freestylejs/ani-react/next/layout'
+
+export function Dialog() {
+    const dialog = usePresence(
+        {
+            initial: { opacity: 0, scale: 0.8 },
+            enter: { opacity: 1, scale: 1 },
+            exit: ani.to({ opacity: 0, scale: 0.95 }, ani.curve({ duration: 0.15, ease: 'in' })),
+        },
+        { transition: ani.spring({ duration: 0.4, bounce: 0.2 }) }
+    )
+    return <div role="dialog" ref={dialog.ref} style={dialog.style} />
+}
+```
+
+The options are those of [a value](/en/docs/core-api/value) (`transition`, `engine`, `clock`, `reducedMotion`, `tolerance`) and two more:
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `render` | | Draws the element from the values. Without it each key is the style of its name. |
+| `maxExit` | its own length and 1 second | The longest an exit may take, in seconds. An exit that never ends has 10. `Infinity` sets no limit. |
+
+The clock is the one of the `LayoutGroup` around it, else the default one. `maxExit` counts on that clock, so a paused clock pauses it too.
+
+The hook gives back:
+
+-   **`ref` and `style`**: put both on the element, `style` after your own styles. `style` holds the first look, on the server too, and the place of a child that leaves under `popLayout`.
+-   **`isPresent`**: `false` while the element leaves. Use it to make the element `inert`.
+-   **`custom`**: see [below](#an-exit-that-depends-on-the-change).
+
+### `AnimatePresence`
+
+It renders no element and does not touch its children. Give each child a `key`.
+
+| Prop | Default | Meaning |
+| :--- | :--- | :--- |
+| `mode` | `'sync'` | `'sync'`: children come and go together. `'popLayout'`: a child that leaves takes no room, so the others move at once. `'wait'`: one leaves before the next comes. |
+| `initial` | `false` | Children of the first render enter too. |
+| `onExitComplete` | | `(key) => void`, once a child has left. |
+| `custom` | | Handed to every child as `usePresence().custom`. |
+
+### Lists
+
+In a list, presence brings a row in and out and [layout](/en/docs/guides/layout) moves the rest. Both share the element: layout writes `translate`, presence writes `transform` and `opacity`. Give layout the ref of the presence.
+
+```tsx
+import { ani } from '@freestylejs/ani-core/next'
 import {
     AnimatePresence,
+    LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
-const toastMotion = {
-    present: { opacity: 1, translateY: 0, scaleX: 1 },
-    initial: { opacity: 0, translateY: 14, scaleX: 0.8 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0, scaleX: 1 },
-        duration: 0.3,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: 10, scaleX: 0.9 },
-        duration: 0.2,
-    }),
-}
+} from '@freestylejs/ani-react/next/layout'
 
 type ToastData = { id: string; text: string }
 
 function Toast({ toast }: { toast: ToastData }) {
-    const presence = usePresence(toastMotion)
-    // `ref` forwards the element to presence: one stable ref callback (a
-    // merged ref created inline would be new on every render)
+    const presence = usePresence({
+        enter: { opacity: 1, translateY: 0, scale: 1 },
+        exit: { opacity: 0, translateY: 12, scale: 0.9 },
+    })
     const ref = useLayout<HTMLLIElement>({
         layout: 'position',
         ref: presence.ref,
     })
     return (
-        <li
-            ref={ref}
-            className="toast"
-            style={presence.style}
-            inert={!presence.isPresent}
-        >
+        <li ref={ref} className="toast" style={presence.style} inert={!presence.isPresent}>
             {toast.text}
         </li>
     )
@@ -104,29 +120,81 @@ function Toast({ toast }: { toast: ToastData }) {
 
 export function Toasts({ toasts }: { toasts: ToastData[] }) {
     return (
-        <ul className="toasts">
-            <AnimatePresence initial={false} mode="popLayout">
-                {toasts.map((toast) => (
-                    <Toast key={toast.id} toast={toast} />
-                ))}
+        <LayoutGroup transition={ani.spring({ duration: 0.4 })}>
+            <ul className="toasts">
+                <AnimatePresence mode="popLayout">
+                    {toasts.map((toast) => (
+                        <Toast key={toast.id} toast={toast} />
+                    ))}
+                </AnimatePresence>
+            </ul>
+        </LayoutGroup>
+    )
+}
+```
+
+With `popLayout` the row that leaves is set to `position: absolute` where it stands. That place is counted from the nearest positioned ancestor, so give the list `position: relative` if it scrolls or clips.
+
+Do not animate `opacity` on an element with a `layoutId`: layout needs it for [the crossfade](/en/docs/guides/layout-shared-elements). Put the presence on an element inside it.
+
+### An exit that depends on the change
+
+A child that leaves keeps the props of its last render. `custom` is how it hears something new: which way a carousel turned, for example. It is a value, handed on as it is.
+
+{/* Tested example: packages/react/src/__tests__/recipes/presence_custom.test.tsx */}
+
+```tsx
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/next/layout'
+
+function Slide({ id }: { id: string }) {
+    const slide = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } })
+    const way = slide.custom === 'next' ? 'to-left' : 'to-right'
+    return (
+        <li ref={slide.ref} style={slide.style}>
+            <div className={slide.isPresent ? 'slide' : `slide ${way}`}>{id}</div>
+        </li>
+    )
+}
+
+export function Slides({ id, direction }: { id: string; direction: 'next' | 'previous' }) {
+    return (
+        <ul>
+            <AnimatePresence custom={direction}>
+                <Slide key={id} id={id} />
             </AnimatePresence>
         </ul>
     )
 }
 ```
 
-```css
-.toasts {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
+`exit` itself is the one the child mounted with. `custom` decides what the child renders while it leaves: here a class for the element inside.
 
-.toast {
-    transform-origin: 50% 100%;
-    /* colors only: a transition on translate, scale or all makes layout jump */
-    transition: background-color 0.2s;
-}
+### An exit of your own
+
+`usePresenceControl({ maxExit? })` gives `isPresent` and `safeToRemove`. Play what you like while `isPresent` is `false`, then call `safeToRemove()`. If you never do, the child is removed after `maxExit` seconds, 10 by default. See [A presence exit on the group clock](/en/docs/recipes/presence-exit).
+
+### Without a framework
+
+`createPresence` lets one element enter and leave. The element is yours: you put it on the page and take it off.
+
+```ts
+import { createPresence } from '@freestylejs/ani-layout/next'
+
+const toast = document.querySelector<HTMLElement>('#toast')!
+const presence = createPresence(toast, {
+    enter: { opacity: 1, translateY: 0 },
+    exit: { opacity: 0, translateY: 16 },
+})
+
+await presence.enter()
+const result = await presence.exit() // 'exited' | 'timeout' | 'interrupted' | 'disposed'
+if (result === 'exited') toast.remove()
+presence.dispose()
 ```
 
-A new toast plays its enter while the others slide to make room. A removed toast is lifted out of the stack, plays its exit where it was, and its siblings close the gap from the first frame. `useLayout({ layout: 'position', ref: presence.ref })` is a shorter way to give both hooks the element.
+`enter()` during an exit turns it back, and the exit resolves `'interrupted'`. `'timeout'` is an exit that `maxExit` cut short. `phase` says where the element is: `'present'`, `'entering'`, `'exiting'` or `'exited'`. To share the clock of a layout group, pass it as `clock`.
+
+### Related
+
+-   [Layout](/en/docs/guides/layout), [Shared elements](/en/docs/guides/layout-shared-elements).
+-   [Presence in Solid](/en/docs/solid/presence).

@@ -1,55 +1,34 @@
 ---
-title: Layout and presence
-description: Animate layout changes, shared elements and exits with @freestylejs/ani-layout and its React adapter.
+title: Layout
+description: Elements move to where layout puts them, from where they were drawn.
 ---
 
-`@freestylejs/ani-layout` animates layout changes. You mark elements; when a change moves or resizes a marked element, it animates from where it was drawn to where layout put it. The React adapter, `@freestylejs/ani-react/layout`, does this on every commit without any call from you.
+Mark an element, change the page, and the element moves from where it was drawn to where layout puts it. You write ordinary CSS and state. `@freestylejs/ani-layout` measures and moves. In React, `@freestylejs/ani-react/layout` does it on every commit, with no call from you.
 
 ```sh
 pnpm add @freestylejs/ani-core @freestylejs/ani-layout @freestylejs/ani-react
 ```
 
-`@freestylejs/ani-layout` is an optional peer dependency of `@freestylejs/ani-react`. Only the `@freestylejs/ani-react/layout` entry needs it.
-
-### How it works
-
--   **Before the change, capture.** Every render of a participant, a `LayoutGroup` or an `AnimatePresence` reads where the participants of its group are drawn now. React has not changed the DOM yet, so this is what the user sees.
--   **After the commit, flush.** One microtask per group, after every layout effect and before paint, reads where layout put each participant and starts an animation for every box that moved by at least `threshold` pixels (default 1).
--   **Frames do no reads outside a drive hold.** Each frame computes every moving box from its two ends, parent before child, and writes only `translate` and `scale` (plus `opacity` for a shared-element crossfade, `border-radius` when `radius` is on and `will-change` once when `promote` is on). With the default `'raf'` engine, the animation runs on Ani's clock together with every other Ani animation; the optional [`'waapi'` engine](#compositor-engine) uses the document timeline. A drive hold adds one rect read per held element per frame, plus its integer layout offsets when that rect moved (see [Direct manipulation](/en/docs/guides/layout-direct-manipulation)).
--   **Both ends are what the user sees.** The start is the box as it was drawn, including any transform on screen (an animation in progress, a presence enter, a hover scale). The end is where the element will rest. An interrupted element therefore continues from where it is drawn. The default `'raf'` engine keeps nested participants exact at any depth; the optional [`'waapi'` engine](#compositor-engine) accepts only flat participants.
--   **Jump, never move wrongly.** An element the engine cannot animate exactly jumps to its final layout and is reported with a [reason](#when-an-element-jumps) where the contract names one (culled and reduced jumps are silent by design).
-
-The first painted frame after a change has advanced by the time since the change was committed (at most one ordinary frame, so a long block after the commit costs one late frame, not the block), from where the element was drawn; a moving element simply continues; the last frame is the real layout with your inline styles exactly as they were. A participant that mounts has no previous box: it appears where it lays out (give it an enter with [presence](/en/docs/guides/layout-presence)), unless it takes over a [`layoutId`](/en/docs/guides/layout-shared-elements). On the server nothing runs, and hydration never animates.
-
-### Native-quality evidence
-
-Ani reports geometry, script cost, browser proxies, physical presentation/input and content/accessibility as separate dimensions. A production browser run that samples real `requestAnimationFrame` callbacks or measures an event-to-observed-DOM update is useful proxy evidence, but it does **not** establish physical display cadence, physical input latency or input-to-photon latency. Native-device qualification requires matching-build evidence from a real iOS Safari device; desktop Playwright WebKit is not an iPhone/Safari substitute.
-
-This distinction does not weaken the layout gates: continuity, exact restore/read counts and script-cost checks still decide their own dimensions. Missing physical-device evidence is a qualification block, not a browser-test pass: the device qualification record in `packages/layout/NATIVE_QUALITY.md` lists every row (iPhone ProMotion, 60 Hz iPhone, 240 fps camera) as BLOCK and names the instrument that is missing. A physical measurement is not a pass merely because it exists: qualifying evidence records whether it was measured, the explicit accepted pass/fail outcome, the method and the observed result. Browser-proxy qualification records finite cadence/event-to-DOM observations with sample counts, scene/load context and the exact source-state identity (including relevant dirty tracked/untracked code).
+`@freestylejs/ani-layout` is an optional peer dependency of `@freestylejs/ani-react`: only its layout entry needs it. Solid has [the same names](/en/docs/solid/layout). Everywhere else use the [vanilla API](#vanilla-api).
 
 ### Animate a list
 
-Mark each item with `useLayout`. Nothing else is needed: the state change re-renders the items, and every item whose box changed animates.
-
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/layout'
+import { ani } from '@freestylejs/ani-core/next'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
 import { useState } from 'react'
 
 type Todo = { id: string; label: string }
 
 function Item({ todo }: { todo: Todo }) {
-    const ref = useLayout<HTMLLIElement>({ layout: 'position' })
-    return <li ref={ref}>{todo.label}</li>
+    return <li ref={useLayout({ layout: 'position' })}>{todo.label}</li>
 }
 
 export function TodoList({ initial }: { initial: Todo[] }) {
     const [todos, setTodos] = useState(initial)
     return (
-        <>
-            <button
-                type="button"
-                onClick={() => setTodos((list) => [...list].reverse())}
-            >
+        <LayoutGroup transition={ani.spring({ duration: 0.4 })}>
+            <button type="button" onClick={() => setTodos([...todos].reverse())}>
                 Reverse
             </button>
             <ul>
@@ -57,180 +36,125 @@ export function TodoList({ initial }: { initial: Todo[] }) {
                     <Item key={todo.id} todo={todo} />
                 ))}
             </ul>
-        </>
-    )
-}
-```
-
-`useLayout(options?)` returns a ref callback. It is stable while the element stays in the same group, so it never re-attaches on its own. Pass `ref` in the options to forward the element to another ref as well.
-
-### Options
-
-| Option | Default | Meaning |
-| :--- | :--- | :--- |
-| `layout` | `true` | What animates; see [Modes](#modes). |
-| `layoutId` | — | Shared identity; see [Shared elements](/en/docs/guides/layout-shared-elements). |
-| `layoutAnchor` | — | `{ x, y }`, each from 0 to 1. Keeps this point of the box on the same point of the parent participant; see [Anchored children](#anchored-children). |
-| `layoutCrossfade` | `true` | Crossfade with an exiting element of the same `layoutId`. |
-| `layoutDependency` | — | When given and `Object.is`-equal to its value at the previous flush, the element jumps to its new box instead of animating (not reported). Use it to animate only for the changes you name. |
-| `layoutKey` | — | Semantic identity. A change resets the participant to a fresh baseline instead of interpolating from its old box. |
-| `radius` | `true` with a `layoutId`, else `false` | Keep the corners' on-screen radius while the box is scaled. Between two elements with one `layoutId`, the corners blend from one radius to the other unless either sets `radius: false`. |
-| `promote` | `false` | Hint the compositor (`will-change: translate, scale`) while layout moves the element, so the layer exists before the first moving frame and is given back when it rests. An inline `will-change` the element already has is left alone; the `'waapi'` engine ignores it. |
-| `motion` | — | `{ duration, delay, timing }` in seconds; see [Motion](#motion). |
-| `ref` | — | Another ref that receives the element. |
-
-Options are compared by effective value on every render: an inline object or an inline `timing.spring({ ... })` with the same values changes nothing. Only an effective change of `layout`, `layoutAnchor`, `radius` or `motion` restarts a running animation, from where the element is drawn; a `layoutKey` change starts a fresh baseline. `layoutId`, `layoutCrossfade`, `layoutDependency` and `promote` alone never restart a running animation.
-
-#### Modes
-
-| `layout` | Position | Size | Use it for |
-| :--- | :--- | :--- | :--- |
-| `true` | animates | animates | Surfaces: cards, panels, images. |
-| `'position'` | animates | final size at once | Text and list rows. Under a parent that scales, the element is counter-scaled, so its content never stretches. |
-| `'size'` | final position at once | animates | A box that grows in place. |
-
-A size animation scales the element, and everything inside it that is not a participant scales with it. Mark text inside a resizing surface with `layout: 'position'` to keep its glyphs at their size:
-
-```tsx
-import { useLayout } from '@freestylejs/ani-react/layout'
-import type { ReactNode } from 'react'
-
-export function Panel({ open, children }: { open: boolean; children: ReactNode }) {
-    const panel = useLayout<HTMLDivElement>({ radius: true })
-    const title = useLayout<HTMLHeadingElement>({ layout: 'position' })
-    return (
-        <div ref={panel} className={open ? 'panel open' : 'panel'}>
-            <h3 ref={title}>Details</h3>
-            {open && <p>{children}</p>}
-        </div>
-    )
-}
-```
-
-#### Motion
-
-| Field | Default | Meaning |
-| :--- | :--- | :--- |
-| `duration` | `0.35` (timing), `0.55` (spring) | Seconds. For the spring it is the perceptual duration. |
-| `delay` | `0` | Seconds. Applies to an element at rest when the change happens. A moving RAF element starts at once and keeps its speed; a WAAPI retarget follows the compositor rule below and carries no speed. |
-| `timing` | `timing.easeOut()` | A core timing function. |
-| `type` + `bounce` | `bounce` `0` | `{ type: 'spring', duration?, bounce? }` selects the physical spring; `duration` is perceptual and `bounce` lies strictly inside (−1, 1), `0` being critically damped. A layer with `timing` selects the timing kind. |
-
-The timing must be stateless and must start with a finite slope. The default `'raf'` engine needs that slope to carry a moving element's velocity into the curve; WAAPI uses the same validated timing but retargets at rest. `timing.linear()`, `timing.bezier(...)` and the CSS presets work. `timing.spring(...)` (stateful: it keeps the velocity and ends when it settles) and a bezier with `x1 = 0` and `y1 ≠ 0` throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS` as soon as you pass them. Layout's physical spring is `motion: { type: 'spring', duration, bounce }`, the same `{ duration, bounce }` as `timing.spring` (see [timing](/en/docs/core-api/timing)).
-
-A participant's `motion` is merged by kind over the `motion` of its groups, outermost first: a layer that names `type: 'spring'`, `timing` or `type: 'timing'` selects the kind, a kind switch keeps only `delay`, and `duration`, `timing` and `bounce` override within the chosen kind.
-
-For interactive layout, use the full RAF engine with an explicit physical layout spring. This is the profile used by the native-quality showcase: `engine="raf"`, `{ type: 'spring', duration: 0.5, bounce: 0.15 }`, and the explicit reduced-motion `'jump'` policy. The core `timing.spring(...)` API remains useful for authored finite timing choreography (for example presence), but it is not the physical layout profile.
-
-```tsx
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
-import type { ReactNode } from 'react'
-
-const nativeLayoutMotion = {
-    type: 'spring',
-    duration: 0.5,
-    bounce: 0.15,
-} as const
-
-export function NativeLayout({ children }: { children: ReactNode }) {
-    return (
-        <LayoutGroup
-            engine="raf"
-            motion={nativeLayoutMotion}
-            reducedMotion="jump"
-        >
-            {children}
         </LayoutGroup>
     )
 }
+```
 
-export function Row({ label }: { label: string }) {
-    // inside <NativeLayout>: the physical spring plus a row-specific delay
-    const ref = useLayout<HTMLLIElement>({ motion: { delay: 0.05 } })
-    return <li ref={ref}>{label}</li>
+`useLayout(options?)` returns a ref. It stays the same while the element stays in its group. To give the element to another ref too, pass it as `ref` in the options. An element with this ref is a **participant**.
+
+### How it works
+
+1.  **Before the change**, every render of a participant, a `LayoutGroup` or an `AnimatePresence` reads where the participants of the group are drawn. React has not changed the page yet, so this is what the user sees, with any motion that is under way.
+2.  **After the commit** and before paint, the group reads where layout put them. Every box that moved by 1 px or more starts to move.
+3.  **On each frame** the engine writes `translate` and `scale`, parents before children, and reads nothing.
+
+When it is over, the element has its real layout and your inline styles exactly as they were.
+
+An element that mounts has no place it came from: it appears where it is. Give it an entrance with [presence](/en/docs/guides/layout-presence), or let it take over from another element with a [`layoutId`](/en/docs/guides/layout-shared-elements). Nothing runs on the server, and hydration does not animate.
+
+What the engine cannot move exactly, it does not move wrongly: the element is at its place at once, and you can ask [why](#when-an-element-jumps).
+
+### How it moves
+
+`transition` takes `ani.spring(...)` or `ani.curve(...)`, and `delay` takes seconds. Both go on `useLayout` for one element or on `LayoutGroup` for all of them. Without a transition, layout moves in 0.35 seconds and eases out.
+
+```tsx
+import { ani } from '@freestylejs/ani-core/next'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+
+function Tile({ index }: { index: number }) {
+    // the spring of the group, each tile a little later
+    return <li ref={useLayout({ delay: index * 0.03 })}>{index}</li>
+}
+
+function Badge() {
+    // a way of its own
+    return (
+        <li ref={useLayout({ transition: ani.curve({ duration: 0.2, ease: 'out' }) })}>
+            New
+        </li>
+    )
+}
+
+export function Board({ order }: { order: number[] }) {
+    return (
+        <LayoutGroup transition={ani.spring({ duration: 0.5, bounce: 0.15 })}>
+            <ul>
+                <Badge />
+                {order.map((index) => (
+                    <Tile key={index} index={index} />
+                ))}
+            </ul>
+        </LayoutGroup>
+    )
 }
 ```
 
-The optional WAAPI engine is intentionally narrower, not an alternative native profile: it accepts flat `layout: 'position'` moves only and rejects shared/nested layout features. It accepts the physical spring: the native translate runs from rest for the spring's physical settle time, so it carries no analytic velocity across a retarget. Use it when compositor progress during a blocked main thread matters more than the RAF engine's full geometry contract.
+-   An element's `transition` takes the place of the group's as a whole. So does a nested group's. `delay` is on its own: an element that only says `delay` keeps the group's transition.
+-   `delay` holds back an element at rest. One that already moves turns to its new place at once.
+-   A curve must not start vertically: an `ease` such as `[0, 1, 1, 1]` throws `ANI_INVALID_OPTIONS`. An element that moves could not carry its speed into it.
+-   Options are compared by what they say, so `ani.spring({ ... })` written in the render changes nothing.
 
-### Shared elements
+### What moves
 
-This section is its own page: [Layout shared elements](/en/docs/guides/layout-shared-elements).
+| `layout` | Position | Size | For |
+| :--- | :--- | :--- | :--- |
+| `true` (default) | moves | moves | Surfaces: cards, panels, images. |
+| `'position'` | moves | is final at once | Text, icons, list rows. |
+| `'size'` | is final at once | moves | A box that grows in place. |
 
-### Resizing cards
+A size is moved with `scale`, and everything inside a scaled element is scaled with it. Text would be stretched. Make each piece that must keep its size a participant with `layout: 'position'`: it is then drawn at its own size on every frame, inside the growing card.
 
 {/* Tested example: packages/react/src/__tests__/recipes/resizing_cards.test.tsx */}
 
-A size animation scales the element, and everything inside it that is not a participant scales with it (see [Modes](#modes)). A card that grows around text therefore uses the counter-scale pattern: the surface is `layout: true`, and each piece of size-invariant content (text, an icon, a button) is its own `layout: 'position'` participant. Layout then draws the piece at its own layout size on every frame, under the card's changing scale, so glyphs are never stretched. Ani does not register descendants for you: a participant is an explicit, countable read.
-
 ```tsx
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
-import type { ReactNode } from 'react'
+import { useLayout } from '@freestylejs/ani-react/next/layout'
 
-function Card({ children }: { children: ReactNode }) {
-    const ref = useLayout<HTMLDivElement>({ layout: true, radius: true })
-    return <div ref={ref}>{children}</div>
-}
-
-function Piece({ children }: { children: ReactNode }) {
-    const ref = useLayout<HTMLParagraphElement>({ layout: 'position' })
-    return <p ref={ref}>{children}</p>
-}
-
-// <LayoutGroup><Card><Piece>Title</Piece></Card></LayoutGroup>
-```
-
-Text that is not a participant takes the card's scale for the length of the run; that is the distortion the pattern removes.
-
--   **Presence goes on an inner layer.** A presence that animates `opacity` on a `layoutId` participant takes the pair's opacity away from layout: the handoff has no crossfade, and development builds warn [`ANI_DEV_LAYOUT_PRESENCE_OPACITY`](/en/docs/errors#ani_dev_layout_presence_opacity), once per element. Put the presence on a child layer of the participant (`<div ref={presence.ref}>` inside the participant) and the warning does not appear. The Island's `Piece` is exactly this: a `layout: 'position'` participant with the press and presence effects on inner layers that contain no participant.
--   **Read cost.** Every participant costs one rect and one layout-size read in a commit's capture, and again in its flush. A card with one text participant reads four rects and four layout sizes per commit; the cost is linear in the number of participants, and `maxParticipants` bounds it. Mark the content that must keep its size, not every element.
-
-### Accessibility
-
--   **Ownership.** Layout never changes DOM order, never moves focus, and never owns `tabindex`, roles or ARIA. A keyed reorder and a re-render while an element moves keep the same element and `document.activeElement`. Give focusable content its own accessible markup; layout only animates boxes.
--   **Crossfade followers.** An exiting crossfade follower is `inert` from the first fade frame, so the pair does not expose a duplicate interactive or accessible target while it crossfades. If focus is inside a live follower (for example after you removed its `inert`), the pair is ended at once: both opacities return, the presence hold releases, the follower exits under presence alone, and `focus-in-follower` is emitted. A follower that has already finished its fade is settled the same way, so it cannot remain an invisible interactive element. The authored `inert` attribute (present or absent, and its value) is saved and restored byte for byte on reversal, unmount, abort and dispose.
--   **Focus inside the follower.** When focus is inside the exiting follower (in the flat tree, through open and closed shadow roots), the crossfade is skipped for that pair: the lead appears at its final layout, the follower exits under presence alone, and `focus-in-follower` is emitted with action `'none'` (with the development warning `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`). This also applies to a focus that arrives during a live fade or to a held follower: the pair is ended and both opacities return. Layout does not set `inert` in this case, because that would take focus away. Move focus to the new surface yourself, as part of the interaction that opened or closed it.
--   **Reduced motion.** The accessibility rules are unchanged; [reduced motion](#reduced-motion) only shortens or removes the motion.
-
-{/* Tested example: packages/react/src/__tests__/recipes/focus_rule.test.tsx */}
-
-The rule has one remedy, and it is yours: move focus in the same commit that changes the layout, so that it is already in the new surface when the change is flushed. A layout effect of the new surface does it, and the crossfade then runs with no diagnostic. Left alone, focus stays in the departing element, the pair is skipped, and the `focus-in-follower` diagnostic (see [Runtime and diagnostics](#runtime-and-diagnostics)) and [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors#ani_dev_layout_focus_in_follower) report it.
-
-```tsx
-import { useLayoutEffect, useRef } from 'react'
-import { useLayout } from '@freestylejs/ani-react/layout'
-
-function Detail({ takeFocus }: { takeFocus: boolean }) {
-    const ref = useLayout<HTMLDivElement>({ layoutId: 'hero', radius: false })
-    const close = useRef<HTMLButtonElement>(null)
-    // the commit that opens the detail: layout reads focus when it flushes
-    useLayoutEffect(() => {
-        if (takeFocus) close.current?.focus()
-    }, [takeFocus])
+export function Card({ open, body }: { open: boolean; body: string }) {
+    const card = useLayout<HTMLDivElement>({ radius: true })
+    const title = useLayout<HTMLHeadingElement>({ layout: 'position' })
+    const text = useLayout<HTMLParagraphElement>({ layout: 'position' })
     return (
-        <div ref={ref}>
-            <button type="button" ref={close}>
-                Close
-            </button>
+        <div ref={card} className={open ? 'card open' : 'card'}>
+            <h3 ref={title}>Details</h3>
+            {open && <p ref={text}>{body}</p>}
         </div>
     )
 }
 ```
 
-For keyboard and screen-reader behavior of a shared open/close, keep the trigger and the close control in the rest of your markup, and move focus when the surface opens or closes. The layout engine's part is to keep the duplicate target out of the tab order and to leave focus where it was.
+Each participant costs two reads (its rectangle and its layout size) before a change and two after it. Mark what must keep its size, not every element.
+
+### Options of an element
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `layout` | `true` | [What moves](#what-moves). |
+| `transition`, `delay` | the group's | [How it moves](#how-it-moves). |
+| `layoutId` | | One identity for several elements: [Shared elements](/en/docs/guides/layout-shared-elements). |
+| `layoutCrossfade` | `true` | Fade between this element and the one that leaves with the same `layoutId`. |
+| `layoutAnchor` | | `{ x, y }`, each 0 to 1: keep this point of the box [on the same point of its parent](#anchored-children). |
+| `layoutDependency` | | Move only when this value changes. While it stays the same, the element is at its new place at once. |
+| `layoutKey` | | What the element stands for. When it changes, the element does not come from its old place. |
+| `radius` | `true` with a `layoutId`, else `false` | Keep the corners as round as they are while the box is scaled. |
+| `promote` | `false` | Set `will-change: translate, scale` while layout moves the element, unless it has an inline `will-change` of its own. |
+| `ref` | | Another ref that is given the element. |
+
+A change of `layout`, `layoutAnchor`, `radius`, `transition` or `delay` while the element moves takes effect from where it is drawn.
 
 ### Anchored children
 
-`layoutAnchor` keeps a point of an element on the same point of its parent participant, on every frame. The parent participant is the nearest ancestor that is a participant of the same group; without one, the anchor is ignored and the element animates by its `layout` mode.
+`layoutAnchor` keeps a point of an element on the same point of its parent participant, on every frame.
 
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/layout'
+import { useLayout } from '@freestylejs/ani-react/next/layout'
 
 export function Stage({ wide }: { wide: boolean }) {
     const stage = useLayout<HTMLDivElement>()
     const dot = useLayout<HTMLDivElement>({
         layoutAnchor: { x: 0.5, y: 0.5 },
-        motion: { delay: 0.8 },
+        delay: 0.8,
     })
     return (
         <div ref={stage} className={wide ? 'stage wide' : 'stage'}>
@@ -240,79 +164,55 @@ export function Stage({ wide }: { wide: boolean }) {
 }
 ```
 
-When `wide` turns on, the stage grows. The dot's centre stays on the stage's drawn centre for the whole run, and the dot keeps its size until its own delay of 0.8 seconds has passed. If the anchor points do not coincide, the difference moves from its old to its new value on the dot's own curve.
+The stage grows, and the dot stays in its middle all the way. The dot itself grows 0.8 seconds later. The parent is the nearest participant around the element in the same group. Without one the anchor does nothing.
 
 ### Groups
 
-A participant with no `LayoutGroup` above it joins an implicit root group, one per clock and document, created on first use and disposed when its last participant leaves. All participants of a group are captured and flushed together, and share `layoutId`s.
+Participants of one group are read and moved together, and share their `layoutId`s. Without a `LayoutGroup`, all participants of the page are in one group.
 
-`LayoutGroup` renders no DOM. The outermost `LayoutGroup` owns a group; nested ones join it:
+`LayoutGroup` renders no element. The outermost one owns the group, and one inside it joins: it may say another `transition` and `delay`, and an `id`, which keeps the `layoutId`s below it apart from those of another list. The other options belong to the outermost group. In development, a nested group that sets one is told so.
 
--   `id` namespaces the `layoutId`s of the participants below it (`outer/inner/id`), so two lists with the same ids do not hand off to each other.
--   `motion` supplies defaults, merged by kind from the outermost group to the participant. A layer that names `type: 'spring'`, `timing` or `type: 'timing'` selects the kind; a kind switch keeps only `delay`; `duration`, `timing` and `bounce` override within the chosen kind. `duration` never switches the kind.
--   Group options are read from the outermost `LayoutGroup` only. A nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` in development, once per nested group.
-
-| Group option | Default | Meaning |
+| Option | Default | Meaning |
 | :--- | :--- | :--- |
-| `clock` | `defaultClock` | Drives the default `'raf'` engine and supplies reduced motion to both engines. |
-| `motion` | — | Defaults merged by kind into every participant's `motion`. |
-| `reducedMotion` | `'jump'` | See [Reduced motion](#reduced-motion). |
-| `threshold` | `1` | Pixels a box must move to animate. |
-| `maxNodes` | `300` | Visible moving elements per flush, a budget rather than a measured limit. Above it, the whole change jumps (`'capped'`); nothing animates partially. At 80 % of it, development builds warn `ANI_DEV_LAYOUT_MOVER_HEADROOM`, and `stats.lastMovers` and the diagnostics metrics show the headroom. |
-| `maxParticipants` | `2000` | Connected participants. Above it, capture and flush read nothing and the whole change jumps (`'capped'`). |
-| `retain` | `1` | Seconds a removed `layoutId` element's box stays available for a handoff. |
-| `onSnap` | — | `(element, reason) => void` for every element that jumped. The latest prop is always called; each call is isolated. |
-| `engine` | `'raf'` | `'waapi'` runs flat position moves as compositor animations, smooth while the main thread is blocked. See [Compositor engine](#compositor-engine) for what it requires. |
+| `transition`, `delay` | 0.35 s, eases out | [How its elements move](#how-it-moves). |
+| `id` | | A prefix for the `layoutId`s below. |
+| `reducedMotion` | `'jump'` | [Reduced motion](#reduced-motion). |
+| `clock` | `defaultClock` | What moves time on, and says whether the user prefers reduced motion. |
+| `threshold` | `1` | How many pixels a box has to move to be animated. |
+| `maxNodes` | `300` | How many visible elements may move at once. Above it the whole change is there at once. Development builds warn at 80 % of it. |
+| `maxParticipants` | `2000` | How many participants a group may have. Above it nothing is read and nothing moves. |
+| `retain` | `1` | Seconds for which the place of an element that left is kept for its `layoutId`. |
+| `onSnap` | | `(element, reason) => void`, told of every element that [did not move](#when-an-element-jumps). |
+| `engine` | `'raf'` | `'waapi'` lets [the browser move flat lists](#compositor-engine). |
 
-A change of `clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain` or `engine` creates a new group, and running animations jump to their end. Define these values once, outside the component, and pass the same objects on every render.
+A new `clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain` or `engine` makes a new group, and what moved is at its end. Define an object such as `{ maxDuration: 0.2 }` outside the component.
 
-### Compositor engine
-
-`engine: 'waapi'` runs each move as a browser compositor animation (`Element.animate()`), so it stays smooth while the main thread is blocked. It is for flat lists and grids whose items only change position. Every requirement below is checked; the engine never falls back silently.
-
-| Requirement | If it is not met |
-| :--- | :--- |
-| Every participant sets `layout: 'position'` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
-| No participant sets `layoutAnchor`, `layoutId` or `radius: true` | `add` / `set` throws `ANI_INVALID_OPTIONS` |
-| No participant is inside another participant | `add` / `set` throws `ANI_INVALID_OPTIONS`; a nesting that appears later in the DOM makes that element jump (`'unsupported'`) |
-| The browser supports the CSS `linear()` easing | The element jumps (`'unsupported'`) |
-
-It also behaves differently from the default `'raf'` engine:
-
--   A timing curve runs for its duration; a physical spring runs from rest for its physical settle time, not its perceptual duration.
--   A move interrupted by a new change starts again from where it is drawn, at rest: it does not keep its speed.
--   The animations run on the document timeline, not on the Ani clock, so they ignore the clock's time scale. Reduced motion is still read from the clock at each change.
--   A change made while the main thread is blocked reads the drawn position on the main thread. The compositor may have drawn further, so the element can step back by the frames the main thread missed.
--   It writes no inline style. `finish()`, `dispose()`, removing an element and reduced motion cancel its animation.
+`useLayoutGroup()` gives the controls of the nearest group. `update(fn)` runs a change of state at once and resolves with a [report](#when-an-element-jumps). `finish()` takes everything that moves to its end.
 
 ### When a change animates
 
-A commit animates when it renders a participant, a `LayoutGroup` or an `AnimatePresence` of the group, or a component that calls `useLayoutTrigger()`: rendering is when the boxes are captured. A change that renders none of them, for example a reorder in a component whose items are memoized, changes the DOM without a capture, so it does not animate. In development, the layout engine measures such a change: a participant whose layout box moved by 1 px or more with no capture is reported once per element as [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors#ani_dev_layout_uncaptured). Paint-only changes (colors, filters, a custom property feeding only paint, Ani's own `translate`/`scale`/`opacity` writes) cannot move a layout box and never warn; held elements are excluded.
+The boxes are read as a participant, a `LayoutGroup`, an `AnimatePresence` or a caller of `useLayoutTrigger()` renders. A commit that renders none of them changes the page unseen, so it does not animate. This happens when the items are memoized and only their parent renders. Development builds notice it: [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors).
 
-Three fixes:
+Any one of these repairs it:
 
--   Call `useLayoutTrigger()` in the component that owns the state. It captures in that component's render and flushes after its commit, without rendering a participant.
--   Put the `LayoutGroup` inside the component that owns the state. Every render of that component renders the group.
--   Wrap an imperative change in `useLayoutGroup().update(fn)`. It captures, runs `fn` inside `flushSync`, and flushes.
+-   Put the `LayoutGroup` inside the component that owns the state.
+-   Call `useLayoutTrigger()` in that component.
+-   Make the change inside `useLayoutGroup().update(...)`.
 
 ```tsx
-import { useLayout, useLayoutGroup } from '@freestylejs/ani-react/layout'
+import { useLayout, useLayoutTrigger } from '@freestylejs/ani-react/next/layout'
 import { memo, useState } from 'react'
 
 const Tile = memo(function Tile({ label }: { label: string }) {
-    const ref = useLayout<HTMLLIElement>({ layout: 'position' })
-    return <li ref={ref}>{label}</li>
+    return <li ref={useLayout({ layout: 'position' })}>{label}</li>
 })
 
 export function Board({ initial }: { initial: string[] }) {
     const [labels, setLabels] = useState(initial)
-    const layout = useLayoutGroup()
-    const reverse = () => {
-        void layout.update(() => setLabels((list) => [...list].reverse()))
-    }
+    useLayoutTrigger() // the tiles do not render again: this component says so
     return (
         <>
-            <button type="button" onClick={reverse}>
+            <button type="button" onClick={() => setLabels([...labels].reverse())}>
                 Reverse
             </button>
             <ul>
@@ -325,257 +225,181 @@ export function Board({ initial }: { initial: string[] }) {
 }
 ```
 
-`useLayoutGroup()` returns the nearest group's controls (the implicit root's when there is no `LayoutGroup`):
-
--   `update(fn)` resolves with the [report](#when-an-element-jumps) of the change.
--   `finish()` jumps every running animation of the group to its end.
-
-Under `StrictMode`, the replayed renders, effects and ref callbacks keep one group and each participant's captured box. Transitions, deferred values and Suspense work as well: a render that React restarts in a later task captures again.
-
-#### Transactions and intrinsic size
-
-A capture is historical evidence for one commit, not a promise to interpolate every future browser reflow. Use `useLayoutGroup().update(fn)` for an otherwise invisible mutation that must belong to a layout transaction. A participant mounted during the same live capture is baselined through the typed post-mount lifecycle; in the vanilla API this is `captureAdded(element)`. It measures only that newly registered element, only while the existing capture is still live, and never refreshes or un-ages a capture.
-
-Image decode, font swap and external resize can change intrinsic geometry without a participant, `LayoutGroup` or presence owner rendering in the changing commit. Reserve the geometry when possible (explicit dimensions or `aspect-ratio` for media), or wrap the stateful size change in an explicit layout transaction. A `ResizeObserver` notification is not a historical before-picture, so observing a size change after it happened cannot reconstruct B truthfully.
+**Images and fonts.** An image that loads or a font that swaps moves the page with no render at all. Reserve the space with `width` and `height` or `aspect-ratio`. A `ResizeObserver` comes too late to know where things were.
 
 #### Mount, then raise
 
 {/* Tested example: packages/react/src/__tests__/recipes/mount_then_raise.test.tsx */}
 
-A participant that mounts already in its final place appears there: it has no before-box, so there is nothing to animate from (nothing is reported; see [Shared elements](/en/docs/guides/layout-shared-elements) for a handoff, which has one). There is no `layoutEnter` option, by decision: an entrance is either two layout runs or a presence enter.
-
--   **Two flushes.** Mount the participant at rest, then raise it in a later commit. The second commit moves a box that was captured, so it animates like any other change.
--   **`useLayoutTrigger`.** When the state that raises it lives in a component that renders no participant, call [`useLayoutTrigger()`](#when-a-change-animates) there, or the raising commit has no capture and does not animate.
--   **A presence `enter`.** When the entrance needs no layout run, give the element a presence with `initial` and `enter`: it starts from the `initial` pose on its first render and animates to rest, and layout is not involved.
+An element that mounts in its final place appears there. For an entrance, either mount it at rest and move it in a later commit, or give it a [presence](/en/docs/guides/layout-presence) whose `enter` brings it in without layout.
 
 ```tsx
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
+import { useLayout } from '@freestylejs/ani-react/next/layout'
 
+// first <Sheet raised={false} />, and in a later commit <Sheet raised={true} />
 function Sheet({ raised }: { raised: boolean }) {
     const ref = useLayout<HTMLDivElement>({ layout: 'position' })
-    return <div ref={ref} className={raised ? 'sheet sheet-raised' : 'sheet'} />
+    return <div ref={ref} className={raised ? 'sheet raised' : 'sheet'} />
 }
-
-function Screen({ raised }: { raised: boolean }) {
-    return (
-        <LayoutGroup>
-            <Sheet raised={raised} />
-        </LayoutGroup>
-    )
-}
-
-// first commit: <Screen raised={false} /> (the sheet appears at rest)
-// a later commit: <Screen raised={true} /> (the sheet animates up)
 ```
-
-### Presence
-
-This section is its own page: [Layout presence](/en/docs/guides/layout-presence).
-
-### Styles on a participant
-
-The ownership matrix, the composition rule and the development check are their own page: [Who writes what](/en/docs/guides/who-writes-what).
 
 ### Interruption
 
-With the default `'raf'` engine, a change while elements are moving does not wait for them and does not restart them from scratch. Each element whose target moved starts its new animation from where it is drawn, with its current velocity, and skips its `delay`. Elements whose target did not move keep their running animation untouched, so an unrelated re-render cannot restart anything. A change of `layoutId`, `layoutCrossfade` or `layoutDependency` alone never restarts a running animation. With `'waapi'`, the compositor-engine rule above applies instead: a retarget starts from where it is drawn, at rest.
+A change while elements move does not wait. Each element with a new place goes there from where it is drawn, as fast as it moves. One whose place did not change goes on undisturbed, so a render that has nothing to do with it restarts nothing.
 
-For `'raf'`, the carried velocity bends the start of the new curve and fades out by its end. It keeps the motion continuous; it is not spring physics.
+A spring takes the speed up as a spring does. A curve is bent at its start by the speed and is itself again at its end.
 
-### Direct manipulation
+### Styles on a participant
 
-This section is its own page: [Layout direct manipulation](/en/docs/guides/layout-direct-manipulation).
+Layout owns `translate` and `scale` while it moves an element. Your own values of them are kept and given back. `transform` is yours, and so are `useAni` and presence, which write it. A CSS transition of `translate`, `scale` or `all` would animate what layout writes, so such an element does not move: use `transition: background-color 0.2s`, or `transition-colors` in Tailwind. The whole table is in [Who writes what](/en/docs/guides/who-writes-what).
 
 ### Reduced motion
 
-The preference comes from the group's clock (by default `matchMedia('(prefers-reduced-motion: reduce)')`) and is read at every flush, so a change applies at the next commit, also to elements that are still moving.
+The preference is read from the group's clock at every change.
 
-| `reducedMotion` | Behavior |
+| `reducedMotion` | What happens |
 | :--- | :--- |
-| `'jump'` (default) | Nothing animates. Running animations finish at once; RAF leaves no clock subscription and WAAPI leaves no browser animation. The report's status is `'reduced'`. |
-| `{ maxDuration }` | Delay and duration are scaled down so that each animation fits in `maxDuration` seconds. Shorter ones are untouched. |
-| `'ignore'` | Animations play in full. |
+| `'jump'` (default) | Nothing moves. What was moving is at its end. |
+| `{ maxDuration }` | Delay and duration are cut to fit into `maxDuration` seconds. Shorter motions stay as they are. |
+| `'ignore'` | Everything moves in full. |
+
+Presence has the same option: `usePresence(motion, { reducedMotion })`. See [Reduced motion](/en/docs/guides/reduced-motion).
+
+### Accessibility
+
+Layout never reorders the page, never moves focus, and never sets `tabindex`, roles or ARIA. A keyed reorder keeps the same element and its focus.
+
+In a crossfade between two elements with one `layoutId`, the one that leaves is `inert` from the first frame, so there is one thing to press and to read. Your own `inert` is given back as it was.
+
+{/* Tested example: packages/react/src/__tests__/recipes/focus_rule.test.tsx */}
+
+**Focus stays where it is, unless you move it.** If focus is inside the element that leaves, layout does not make it `inert`, because that would take the focus away. The two do not crossfade: the new element is at its place, and the old one leaves by its presence alone. Development builds say [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors). Move focus in the commit that opens the new surface, and the crossfade runs:
 
 ```tsx
-import { LayoutGroup } from '@freestylejs/ani-react/layout'
-import type { ReactNode } from 'react'
+import { useLayout } from '@freestylejs/ani-react/next/layout'
+import { useLayoutEffect, useRef } from 'react'
 
-// defined once: a new object on every render would create a new group
-const reducedMotion = { maxDuration: 0.2 }
-
-export function App({ children }: { children: ReactNode }) {
-    return <LayoutGroup reducedMotion={reducedMotion}>{children}</LayoutGroup>
+function Detail() {
+    const ref = useLayout<HTMLDivElement>({ layoutId: 'hero' })
+    const close = useRef<HTMLButtonElement>(null)
+    useLayoutEffect(() => close.current?.focus(), [])
+    return (
+        <div ref={ref}>
+            <button type="button" ref={close}>
+                Close
+            </button>
+        </div>
+    )
 }
 ```
 
-Presence has its own `reducedMotion` option (`usePresence(motion, { reducedMotion })`), with the same policies and the same `'jump'` default. See [Reduced motion](/en/docs/guides/reduced-motion) for how the preference is read and tested.
+### Compositor engine
+
+`engine: 'waapi'` hands each move to the browser, which goes on drawing it while the main thread is busy. It is for flat lists and grids whose items only change place. Everything else is for the default engine.
+
+-   Every participant says `layout: 'position'` and none says `layoutAnchor`, `layoutId` or `radius: true`. No participant is inside another. Otherwise adding it throws `ANI_INVALID_OPTIONS`.
+-   The browser has to know the CSS easing `linear()`. Without it the elements are at their places at once (`'unsupported'`).
+-   A change under way starts again from where the element is drawn, but at rest: the speed is lost.
+-   The motion runs on the document's time, so the clock's `timeScale` does not reach it.
+-   After a blocked main thread, a new change can step the element back by the frames that were missed.
+-   No inline style is written.
 
 ### When an element jumps
 
-Anything the engine cannot animate exactly jumps to its final layout. Each change resolves a report, `{ status, snapped }`, from `useLayoutGroup().update(fn)` or the vanilla `flush()`. Every element that jumped is listed in `snapped` and passed to `onSnap`.
+`useLayoutGroup().update(fn)` and the vanilla `flush()` and `update()` resolve with `{ status, snapped }`. They never reject. `snapped` lists each element that was put at its place without moving, and why. `onSnap` is told the same.
 
-| Condition | Effect | Reason |
-| :--- | :--- | :--- |
-| Both boxes are outside the viewport (plus 10 %) | That element jumps, and does not count toward `maxNodes` | `'culled'` |
-| More than `maxNodes` visible elements move, or more than `maxParticipants` are connected | The whole change jumps | `'capped'` |
-| `rotate` or skew; a non-participant ancestor that rotates, skews or scales; a CSS transition or animation on `translate`/`scale`; zero size; `display: contents` or `inline`; a size change beyond 50×; a spring settling after 10 s | That element and its participants jump | `'unsupported'` |
-| No valid capture: none was taken, or it aged past a frame (taken in an earlier task's frame, or inside an animation frame) | Elements appear at their final layout; running animations keep going, moved with their layout. Elements that may have jumped by `threshold` or more are listed | `'stale'` |
-| Reduced motion with `'jump'` | Everything jumps | `'reduced'` |
-| The layout runtime's kill switch is on | Every mover jumps, at the next flush and synchronously while running | `'disabled'` |
-| An internal exception aborts a flush or frame | Every owned declaration and the crossfade follower's `inert` are restored byte-identically, holds release, listeners and markers disarm, and every affected element is listed | `'failed'` |
-
-`'unsupported'`, `'capped'` and `'stale'` print one coded development warning per element (or per group for a group-wide condition), naming the cause: `ANI_DEV_LAYOUT_UNSUPPORTED`, `ANI_DEV_LAYOUT_MOVER_CAP` / `ANI_DEV_LAYOUT_PARTICIPANT_CAP`, `ANI_DEV_LAYOUT_STALE`. `'culled'`, `'reduced'`, `'disabled'` and `'failed'` stay silent, except that a reduced-motion release or residual that no path can fit warns once (`ANI_DEV_LAYOUT_REDUCED_NO_FIT`); `'failed'` is reported through `internal-error`.
-
-| `status` | When |
+| Reason | Cause |
 | :--- | :--- |
-| `'failed'` | An internal exception aborted the run; styles and `inert` are restored and every affected element is listed as `'failed'`. |
-| `'disposed'` | The group was disposed or unmounted, or every element of the change was removed. Inline styles are restored. |
-| `'disabled'` | The runtime's kill switch was on. |
-| `'capped'` | More than `maxNodes` visible elements moved, or more than `maxParticipants` are connected: everything jumped. |
-| `'interrupted'` | A later change retargeted one of its elements. Its other elements keep running. |
-| `'ended'` | Every element of the change settled, or `finish()` was called. |
-| `'reduced'`, `'stale'` | Everything jumped (reduced motion), or the change had no valid capture and nothing animated. |
+| `'culled'` | The element is out of sight before and after the change. |
+| `'capped'` | More than `maxNodes` visible elements would move, or there are more than `maxParticipants`. |
+| `'unsupported'` | A rotation or a skew, an ancestor that is no participant and is scaled, rotated or skewed, a CSS transition or animation of `translate` or `scale`, no size, `display: inline` or `contents`, a size that grows or shrinks more than 50 times, or a spring that needs more than 10 seconds. |
+| `'stale'` | Nobody read the page before the change, or a frame passed since. |
+| `'reduced'` | The user prefers reduced motion. |
+| `'disabled'` | [The switch](#runtime-and-diagnostics) is off. |
+| `'failed'` | An error inside the engine. Every style is as you wrote it. |
+
+`'unsupported'`, `'capped'` and `'stale'` warn once in development, with the cause.
+
+| Status | Meaning |
+| :--- | :--- |
+| `'ended'` | Every element has settled. |
+| `'interrupted'` | A later change sent one of them elsewhere. |
 | `'no-change'` | Nothing moved. |
-
-Statuses resolve in exactly that order (§9.3); `'reduced'`, `'stale'` and `'no-change'` apply only when no track ran.
-
-`'stale'` has exactly one meaning: no valid measurement of what was presented (no capture, or a capture that aged past a frame). A flush with a valid capture never reports it, whatever scrolled between the two reads. A scroll is measured, not a snap reason; `'stale'` is not an inner-scroll degradation.
+| `'reduced'`, `'stale'`, `'capped'`, `'disabled'`, `'failed'` | As above, for the whole change. |
+| `'disposed'` | The group or all the elements of the change are gone. |
 
 ### Runtime and diagnostics
 
-`layoutRuntime` is a module singleton from `@freestylejs/ani-layout`:
+`layoutRuntime` is one object for the page. It is a switch for all layout motion, and it tells of everything that went another way than planned, in production too.
 
 ```ts
-import { layoutRuntime } from '@freestylejs/ani-layout'
+import { layoutRuntime } from '@freestylejs/ani-layout/next'
 
-const stop = layoutRuntime.onDiagnostic((event) => console.log(event))
+const stop = layoutRuntime.onDiagnostic((event) => {
+    console.log(event.code, event.element, event.metrics)
+})
 
-// remote config: stop every layout motion on the page now
-layoutRuntime.setMode('snap')
-
-// later: plan normally from the next flush
+layoutRuntime.setMode('snap') // from now on everything is at its place at once
 layoutRuntime.setMode('animate')
 stop()
 ```
 
-The kill switch is synchronous in every explicit and implicit group: live tracks finish at identity with their styles restored, P3 crossfade/presence holds finish as a completed fade, drive holds are invalidated and restored, and pending reports resolve `'disabled'` with reason `'disabled'`. Later movers snap `'disabled'`. It is distinct from reduced motion.
+`setMode('snap')` works at once: what moves is at its end, held elements are let go, and reports resolve `'disabled'`.
 
-`onDiagnostic` returns an unsubscribe. Payloads are built only when a listener exists, so the stream costs nothing when unused; it also works in production builds. Every listener runs after the engine's state is consistent, each inside its own `try`. A throwing listener is reported as `callback-error` to the other listeners only, never back to itself and never recursively, and is rethrown asynchronously in development. `onSnap` runs after the flush's diagnostics and is isolated the same way. A capture begun inside a clock frame warns `ANI_DEV_LAYOUT_IN_FRAME_CAPTURE` at capture; the flush that consumes the aged capture emits one `capture-aged` event per reported node (or one element-less event when none is reported).
+An event has a `code`, the `scope` (a number for the group), the `engine`, the `action` it led to, and `metrics` such as how many elements moved and how many boxes were read. `element` and `reason` are there where they apply. The type is [`LayoutDiagnostic`](/en/docs/reference/layout). Without a listener nothing is collected. A listener that throws disturbs neither the engine nor the other listeners.
 
-```ts
-import type { SnapReason } from '@freestylejs/ani-layout'
-
-interface LayoutDiagnostic {
-    readonly version: 1
-    readonly code:
-        | 'capture-less-flush'
-        | 'capture-aged'
-        | 'measurement-unsupported'
-        | 'unsupported-geometry'
-        | 'handoff-scroll-active'
-        | 'spring-timeout'
-        | 'participant-cap'
-        | 'mover-cap'
-        | 'document-mismatch'
-        | 'runtime-disabled'
-        | 'focus-in-follower'
-        | 'drive-rejected'
-        | 'reduced-no-fit'
-        | 'callback-error'
-        | 'internal-error'
-    readonly scope: number // stable per group for the page's lifetime
-    readonly run: number | null
-    readonly engine: 'raf' | 'waapi'
-    readonly action: 'none' | 'snap' | 'enter' | 'finish' | 'abort'
-    readonly element?: HTMLElement
-    readonly reason?: SnapReason
-    readonly metrics: {
-        readonly participants: number
-        readonly rectReads: number
-        readonly styleReads: number
-        readonly springSettleMs: number | null
-        readonly movers: number // visible movers this flush planned (0 outside a flush)
-        readonly maxNodes: number // the group's mover budget; headroom = maxNodes - movers
-    }
-    readonly error?: unknown
-}
-```
-
-Development warnings use one coded channel: `[ANI_DEV_…] message <docs url>`, printed once per (code, element), or per handle, group or document for a warning that concerns no single element. Each code has an entry in the [error reference](/en/docs/errors). Production builds print nothing to the console; the diagnostics stream above is the production channel. The development checks (an uncaptured layout change, a foreign write of an owned property in a form with no author path, a non-translating ancestor transform, a viewport-fixed descendant inside a participant) read outside `stats`, so production read counts are unchanged.
-
-A flush and every frame callback run inside one transactional boundary. On an internal exception the engine restores every owned declaration and the crossfade follower's `inert` byte-identically, cancels browser animations, clears pending writes, invalidates holds, releases presence holds, disarms the frame marker and listeners, stops the clock subscription, resolves every affected report `'failed'` and emits `internal-error` with action `'abort'`. A failed report lists only the participants the transaction touched and the affected run nodes; the style and `inert` restore remains conservative for the whole scope. `flush()` never rejects.
-
-`focus-in-follower` is a diagnostic, not a jump: no element is added to `snapped` and `onSnap` is not called (development builds also warn `ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`). It is emitted when the crossfade is skipped because focus is inside the exiting follower (see [Accessibility](#accessibility)).
-
-Invalid options (an unknown key, a negative duration, an anchor outside 0–1, a stateful timing) throw a `TypeError` or `RangeError` with the code `ANI_INVALID_OPTIONS` when they are passed, never inside a frame.
-
-### Limits
-
--   The default `'raf'` layout engine runs on the main thread, on Ani's clock, so it does not advance on screen while the main thread is blocked. The optional [WAAPI engine](#compositor-engine) is the gated compositor-smooth exception.
--   The drive seam ([Direct manipulation](/en/docs/guides/layout-direct-manipulation)) is layout's side only: pointer
-    capture, `pointerId`, velocity estimation, `touch-action` and cancel reasons belong to the
-    gesture (`@freestylejs/ani-gesture` or your own pointer code); key bindings and announcements
-    are your component's. A re-render during a track is not a drive hold.
--   Capture reads the DOM during render. These are reads only, but when styles changed since the last layout they force one.
--   A change that renders no participant, `LayoutGroup`, `AnimatePresence` or `useLayoutTrigger()` caller does not animate (see [When a change animates](#when-a-change-animates)).
--   A held element re-laid out by a fraction of a pixel is drawn within 1 CSS px of its held point (integer layout offsets; once per re-layout, no accumulation).
--   Text inside an element that scales is re-rasterized and can look soft until the animation ends. Use `layout: 'position'` on text.
--   A change of your own `translate` or `scale` during a run applies when the run ends, as one jump.
--   A presence `transform` that animates during a layout run moves the element and its participants on top of their layout motion.
--   A size channel whose carried velocity would take it below one pixel loses that part of the velocity; the channel still reaches its target.
--   Not supported: 3D transforms, rotation and skew, SVG and inline elements, pointer capture and velocity estimation (`@freestylejs/ani-gesture` or your own pointer code owns those; layout provides the drive seam), scroll-linked layout without a scroll driver, shadow correction and curved paths.
+Warnings in the console exist in development builds only. Each has a code and [a section of its own](/en/docs/errors).
 
 ### Vanilla API
 
-Without React, `createLayoutGroup` from `@freestylejs/ani-layout` gives the same engine. You call the capture and the flush.
+Without a framework you say when the page changes.
 
 ```ts
-import { createLayoutGroup } from '@freestylejs/ani-layout'
+import { ani } from '@freestylejs/ani-core/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout/next'
 
 const list = document.querySelector<HTMLUListElement>('#list')!
-const group = createLayoutGroup({ motion: { duration: 0.3 } })
+const group = createLayoutGroup({ transition: ani.spring({ duration: 0.4 }) })
 
-const removes = [...list.querySelectorAll<HTMLLIElement>('li')].map((item) =>
+for (const item of list.querySelectorAll('li')) {
     group.add(item, { layout: 'position' })
-)
+}
 
-// capture → mutate → flush
 const report = await group.update(() => {
     list.prepend(list.lastElementChild!)
 })
+console.log(report.status) // 'ended'
 
-// or the same three steps yourself
+// the same in steps
 group.capture()
-list.append(list.firstElementChild!)
+list.prepend(list.lastElementChild!)
 await group.flush()
 
-for (const remove of removes) remove()
 group.dispose()
 ```
 
-| Member | Meaning |
+| Member | What it does |
 | :--- | :--- |
-| `add(element, options?)` | Registers a participant and returns an idempotent remove function that restores its styles. |
-| `set(element, options)` | Replaces a participant's options. |
-| `capture()` | Reads the boxes before a change, where they are drawn. Repeated calls in the same task reuse the reading; a call in a later task reads again. The reading is valid until the next frame. |
-| `captureAdded(element)` | Typed post-mount lifecycle port for a newly registered participant in the same live capture. Reads that element once without re-reading existing participants; it is a no-op when no valid capture/registration exists and never refreshes an aged capture. |
-| `flush()` | Reads the boxes after the change and starts the animations. Resolves the report. |
-| `update(mutate)` | `capture()`, `mutate()`, `flush()`. A throwing `mutate` discards the capture and rethrows. |
-| `take(element)` | Starts a direct-manipulation hold and returns its handle; see [Direct manipulation](/en/docs/guides/layout-direct-manipulation). |
-| `finish()` | Jumps every running animation to its end. |
-| `dispose()` | Cancels everything and restores every style the group wrote. `disposed` is `true` afterwards. |
-| `stats` | `{ captures, reads, rects, offsets, styles, layoutOffsets, probes, parents, tracks, holds, lastMovers }`: `reads` is `rects + offsets + styles + layoutOffsets` (rects, layout-size pairs, computed styles and held rebase/support reads); `probes` counts the one-time scroll-anchoring probe, `parents` the `offsetParent` reads of the viewport-fixed test; `lastMovers` the visible movers the last flush planned. Development checks read outside `stats`. |
+| `add(element, options?)` | Makes the element a participant. Returns a function that takes it out and gives its styles back. |
+| `set(element, options)` | Gives a participant other options. |
+| `update(change)` | `capture()`, the change, `flush()`. If the change throws, so does `update`. |
+| `capture()` | Reads where the participants are drawn. Good until the next frame, so call it in the task of the change. |
+| `captureAdded(element)` | Reads one participant that was added after `capture()` in the same task. For adapters that mount elements. |
+| `flush()` | Reads where layout put them, and moves them. |
+| `take(element)` | Gives the element to a finger: [Direct manipulation](/en/docs/guides/layout-direct-manipulation). |
+| `finish()` | Takes everything that moves to its end. |
+| `dispose()` | Ends the group and gives every style back. `disposed` is `true` from then on. |
+| `stats` | Counts of what was read, and of what moves now. |
 
-`createLayoutGroup(options?)` takes the group options of the table in [Groups](#groups) plus `motion`. `createPresence(element, motion, options?)` is the presence handle behind `usePresence`: `enter()`, `exit()` and `dispose()` (the read-only `disposed` is `true` afterwards). For a vanilla handle, the exit and watchdog use `options.clock` or `defaultClock`. Pass a layout group’s clock explicitly to share it. A participant inside an exiting presence element takes part in a `layoutId` crossfade.
+The options are those of [an element](#options-of-an-element) and of [a group](#groups), without `ref` and `id`. `createPresence` is the vanilla form of [presence](/en/docs/guides/layout-presence#without-a-framework).
 
-`layoutRuntime` and its `LayoutDiagnostic` payload are exported from `@freestylejs/ani-layout`; see [Runtime and diagnostics](#runtime-and-diagnostics).
+### View transitions
 
-### View Transitions
-
-For discrete swaps such as route changes, use the browser's View Transitions instead:
+When one page takes the place of another, the browser can blend two pictures of it. `viewTransition` runs a change inside such a transition.
 
 ```ts
-import { shareElement, viewTransition } from '@freestylejs/ani-layout'
+import { ani } from '@freestylejs/ani-core/next'
+import { shareElement, viewTransition } from '@freestylejs/ani-layout/next'
 
 const hero = document.querySelector<HTMLElement>('#hero')!
 const unshare = shareElement(hero, 'hero-42')
@@ -584,45 +408,27 @@ const result = await viewTransition(
     () => {
         document.body.classList.toggle('detail')
     },
-    { share: ['hero-42'], motion: { duration: 0.3 } }
+    {
+        share: ['hero-42'],
+        transition: ani.curve({ duration: 0.3, ease: 'out' }),
+    }
 )
 unshare()
 ```
 
--   `viewTransition` runs the update exactly once in every path and resolves `'finished'`, `'skipped'`, `'interrupted'`, `'yielded'`, `'unsupported'` or `'reduced'`.
--   Only the ids in `share` get a `view-transition-name`, and only for this transition.
--   Without browser support the update runs without a transition and resolves `'unsupported'`.
--   `retimeViewTransition(motion, names?)` retimes the browser's transition animations.
+-   The change runs exactly once, whatever happens. Without support in the browser it runs plainly, and the result is `'unsupported'`.
+-   `transition` takes an `ani.curve(...)`, kept between 0.1 and 0.5 seconds. A spring throws: the browser plays the motion.
+-   Only elements named in `share` are given a `view-transition-name`, and only for this transition.
+-   `retimeViewTransition(curve, names?)` gives the transition under way another curve.
 
-Use layout animation, not View Transitions, for reorders, accordions, toasts and anything that can be interrupted.
+A view transition cannot be interrupted smoothly and shows pictures, not live elements. For lists, accordions, toasts and anything a user may turn back, use layout.
 
-### Migrating from the 0.1 surface
+### Limits
 
-The old 0.1.0 surface was never published; 0.2.0 replaces it with no shim, alias, compatibility
-layer or bridge. Code written against the earlier surface must change:
+-   The default engine runs on the main thread. While that is blocked, nothing moves.
+-   Text in a scaled element is drawn anew by the browser and can look soft until it is over. Give text `layout: 'position'`.
+-   A change of your own `translate` or `scale` during a motion shows when it is over.
+-   Not animated: 3D transforms, rotation, skew, SVG and inline elements, shadows, curved paths.
+-   The tests run in Chromium and WebKit on a computer. No claim is made here about a real iPhone or iPad.
 
--   **No page boxes.** The old surface assumed page coordinates and scroll markers. Each flush now
-    plans in its own view space and moves kept tracks by their rest displacement. There is no
-    `layoutScroll` or `layoutRoot`; a scroll is measured, not a stale trigger.
--   **No inner-scroll `'stale'`.** `'stale'` now means only "no valid before-box". A flush with a
-    valid capture never produces it, whatever scrolled between capture and flush.
--   **No field-by-field merge.** Motion layers merge by kind (timing or spring), outermost first;
-    `duration` never switches the kind. See [Motion](#motion).
--   **No legacy bridge.** `LayoutSnapshot` and `play(snapshot)` are gone: use `capture()` and
-    `flush()`, or `update(mutate)`. `capture()` returns nothing, `update()` takes no `motion`
-    argument, and `active` is removed. `LayoutResult` is now `LayoutReport` (`{ status, snapped }`).
-    `layout: 'box'` and `'preserve-aspect'` are removed (`layout: true` is the old box mode;
-    `radius: true` keeps corners). `LayoutParticipantOptions` is `LayoutOptions`. `maxAnimated` is
-    `maxNodes`; `maxBoxes`, `onError`, `deps`, `LayoutConfig` and `supportsFlip` are removed
-    (`onError` is `onSnap`). `layout` now defaults to `true`, not `'position'`, so size animates
-    unless you ask for `'position'`. In React, `useLayout` accepts all `LayoutOptions`,
-    `useLayoutGroup().update()` resolves `LayoutReport`, `useLayoutDrive` is new, and there is no
-    snapshot API, `play()`, `deps` or facade.
-
-### Release status and evidence
-
-Ani claims what its current gates prove: the deterministic browser rows of the layout contract in Chromium and WebKit (Firefox runs nightly for the scroll-anchoring fallback and is advisory elsewhere), and the unit suites. It makes no iOS-device or Mobile Safari claim: the device qualification record is BLOCK until real-device presentation and input evidence exists. Production-mode browser proxies are wall-clock evidence that advises; they bundle the package sources with production defines until they run against the packed artifact, and they say so in their output.
-
-The layout bench's cost rows are wall-clock evidence and advise. They decide only on the pinned instrument, whose OS has since been updated, so cost reports are advisory until it is re-pinned. A report with a mismatched fingerprint, a skipped scene, a missing metric or a weakened tolerance is not a pass.
-
-See the live [Layout Showcase](/en/docs/showcase/layout).
+See it move in the [layout showcase](/en/docs/showcase/layout).

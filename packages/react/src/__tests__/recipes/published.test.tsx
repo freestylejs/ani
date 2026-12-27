@@ -6,7 +6,7 @@
 // frame loop under the default clock. There is no second copy of a recipe in this file: a change to
 // a published fence is a change to what runs, and a recipe broken on its page fails here.
 //
-//   drag-and-handoff   a Pan holds a participant through layout while a follower lifts it
+//   drag-and-handoff   a Pan holds a participant through layout while a value lifts it
 //   presence-exit      a hand-written exit is released on the group clock
 //   spring-retarget    a play over a running spring carries its velocity
 //   detent-sheet       a sheet with detents, committed and released in one task
@@ -15,10 +15,11 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
+import * as coreNext from '@freestylejs/ani-core/next'
 import * as testing from '@freestylejs/ani-core/testing'
 import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout'
+import * as layout from '@freestylejs/ani-layout/next'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -40,8 +41,8 @@ import {
     type Modules,
     runFence,
 } from '../../../../core/src/__tests__/docs/fence_runner'
-import * as reactAni from '../../index'
-import * as reactLayout from '../../layout/index'
+import * as reactNext from '../../next/index'
+import * as reactLayout from '../../next/layout/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -52,10 +53,12 @@ const PAGES = 'packages/web/content/docs/recipes'
 
 const PUBLIC: Modules = {
     '@freestylejs/ani-core': core,
+    '@freestylejs/ani-core/next': coreNext,
     '@freestylejs/ani-core/testing': testing,
     '@freestylejs/ani-gesture': gesture,
-    '@freestylejs/ani-layout': layout,
-    '@freestylejs/ani-react/layout': reactLayout,
+    '@freestylejs/ani-layout/next': layout,
+    '@freestylejs/ani-react/next': reactNext,
+    '@freestylejs/ani-react/next/layout': reactLayout,
     react: React,
     'react/jsx-runtime': jsxRuntime,
 }
@@ -96,7 +99,7 @@ async function settle(frames: number): Promise<void> {
 const warned = (spy: { mock: { calls: unknown[][] } }): string[] =>
     spy.mock.calls.map((call) => String(call[0]))
 
-// ------------------------------------------------------------------ drag, follow, layout handoff
+// ------------------------------------------------------------------ drag, lift, layout handoff
 
 describe('drag-and-handoff.mdx: the published drag recipe', () => {
     const page = `${PAGES}/drag-and-handoff.mdx`
@@ -123,7 +126,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
             'exports.scope = { group, lift, pan, card, board, hold: () => hold }'
         ).scope as {
             group: layout.LayoutGroup
-            lift: core.Follower<{ lift: number }>
+            lift: coreNext.AniValue<{ translateY: number }>
             pan: gesture.Pan
             card: HTMLElement
             board: HTMLElement
@@ -132,7 +135,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
         return { ...scope, warn }
     }
 
-    it('moves with the finger, lifts, and lands at the new slot with the follower at rest', async () => {
+    it('moves with the finger, lifts, and lands at the new slot with the lift at rest', async () => {
         const s = start()
         const f = finger()
         const transforms = new Set<string>()
@@ -151,7 +154,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
         }
         const held = s.card.getBoundingClientRect()
         expect(held.x).toBeCloseTo(20 + 60, 0) // the finger's travel, layout's property
-        expect(held.y).toBeLessThan(20) // lifted by the follower, the engine's property
+        expect(held.y).toBeLessThan(20) // lifted by the value, the engine's property
         expect(held.y).toBeGreaterThan(20 - 8 - 1e-6)
         expect(
             [...transforms].every((v) => v === '' || /^translateY\(/.test(v))
@@ -192,7 +195,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
         expect(s.card.getBoundingClientRect().x).toBeCloseTo(20, 3)
         expect(s.card.style.translate).toBe('')
         expect(s.lift.status).toBe('IDLE')
-        expect(s.lift.target.lift).toBe(0)
+        expect(s.lift.target.translateY).toBe(0)
     })
 
     it('a press that fails to recognize (a tap) leaves no hold and no raised pose', async () => {
@@ -204,7 +207,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
         f.up(s.card, 60, 60) // lifted without travel: Pan fails
         await settle(80)
         expect(s.hold(), 'no hold survives the failed press').toBeNull()
-        expect(s.lift.target.lift).toBe(0)
+        expect(s.lift.target.translateY).toBe(0)
         expect(s.lift.status).toBe('IDLE')
         expect(s.group.stats.holds).toBe(0)
         expect(s.card.getBoundingClientRect().x).toBeCloseTo(20, 3)
@@ -305,26 +308,24 @@ describe('spring-retarget.mdx: the published retarget recipe', () => {
         expect(carried).toBeGreaterThan(0.65 * incoming)
     })
 
-    it('a timeline seeded to rest does not carry it (the control the page names)', () => {
+    it('a retarget told to leave at rest does not carry it (the control the page names)', () => {
         const manual = testing.createManualClock()
-        const spring = core.timing.spring({ duration: 0.8, bounce: 0.2 })
-        const timeline = core.rafTimeline(
-            core.ani({ to: { x: 100 }, duration: 4, timing: spring }),
-            { clock: manual.clock }
+        const dot = coreNext.ani.value(
+            { x: 0 },
+            {
+                clock: manual.clock,
+                transition: coreNext.ani.spring({ duration: 0.8, bounce: 0.2 }),
+            }
         )
-        void timeline.play({ from: { x: 0 } })
+        dot.to({ x: 100 })
         manual.frames(12, 16)
-        const incoming = timeline.velocity?.x ?? 0
-        void timeline.play({
-            from: timeline.value ?? { x: 0 },
-            keyframes: [{ x: -50 }],
-            velocity: { x: 0 },
-        })
+        const incoming = dot.velocity.x
+        dot.to({ x: -50 }, { velocity: { x: 0 } })
         manual.frame(16)
-        expect(
-            Math.abs((timeline.velocity?.x ?? 0) - incoming)
-        ).toBeGreaterThan(0.35 * incoming)
-        timeline.dispose()
+        expect(Math.abs(dot.velocity.x - incoming)).toBeGreaterThan(
+            0.35 * incoming
+        )
+        dot.dispose()
     })
 })
 
@@ -382,10 +383,10 @@ describe('channels-and-engines.mdx: the published engine recipes', () => {
     })
 
     it('a component owns its engine: StrictMode keeps it, unmount disposes it', async () => {
-        const { Fade } = runFence(loadFence(ROOT, page, 'owned-engine.tsx'), {
-            ...PUBLIC,
-            '@freestylejs/ani-react': reactAni,
-        }) as { Fade: (props: { visible: boolean }) => React.ReactElement }
+        const { Fade } = runFence(
+            loadFence(ROOT, page, 'owned-engine.tsx'),
+            PUBLIC
+        ) as { Fade: (props: { visible: boolean }) => React.ReactElement }
         const container = document.createElement('div')
         document.body.append(container)
         const root = createRoot(container)
@@ -491,12 +492,12 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
     function start() {
         document.body.innerHTML = '<div id="row"></div>'
         const row = document.querySelector<HTMLElement>('#row') as HTMLElement
-        const { engine } = runFence(
+        const { pose } = runFence(
             loadFence(ROOT, `${PAGES}/swipe-row.mdx`, 'swipe-row.ts'),
             PUBLIC,
-            'exports.engine = engine'
-        ) as { engine: { position: number; dispose(): void } }
-        return { row, engine }
+            'exports.pose = pose'
+        ) as { pose: coreNext.AniValue<{ translateX: number }> }
+        return { row, pose }
     }
     const at = (row: HTMLElement): number =>
         Number.parseFloat(
@@ -504,7 +505,7 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
         )
 
     it('a drag past the middle opens the row from the finger velocity, and a fling back closes it', async () => {
-        const { row, engine } = start()
+        const { row, pose } = start()
         const f = finger()
         f.down(row, 200, 10)
         loop.frame(16)
@@ -530,12 +531,12 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
         f.up(row, 212, 10)
         loop.frames(120, 16)
         expect(at(row)).toBeCloseTo(0, 1)
-        expect(engine.position).toBeCloseTo(0, 1)
-        engine.dispose()
+        expect(pose.value.translateX).toBeCloseTo(0, 1)
+        pose.dispose()
     })
 
     it('a short drag, a tap and a cancelled touch rest where they began', () => {
-        const { row, engine } = start()
+        const { row, pose } = start()
         const f = finger()
         f.down(row, 200, 10)
         loop.frame(16)
@@ -563,14 +564,14 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
             at(row),
             'a cancelled touch releases at zero velocity to the nearer rest'
         ).toBeCloseTo(0, 1)
-        engine.dispose()
+        pose.dispose()
     })
 
     it('under reduced motion the release lands at once', () => {
         vi.spyOn(core.defaultClock, 'reducedMotion', 'get').mockReturnValue(
             true
         )
-        const { row, engine } = start()
+        const { row, pose } = start()
         const f = finger()
         f.down(row, 200, 10)
         loop.frame(16)
@@ -581,7 +582,7 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
         f.up(row, 120, 10)
         loop.frame(16)
         expect(at(row)).toBeCloseTo(-80, 3)
-        engine.dispose()
+        pose.dispose()
     })
 })
 
@@ -1378,11 +1379,7 @@ describe('the published recipes use public API only', () => {
         )
 
     it('every recipe fence of every public document imports a published entry or react', () => {
-        const allowed = new Set([
-            ...Object.keys(PUBLIC),
-            '@freestylejs/ani-react',
-            'react',
-        ])
+        const allowed = new Set(Object.keys(PUBLIC))
         const found: string[] = []
         const recipes = extractDocsFences(ROOT).filter(
             (fence) => fence.execution === 'recipe'

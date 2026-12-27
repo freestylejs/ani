@@ -1,8 +1,4 @@
 {
     "title": "Advanced Topics",
-    "pages": [
-        "dynamic-animations",
-        "custom_timing_function",
-        "building-bindings"
-    ]
+    "pages": ["building-bindings", "custom-curves"]
 }

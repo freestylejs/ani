@@ -1,0 +1,67 @@
+---
+title: text (color and length)
+description: ani.color and ani.length let a value start from a color or a length with a unit, and read and write it as text.
+---
+
+A value moves numbers. `ani.color` and `ani.length` say that a key is written as text, and how it moves.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const button = ani.value({
+  backgroundColor: ani.color("#3355ff"),
+  width: ani.length("50%"),
+});
+button.bind(element);
+
+button.to({ backgroundColor: "tomato", width: "100%" });
+```
+
+### Only where it starts
+
+`ani.color` and `ani.length` stand in the values a value or a list starts from. After that the key takes and gives plain text, in `to`, `set`, `value` and in every motion.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const blink = ani.sequence([{ color: "crimson" }, { color: "black" }]);
+
+const label = ani.value({ color: ani.color("black") });
+label.to(blink);
+```
+
+A key that starts from a number takes no text, and says so when it is given some.
+
+### `ani.color(text)`
+
+A color moves through OKLab, where equal steps look equal. Its opacity moves with it.
+
+It reads hex, `rgb()`, `hsl()`, `oklab()`, `oklch()`, `transparent` and the names of CSS. It does not read `currentcolor`, `color(...)` or a `var(...)`: get the color with `getComputedStyle` first. `value` gives it as `oklab(...)`.
+
+### `ani.length(text)`
+
+A length keeps the unit it starts with: `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. Every other text for that key has the same unit, or is `0`. Nothing is converted.
+
+Pixels need no `ani.length` where [the key is written in pixels anyway](/en/docs/core-api/value#drawing). A style that is not, like `letterSpacing`, does: `ani.length("2px")`.
+
+### Custom properties
+
+A color can be drawn on a custom property, for a whole subtree to use:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const theme = ani.value({ "--accent": ani.color("#3355ff") });
+theme.bind(document.documentElement);
+theme.to({ "--accent": "#ff3366" });
+```
+
+### Errors
+
+A text that cannot be read, or one in another unit, throws `ANI_CODEC_MISMATCH`. See [Errors](/en/docs/errors).
+
+### Related
+
+-   [`values`](/en/docs/core-api/values) - The codecs behind both, for other color spaces and whole CSS strings.

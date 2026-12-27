@@ -1,178 +1,132 @@
 ---
-title: clock (createClock / defaultClock)
-description: The frame loop that drives timelines. Use the shared default clock, or create independent clocks for tests and isolated engines.
+title: clock
+description: The frame loop that moves values. One is shared by the page. Make your own for tests, slow motion or a part that pauses alone.
 ---
 
-A **clock** calls `update(dt)` on every subscribed timeline once per animation frame. A timeline subscribes while it is `PLAYING` and unsubscribes when it pauses, ends, resets or is disposed.
+A **clock** runs one `requestAnimationFrame` loop and tells everything on it how much time has passed. A [value](/en/docs/core-api/value) is on it while it moves, and leaves when it rests. The loop stops when nobody is left.
+
+Values use one clock for the whole page, `ani.clock`, unless you give them another. It is also exported as `defaultClock`.
 
 ### Example
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+A clock with a time of its own, for a part of the page that slows down or stops alone:
+
+```ts
 import { createClock } from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core/next";
 
-// Independent clock that you drive yourself (tests, replays, workers).
-let now = 0;
-const queue: Array<(t: number) => void> = [];
+const game = createClock({ timeScale: 0.5 }); // half speed
+const ship = ani.value({ translateX: 0 }, { clock: game });
 
-const clock = createClock({
-  requestFrame: (cb) => { queue.push(cb); return 1; },
-  cancelFrame: () => { queue.length = 0; },
-  now: () => now,
-});
+ship.to({ translateX: 300 });
 
-const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 1 }), { clock });
-timeline.play({ from: { x: 0 } });
-
-now += 500;
-queue.shift()?.(now); // one frame, 500 ms later (a gap up to lagThreshold applies in full)
-console.log(clock.size); // 1 subscriber
+game.timeScale = 1; // from the next frame
+game.pause(); // no frame runs, everything keeps its place
+game.resume(); // goes on, without the time it was paused
+game.dispose(); // lets go of everything
 ```
 
-### Usage & Concepts
+For tests, `createManualClock` of `@freestylejs/ani-core/testing` is a clock you turn by hand. See [Testing](/en/docs/guides/testing).
 
-#### The default clock
+### A frame
 
-Timelines use one shared process-wide clock unless you pass another. It runs **one** `requestAnimationFrame` loop no matter how many timelines play, and it stops the loop when the last timeline leaves.
+Each frame runs three phases over everything on the clock: **read**, **update**, **commit**. So all reading of the page comes before all writing, and every value of a frame shows the same instant.
 
-```typescript
+Put work of your own on the clock with `subscribe`. Read the page in `read`, compute in `update`, write in `commit`. Only `update` is needed.
+
+```ts live
 import { defaultClock } from "@freestylejs/ani-core";
 
-defaultClock.configure({ lagThreshold: 1 }); // tune the shared clock's time model
-defaultClock.size;                           // number of timelines currently driven
+const meter = {
+  time: 0,
+  update(dt: number) {
+    this.time += dt; // seconds since the last frame
+  },
+  commit() {
+    element.textContent = this.time.toFixed(1);
+  },
+};
+
+defaultClock.subscribe(meter);
+// defaultClock.unsubscribe(meter);
 ```
 
-`defaultClock` is the shared instance. Dispose the timelines you create instead of resetting it. For tests, [`createManualClock`](/en/docs/guides/testing) from `@freestylejs/ani-core/testing` builds a clock you drive by hand.
+-   What joins during a frame first runs in the next one. What leaves before its `update` is not called again in that frame. What leaves during `update` still commits, so a last value is drawn.
+-   The first `update` of a newcomer counts the time since it joined, not since the last frame.
+-   `clock.read(fn)` calls `fn` once, in the read phase of the next frame.
 
-#### Guarantees
+For a renderer that sleeps when nothing moves, start from a [`FrameEngine`](/en/docs/core-api/channels-and-engines).
 
--   **One pending frame at most.** A re-entrant `subscribe` / `unsubscribe` never creates a second loop.
--   **Three phases per frame.** Every tick runs **read**, then **update**, then **commit** over all subscribers, so layout reads and DOM writes never interleave. See [Frame phases](#frame-phases).
--   **Per-tick snapshot.** A timeline subscribed during a tick (in any phase) first runs on the **next** tick. One unsubscribed before its update ran gets neither `update` nor `commit` in that tick.
--   **Progress since subscribe.** The first update of a new subscriber advances by the time elapsed since it subscribed (lag-smoothed like every delta), not by the time since the previous frame. A `follow()` `set()` from idle without velocity therefore starts its time at the `set()` instant. `clock.startDelta(origin)` gives the first-update delta of a motion whose start state was true at `origin`: the time since then, at most one ordinary frame. The layout engine uses it for every track, and a follower for a `set()` with a velocity.
--   **Error isolation.** A callback that throws, in any phase, does not stop the others or the next frame. The error goes to `onError` when given, otherwise it is rethrown asynchronously. The subscriber stays subscribed unless it unsubscribes itself or fails in 3 consecutive ticks (see [Quarantine](#quarantine)).
--   **Self-healing.** `subscribe` re-arms the loop when the environment dropped the pending frame (for example a fake rAF reinstalled). A pending frame older than one second is treated as lost.
--   **No frame source, no work.** Without `requestAnimationFrame` (server rendering, plain workers) `subscribe` is a silent no-op and the subscriber is not retained. See [SSR](/en/docs/guides/ssr).
+### Slow frames and hidden tabs
 
-#### Frame phases
+| Between two frames | Motion advances by |
+| :--- | :--- |
+| up to `lagThreshold` (0.5 s): the page was busy | the real time |
+| more than `lagThreshold`: the machine slept, a debugger stopped it | one ordinary frame |
+| any time in which the page was hidden | one ordinary frame |
 
-A subscriber implements `update` and may add `read` and `commit`. The rule: **read in `read`, compute in `update`, write in `commit`.**
+So a busy page never plays in slow motion, and a tab that comes back goes on where it was.
 
-```typescript live
-import { defaultClock } from "@freestylejs/ani-core";
+-   `lagThreshold: Infinity` always counts the real time.
+-   `maxDeltaTime` caps every frame. Motion then slows down where frames do. It is unlimited unless you set it.
+-   `visibility: false` stops watching for a hidden page.
+-   `timeScale` multiplies what is left after all this. `0` freezes motion while frames go on.
 
-defaultClock.subscribe({
-  read() { /* measure layout, sample inputs; no DOM writes */ },
-  update(dt) { /* advance by dt seconds and compute; no DOM access */ },
-  commit() { /* write this frame's results to the DOM */ },
-});
-```
+Change `lagThreshold` and `maxDeltaTime` of any clock later, the shared one too, with `clock.configure({ ... })`.
 
-Each frame runs the phases in order over the same snapshot of subscribers:
+### Errors
 
-1. **Read:** first the one-shot callbacks queued with `clock.read(fn)` (FIFO), then `read()` of every subscriber that has one.
-2. **Update:** `update(dt)` of every subscriber that is still subscribed.
-3. **Commit:** `commit()` of every subscriber whose `update` ran in this tick, even if it unsubscribed during the tick, so a timeline that ends in this frame still writes its final value.
+A callback that throws stops neither the others nor the next frame. Its error goes to `onError`, or is reported as an uncaught one. After **three frames in a row** that throw, the callback is taken off the clock, and one more error says so, with the code `ANI_SUBSCRIBER_QUARANTINED` and the last error as its `cause`.
 
-A subscriber with only `update` keeps working unchanged. `clock.read(fn)` arms an idle loop and runs `fn` once, in the next frame before any update; callbacks queued during a tick run in the following tick, and a queued callback does not keep the loop alive afterwards. Without a frame source it is a silent no-op.
-
-#### Time scale
-
-`timeScale` (default `1`) multiplies every delta handed to subscribers, after lag smoothing and `maxDeltaTime`, including the first delta of a subscriber that joined a running loop. Use it for slow motion, fast forward or a global freeze.
-
-```typescript throws
-import { createClock } from "@freestylejs/ani-core";
-
-const clock = createClock({ timeScale: 0.5 }); // half speed
-clock.timeScale = 2;  // double speed from the next frame
-clock.timeScale = 0;  // freeze: frames keep running, timelines stay PLAYING with dt = 0
-clock.timeScale = -1; // throws RangeError (must be finite and >= 0)
-```
-
-A change applies from the next frame and never alters lag detection: a suspension still advances by one ordinary frame, then scaled.
-
-#### Pause and resume
-
-`clock.pause()` cancels the pending frame and keeps every subscriber, so nothing runs and no frame is requested. While paused, `subscribe` and `clock.read(fn)` retain their work but arm nothing; `unsubscribe` works as usual.
-
-`clock.resume()` re-arms the loop (when something is subscribed or queued) with a restarted time base: the paused wall-clock gap is never applied, and the first frame advances by the time since `resume()`. Both calls are idempotent, `resume()` on a running clock does nothing, and `dispose()` while paused leaves `clock.paused === false`.
-
-Unlike `timeScale = 0`, a paused clock requests no frames at all.
-
-#### Quarantine
-
-A subscriber whose `read`, `update` or `commit` throws in **3 consecutive ticks** is unsubscribed so a broken animation cannot report forever. Each of the three errors goes to `onError` as usual, followed by one extra `AniError` with code `ANI_SUBSCRIBER_QUARANTINED` whose `cause` is the last error.
-
-```typescript
-import { AniError, createClock } from "@freestylejs/ani-core";
+```ts
+import { createClock, isAniError } from "@freestylejs/ani-core";
 
 createClock({
   onError(error) {
-    if (error instanceof AniError && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
-      console.warn("dropped:", error.cause);
+    if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+      console.warn("taken off the clock:", error.cause);
     }
   },
 });
 ```
 
-A tick in which the subscriber runs without throwing resets its count, and so does unsubscribing. Other subscribers are never affected.
+A wrong option throws at once and changes nothing.
 
-#### Frame time: lag smoothing
+### On the server
 
-The gap between two frames is turned into animation time with one rule:
+Without `requestAnimationFrame`, a clock takes nobody and runs nothing. See [SSR](/en/docs/guides/ssr).
 
-| Gap since the previous frame | Treated as | Animation advances by |
-| :--- | :--- | :--- |
-| during which the page was hidden (a `visibilitychange` event fired while `hidden` was `true`), whatever its length | **suspension**: the tab was hidden | one ordinary frame (the latest gap of at most 50 ms; 1/60 s before any) |
-| up to `lagThreshold` (default 0.5 s) | **jank**: the page is visible but busy | the real elapsed time |
-| above `lagThreshold` | **suspension**: hidden tab, debugger, sleep | one ordinary frame (the latest gap of at most 50 ms; 1/60 s before any) |
-
--   **No slow motion under jank.** A 1 s animation under 250 ms frames still takes 1 s. RAF timelines stay on the wall clock, in sync with WAAPI, CSS transitions, audio and timers.
--   **No jump after a suspension.** When a hidden tab comes back, animations continue where they paused instead of finishing instantly.
--   **Hidden means suspended, however short.** With the default `visibility: true` the clock listens to `visibilitychange` while its loop runs, so a tab hidden for 0.3 s (below `lagThreshold`) is still a suspension instead of a 0.3 s jump. Detection is event driven: a `hidden` value merely read at frame time never suspends. An idle clock holds no listener; `visibility: false` disables detection, an injected `VisibilitySource` lets tests drive it, and without a usable `document` (SSR, workers) it is a silent no-op. Invalid values throw a `TypeError`.
--   **Pure wall clock:** `lagThreshold: Infinity` applies every gap in full, exactly like WAAPI. This is safe: springs are closed forms of the segment time and stop once settled, and whole `repeat` iterations are skipped, so even an hour-long gap costs well under a millisecond.
--   **Hard cap:** `maxDeltaTime` (unlimited by default) caps every delta. A finite value dilates animation time whenever a frame is slower; only set it deliberately.
--   The first update of a timeline that joined a running loop follows the same rule, measured from its `play()`.
--   Invalid numbers (zero, negative, `NaN`) throw a `RangeError`.
--   Non-objects and unknown keys passed to `configure` or `createClock` throw `ANI_INVALID_OPTIONS` synchronously.
-
-### API Reference
-
-#### `createClock(options?)`
-
-Returns an independent `Clock` (`AnimationClockInterface` plus the members in the table below).
+### `createClock(options?)`
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `lagThreshold` | `number` | `0.5` | Gaps up to this many seconds apply in full; longer gaps count as one ordinary frame. `Infinity` = pure wall clock. |
-| `maxDeltaTime` | `number` | `Infinity` | Hard cap on one frame's `dt` in seconds. A finite value dilates time on slow frames. |
-| `timeScale` | `number` | `1` | Multiplier of every delta. Finite and `>= 0`; `0` freezes animation time. Invalid numbers throw a `RangeError`. |
-| `visibility` | `boolean \| VisibilitySource` | `true` | A frame gap during which the page became hidden is a suspension whatever its length. `true` uses `globalThis.document`, an object injects a `VisibilitySource`, `false` disables detection (no listener). |
-| `requestFrame` | `(cb) => number` | `requestAnimationFrame` | Frame source. Resolved lazily at the first subscribe. |
-| `cancelFrame` | `(id) => void` | `cancelAnimationFrame` | Cancels a requested frame. |
-| `now` | `() => number` | `performance.now` | Time source in milliseconds, same domain as the frame timestamps. |
-| `reducedMotion` | `'system' \| boolean \| { matches: boolean }` | `'system'` | The reduced-motion preference timelines read at `play()`. `'system'` follows `matchMedia('(prefers-reduced-motion: reduce)')` (`false` without `matchMedia`); a boolean forces it; an object with a boolean `matches` (a `MediaQueryList`) is read live. Anything else throws a `TypeError`. See [Reduced motion](/en/docs/guides/reduced-motion). |
-| `onError` | `(error) => void` | async rethrow | Receives errors thrown by subscribers. |
+| `timeScale` | `number` | `1` | How fast time passes. `0` or more. |
+| `lagThreshold` | `number` | `0.5` | The longest gap, in seconds, that counts in full. |
+| `maxDeltaTime` | `number` | `Infinity` | The most one frame may advance, in seconds. |
+| `reducedMotion` | `'system' \| boolean \| { matches }` | `'system'` | Whether the user prefers [reduced motion](/en/docs/guides/reduced-motion): asked of the system, fixed, or read from an object like a `MediaQueryList`. |
+| `visibility` | `boolean \| VisibilitySource` | `true` | What tells that the page is hidden. `true` is the document. |
+| `requestFrame`, `cancelFrame` | functions | those of the window | Where frames come from. |
+| `now` | `() => number` | `performance.now` | The time in milliseconds, the same as the frames'. |
+| `onError` | `(error) => void` | an uncaught error | Gets what a callback throws. |
 
-#### `Clock`
+### Members
 
 | Member | Description |
 | :--- | :--- |
-| `defaultClock` | The process-wide shared clock instance. Creating it touches neither the DOM nor `requestAnimationFrame`. |
-| `clock.configure({ lagThreshold?, maxDeltaTime? })` | Reconfigures the frame timing of any clock, `defaultClock` included (validated before anything changes). |
-| `clock.size` | Number of animatables currently subscribed. |
-| `clock.subscribe(animatable)` / `clock.unsubscribe(animatable)` | Used by timelines. An `Animatable` is `{ read?(), update(dt), commit?() }`. |
-| `clock.read(fn)` | Runs `fn` once in the read phase of the next frame, before any subscriber's `read` / `update`. |
-| `clock.now()` | The clock's current time in ms, in the domain of its frame timestamps (the injected `now` for `createClock`, the manual time for `createManualClock`). |
-| `clock.startDelta(origin)` | The first-update delta of a motion whose start state was true at `origin` (ms, from `now()`): the time since `origin`, at most one ordinary frame, lag-smoothed, `maxDeltaTime`-capped and time-scaled like `dt`. Inside a frame it measures to that frame's timestamp; outside a frame, to `now()`. A non-finite `origin` throws a `RangeError`, one that is not a number a `TypeError` (`ANI_INVALID_OPTIONS`). |
-| `clock.inFrame` | Read-only: `true` while the clock runs a frame (its read callbacks, read, update and commit phases), `false` otherwise. |
-| `clock.timeScale` | Get / set the delta multiplier. Throws `RangeError` for numbers that are not finite or are negative. |
-| `clock.reducedMotion` | Read-only boolean: the current effective reduced-motion preference. |
-| `clock.paused` | `true` after `pause()` until `resume()` or `dispose()`. |
-| `clock.pause()` / `clock.resume()` | Stop the loop keeping subscribers / restart it without applying the paused gap. Idempotent. |
-| `clock.dispose()` | Stops the loop and drops all subscribers and queued `read` callbacks. |
+| `subscribe(animatable)`, `unsubscribe(animatable)` | On and off the clock. An `Animatable` is `{ read?(), update(dt), commit?() }`. These two are all that the `clock` option of a value needs. |
+| `read(fn)` | Calls `fn` once, at the start of the next frame. |
+| `pause()`, `resume()`, `paused` | Stops the loop and keeps everything on it. |
+| `timeScale` | Read or set it. |
+| `configure({ lagThreshold?, maxDeltaTime? })` | Changes how gaps count. |
+| `size` | How many are on it. |
+| `reducedMotion` | Whether motion is reduced now. |
+| `now()` | Its time in milliseconds. |
+| `startDelta(origin)` | How far a motion that began at `origin` (from `now()`) advances in its first frame: the time since then, one ordinary frame at most. |
+| `inFrame` | Whether a frame is running now. |
+| `onDocumentTimeline` | Whether its time is the page's own: nothing injected, no `timeScale`, no `maxDeltaTime`, not paused. An engine can hand its frames to the browser only then. |
+| `dispose()` | Stops the loop and drops everything on it. |
 
-### Related Components
+### Related
 
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - Subscribes to a clock while playing.
--   [`Testing`](/en/docs/guides/testing) - Deterministic tests with a manual frame source.
+-   [`value`](/en/docs/core-api/value#options) - Takes a `clock`.
+-   [Testing](/en/docs/guides/testing) - A clock turned by hand.

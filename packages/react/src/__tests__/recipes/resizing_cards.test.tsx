@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-// Recipe A4, "Resizing cards" (guide: packages/web/content/docs/guides/layout.mdx):
+// Recipe A4, "Resizing cards" (guide "What moves": packages/web/content/docs/guides/layout.mdx):
 // a resizing surface is `layout: true`; its text and children are their own
 // `layout: 'position'` participants (the Island `Piece` idea), so a size
 // animation, which scales the surface, never stretches them; presence opacity
 // goes on an inner layer, because presence on a `layoutId` participant itself
 // degrades its handoff and warns (ANI_DEV_LAYOUT_PRESENCE_OPACITY).
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -14,7 +14,7 @@ import {
     LayoutGroup,
     useLayout,
     usePresence,
-} from '../../layout'
+} from '../../next/layout'
 import { type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World
@@ -74,7 +74,7 @@ describe('A4 Resizing cards: the counter-scale pattern', () => {
         return (
             <LayoutGroup
                 clock={w.mc.clock}
-                motion={{ duration, timing: a.timing.linear() }}
+                transition={ani.curve({ duration, ease: 'linear' })}
             >
                 <Card wide={wide} />
             </LayoutGroup>
@@ -132,12 +132,11 @@ describe('A4 Resizing cards: the counter-scale pattern', () => {
 
 describe('A4/A3 presence opacity goes on an inner layer', () => {
     const motion = {
-        present: { opacity: 1 },
-        exit: a.ani({
-            to: { opacity: 0 },
-            duration: 0.1,
-            timing: a.timing.linear(),
-        }),
+        enter: { opacity: 1 },
+        exit: ani.to(
+            { opacity: 0 },
+            ani.curve({ duration: 0.1, ease: 'linear' })
+        ),
     }
 
     /** A shared element handed from a card to a detail, presence on the participant or inside it. */
@@ -181,7 +180,7 @@ describe('A4/A3 presence opacity goes on an inner layer', () => {
         return (
             <LayoutGroup
                 clock={w.mc.clock}
-                motion={{ duration: 0.2, timing: a.timing.linear() }}
+                transition={ani.curve({ duration: 0.2, ease: 'linear' })}
             >
                 <AnimatePresence initial={false}>
                     {open ? (

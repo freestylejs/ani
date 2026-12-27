@@ -1,0 +1,63 @@
+---
+title: browser (Web Animations)
+description: With engine ani.browser, the browser draws a value by itself, with the Web Animations API. The code that moves it stays the same.
+---
+
+By default, Ani draws a value on every frame of its [clock](/en/docs/core-api/clock). With `engine: ani.browser`, it hands the motion to the browser, which plays it with the Web Animations API. A `transform` or an `opacity` can then go on smoothly while your page is busy.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const panel = ani.value(
+  { translateX: -320 },
+  { engine: ani.browser, transition: ani.spring({ duration: 0.4 }) }
+);
+
+panel.bind(element);
+panel.to({ translateX: 0 });
+```
+
+`ani.list` takes the same option.
+
+### What stays the same
+
+Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api/timeline) do: `to` from anywhere with the speed it has, sequences, staggers, springs, `pause`, `seek` and `finished`. `value` and `velocity` are the same numbers as on the clock, at any moment.
+
+### What differs
+
+-   **`onUpdate` is not called on every frame.** It is called as a motion starts, when everything stopped, and on `set`.
+-   **`scrub` throws.** An input moves a value on every frame, which is what the clock is for.
+-   **It draws elements only.** `bind` throws for a target with no `animate`.
+-   **A clock of your own does not drive it.** The browser's time does, so a `timeScale` or a manual clock has no effect. The clock still says whether motion is reduced.
+-   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values.
+
+When a motion ends, the last styles are written on the element and the animation is taken away. None stays behind.
+
+### When to use it
+
+-   **Use it** for a motion that must stay smooth while the page works: a route that loads, a long list that renders.
+-   **Use it** for endless loops. A [loop](/en/docs/core-api/loop) becomes one animation that repeats by itself, with no work for the page.
+-   **Use the clock** for what follows a finger or a scroll, for text and canvas, and for tests with a clock turned by hand.
+-   Only `transform`, `opacity` and a few others, like `filter`, can skip the page's main thread. A `width` is drawn by the browser too, but waits for the page like any other change.
+
+```ts live
+import { ani } from "@freestylejs/ani-core/next";
+
+const spinner = ani.value(
+  { rotate: 0 },
+  { engine: ani.browser, reducedMotion: "ignore" }
+);
+spinner.bind(element);
+
+const turn = ani.curve({ duration: 1, ease: "linear" });
+spinner.to({ rotate: ani.loop(ani.sequence([ani.set(0), ani.to(360, turn)])) });
+```
+
+An app that never names `ani.browser` ships none of it.
+
+### Related
+
+-   [`keyframes`](/en/docs/core-api/keyframes) - Frames for what a value cannot be bound to.
+-   [Performance](/en/docs/guides/performance).

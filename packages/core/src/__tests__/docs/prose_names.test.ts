@@ -1,7 +1,7 @@
 // P8 phase E (E-03): the type names the prose of the public documents names are names a consumer can
 // import. A fence is checked by the compiler; a sentence is not, so this reads the inline code of every
 // public document and compares its type-like names with the declaration snapshots (`surface/*.txt`,
-// reached types included), so a prose that names `FollowerOptions` where the export is `FollowOptions`
+// reached types included), so a prose that names `ClockOptions` where the export is `CreateClockOptions`
 // fails here.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
@@ -51,7 +51,6 @@ export function unknownTypeNames(
     text: string,
     declared: ReadonlySet<string>
 ): string[] {
-    if (file.endsWith('guides/migration-v2.mdx')) return [] // names the removed API on purpose
     const found: string[] = []
     let inFence = false
     let paragraph: { at: number; line: string }[] = []
@@ -96,8 +95,8 @@ describe('P8-E: the prose names only types a consumer can import', () => {
 
     it('the snapshots declare the names the check relies on', () => {
         const declared = declaredNames()
-        expect(declared.has('FollowOptions')).toBe(true)
-        expect(declared.has('FollowerOptions')).toBe(false)
+        expect(declared.has('CreateClockOptions')).toBe(true)
+        expect(declared.has('ClockOptions')).toBe(false)
     })
 
     it('finds a name that no snapshot declares, and accepts a removal statement (negative controls)', () => {
@@ -105,10 +104,10 @@ describe('P8-E: the prose names only types a consumer can import', () => {
         expect(
             unknownTypeNames(
                 'x.md',
-                'The `FollowerOptions` object takes a spring.',
+                'The `ClockOptions` object takes a time source.',
                 declared
             )
-        ).toEqual(['x.md:1: `FollowerOptions`'])
+        ).toEqual(['x.md:1: `ClockOptions`'])
         expect(
             unknownTypeNames(
                 'x.md',
@@ -119,7 +118,7 @@ describe('P8-E: the prose names only types a consumer can import', () => {
         expect(
             unknownTypeNames(
                 'x.md',
-                'The `FollowOptions` object takes a spring.',
+                'The `CreateClockOptions` object takes a time source.',
                 declared
             )
         ).toEqual([])
