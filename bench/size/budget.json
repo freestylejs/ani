@@ -1,23 +1,23 @@
 {
     "core-raf-minimal": {
         "measured": {
-            "gzip": 13146,
-            "brotli": 12021
+            "gzip": 12821,
+            "brotli": 11745
         },
         "budget": {
-            "gzip": 13541,
-            "brotli": 12382
+            "gzip": 13206,
+            "brotli": 12098
         },
         "approvedBy": ".changeset/core-engine-efficiency-size.md"
     },
     "motion": {
         "measured": {
-            "gzip": 15996,
-            "brotli": 14566
+            "gzip": 15940,
+            "brotli": 14472
         },
         "budget": {
-            "gzip": 16476,
-            "brotli": 15003
+            "gzip": 16419,
+            "brotli": 14907
         }
     },
     "motion-browser": {
@@ -32,12 +32,12 @@
     },
     "motion-react": {
         "measured": {
-            "gzip": 18278,
-            "brotli": 16618
+            "gzip": 18205,
+            "brotli": 16520
         },
         "budget": {
-            "gzip": 18827,
-            "brotli": 17117
+            "gzip": 18752,
+            "brotli": 17016
         }
     },
     "motion-react-all": {
@@ -52,33 +52,33 @@
     },
     "motion-react-layout": {
         "measured": {
-            "gzip": 76182,
-            "brotli": 67137
+            "gzip": 75112,
+            "brotli": 66312
         },
         "budget": {
-            "gzip": 78468,
-            "brotli": 69152
+            "gzip": 77366,
+            "brotli": 68302
         }
     },
     "layout": {
         "measured": {
-            "gzip": 69868,
-            "brotli": 61600
+            "gzip": 68493,
+            "brotli": 60433
         },
         "budget": {
-            "gzip": 71965,
-            "brotli": 63448
+            "gzip": 70548,
+            "brotli": 62246
         },
         "approvedBy": ".changeset/core-live-loop-size.md"
     },
     "react-layout": {
         "measured": {
-            "gzip": 62189,
-            "brotli": 54936
+            "gzip": 61101,
+            "brotli": 54127
         },
         "budget": {
-            "gzip": 64055,
-            "brotli": 56585
+            "gzip": 62935,
+            "brotli": 55751
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
@@ -94,55 +94,55 @@
     },
     "everything": {
         "measured": {
-            "gzip": 98235,
-            "brotli": 85871
+            "gzip": 96254,
+            "brotli": 84333
         },
         "budget": {
-            "gzip": 101183,
-            "brotli": 88448
+            "gzip": 99142,
+            "brotli": 86863
         },
         "approvedBy": ".changeset/core-waapi-linear-follow-rest-size.md"
     },
     "gesture-pan": {
         "measured": {
-            "gzip": 9009,
-            "brotli": 8096
+            "gzip": 8560,
+            "brotli": 7710
         },
         "budget": {
-            "gzip": 9280,
-            "brotli": 8339
+            "gzip": 8817,
+            "brotli": 7942
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
     "gesture": {
         "measured": {
-            "gzip": 10669,
-            "brotli": 9606
+            "gzip": 10177,
+            "brotli": 9181
         },
         "budget": {
-            "gzip": 10990,
-            "brotli": 9895
+            "gzip": 10483,
+            "brotli": 9457
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
     "gesture-scroll": {
         "measured": {
-            "gzip": 1456,
-            "brotli": 1324
+            "gzip": 1442,
+            "brotli": 1323
         },
         "budget": {
-            "gzip": 1500,
-            "brotli": 1364
+            "gzip": 1486,
+            "brotli": 1363
         }
     },
     "react-gesture": {
         "measured": {
-            "gzip": 10206,
-            "brotli": 9183
+            "gzip": 9710,
+            "brotli": 8742
         },
         "budget": {
-            "gzip": 10513,
-            "brotli": 9459
+            "gzip": 10002,
+            "brotli": 9005
         },
         "approvedBy": ".changeset/perf-native-grade-size.md"
     },
@@ -178,12 +178,12 @@
     },
     "gesture-kinematics": {
         "measured": {
-            "gzip": 905,
-            "brotli": 830
+            "gzip": 901,
+            "brotli": 816
         },
         "budget": {
-            "gzip": 933,
-            "brotli": 855
+            "gzip": 929,
+            "brotli": 841
         }
     }
 }
