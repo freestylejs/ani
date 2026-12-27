@@ -309,6 +309,20 @@ export class Painter {
         }
     }
 
+    /** Writes what it shows and the page does not: a render of its owner may have written there. */
+    again({ declarations }: Shape): void {
+        const { style, sheeted, texts } = this
+        if (sheeted !== null) {
+            for (const name in sheeted)
+                if (style[name] !== sheeted[name])
+                    write(this, name, sheeted[name])
+        } else if (texts !== NO_TEXTS)
+            for (let i = 0; i < declarations.length; i++) {
+                const { name } = declarations[i]!
+                if (style[name] !== `${texts[i]}`) write(this, name, texts[i])
+            }
+    }
+
     /** The element is no longer its own to write. */
     release(): void {
         if (__ANI_DEV__) releaseWriter(this.target, this)

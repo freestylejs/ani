@@ -1007,6 +1007,12 @@ export class Core {
         painter.release()
     }
 
+    /** Its elements show what it last drew, whatever was written there since. */
+    again(): void {
+        for (const { painters, shape } of this.items)
+            for (const painter of painters) painter.again(shape)
+    }
+
     /** Draws everything once more. No value changed, so nobody is told. */
     redraw(): void {
         if (this.disposed) return

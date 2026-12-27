@@ -9,7 +9,12 @@ import {
     type Style,
     type Timeline,
 } from '@freestylejs/ani-core'
-import { createAniError, endOf, styleOf } from '@freestylejs/ani-core/adapter'
+import {
+    createAniError,
+    drawnAgain,
+    endOf,
+    styleOf,
+} from '@freestylejs/ani-core/adapter'
 import { value } from '@freestylejs/ani-core/ani'
 import { DEV } from './env'
 import { resolveMaxExit } from './exit_watchdog'
@@ -104,7 +109,6 @@ export function createPresence<G = any>(
     const ends = presenceEnds(motion as PresenceMotion, rest.transition)
 
     let moving: AniValue<any> | null = null
-    let unbind: (() => void) | null = null
     const life = new PresenceLife(
         element,
         'opacity' in ends.there,
@@ -113,12 +117,15 @@ export function createPresence<G = any>(
     )
 
     const go = (motionOf: unknown, from: Fields): Timeline => {
-        const made = moving ?? (value(from as any, rest) as AniValue<any>)
-        // its owner may have rendered over the styles since the last one
-        unbind?.()
-        unbind = made.bind(element, render as never)
-        moving = made
-        return made.to(motionOf as never)
+        if (moving === null) {
+            const made = value(from as any, rest) as AniValue<any>
+            made.bind(element, render as never)
+            moving = made
+        } else {
+            // its owner may have rendered over the styles since the last one
+            drawnAgain(moving)
+        }
+        return moving.to(motionOf as never)
     }
 
     return {

@@ -48,6 +48,7 @@ describe('public api surface', () => {
             'dampingGap',
             'devKey',
             'devWarn',
+            'drawnAgain',
             'endOf',
             'layoutWay',
             'noteOwnedWrite',

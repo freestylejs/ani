@@ -11,6 +11,7 @@ function dampingGap(bounce: number, omega2: number): number
 function devKey(owner: object, aspect: string): object
 function devWarn(code: AniDevWarningCode, message: string, key: object): void
 type Draw<V> = (value: Readonly<V>, index: number) => Style;
+function drawnAgain(value: object): void
 function endOf(motion: unknown, transition?: unknown): Record<string, unknown>
 type Initial = { readonly [key: string]: number | readonly number[] | AniText; };
 function layoutWay(transition: unknown): Way

@@ -1,4 +1,5 @@
 /** The links as a binding sees them: nothing of the engine is part of what this package promises. */
+import type { Core } from './core'
 import { type Asked, type ComponentLink, Link as LinkOfValue } from './link'
 import { ListLink as LinkOfList } from './link_list'
 import * as watch from './link_watch'
@@ -42,6 +43,11 @@ const STYLED = {
     get(this: { [STYLE]: () => unknown }): unknown {
         return this[STYLE]()
     },
+}
+
+/** The elements of a value show what it last drew, whatever was written there since. */
+export function drawnAgain(value: object): void {
+    ;(value as Core).again()
 }
 
 /** Gives a value the `style` an element has now, asked for each time it is read. */

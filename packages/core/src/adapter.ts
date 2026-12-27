@@ -16,6 +16,7 @@ export {
 export {
     askItems,
     behind,
+    drawnAgain,
     Link,
     ListLink,
     styled,

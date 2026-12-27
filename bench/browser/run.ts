@@ -215,8 +215,8 @@ async function serveRoute(route: Route): Promise<void> {
         })
         return
     }
-    // `index.js` imports shared chunks (`chunk-*.js`) from the same directory.
-    const file = /^\/core\/(index|chunk-[\w-]+)\.js$/.exec(pathname)
+    // `index.js` imports `ani.js` and shared chunks (`chunk-*.js`) from the same directory.
+    const file = /^\/core\/(index|ani|chunk-[\w-]+)\.js$/.exec(pathname)
     if (file) {
         await route.fulfill({
             path: join(REPO_ROOT, `packages/core/dist/${file[1]}.js`),
