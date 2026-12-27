@@ -1,7 +1,7 @@
+import { PresenceList } from '@freestylejs/ani-binding'
 import type { PresenceEntry } from '@freestylejs/ani-layout'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import type { ExitRegistry } from '../../presence/exit_registry'
 import { PresenceValues } from '../../presence/presence_values'
 
 // The store's own contract (presence_values.ts): a value is kept per key
@@ -15,8 +15,15 @@ function store() {
         reportExit: vi.fn(),
     }
     const values = new PresenceValues(
-        registry as unknown as ExitRegistry<ReactNode>,
-        new Set<Document>()
+        Object.assign(
+            new PresenceList<ReactNode>(
+                () => undefined,
+                () => undefined
+            ),
+            {
+                registry,
+            }
+        )
     )
     return { registry, values }
 }

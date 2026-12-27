@@ -2,16 +2,17 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Eighteen entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `motion` (`ani.value` of
+Twenty-one entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `motion` (`ani.value` of
 `@freestylejs/ani-core/ani`), `motion-browser` (`ani.value` and `ani.browser`), `motion-react`
 (`useAni` of `@freestylejs/ani-react/next`), `motion-react-all` (all of it, and all of `ani`),
 `motion-react-layout` (`@freestylejs/ani-react/next/layout`), `layout`
 (`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
 `adapter-react` (`useAni`, `useTimeline`), `adapter-vue` and `adapter-svelte` (`useAni`, `useTimeline`),
-`adapter-solid` (`createAni`, `createTimeline`), `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
+`motion-solid`, `motion-solid-all` and `motion-solid-layout` (the same of `@freestylejs/ani-solid`),
+`gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
 `Tap`, `LongPress`, `Pinch`, `Rotation`, `PointerTracker` and the kinematics), `gesture-kinematics` (the
 kinematics alone), `gesture-scroll` (`ScrollModel` alone), `react-gesture`
-(`usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`) and `everything` (core, layout and react/layout). `size.test.ts` also checks that
+(`usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`), `solid-gesture` (the same) and `everything` (core, layout and react/layout). `size.test.ts` also checks that
 the Pan-only bundle carries no other recognizer (gesture ARCHITECTURE G-11.2), and that a bare import of
 every production entry of core, gesture and the framework bindings keeps nothing but numeric constants
 (core ARCHITECTURE C-1.4): the small `adapter-*` and `gesture-*` entries hold only what they reach.

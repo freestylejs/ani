@@ -163,6 +163,8 @@ export class Painter {
     /** Which item of a list it shows. */
     readonly index: number
     render: Render | null
+    /** Which part of a component's value it shows, where that is one. */
+    part: string | undefined = undefined
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */

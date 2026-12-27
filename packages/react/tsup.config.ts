@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsup'
+import { ownNames } from '../../scripts/tsup_names'
 
 const entries = [
     { index: 'src/index.ts' },
@@ -15,6 +16,8 @@ const modes = [
     { outDir: 'dist', dev: 'false', types: true },
     { outDir: 'dist/dev', dev: 'true', types: false },
 ] as const
+
+const shorten = ownNames('react')
 
 export default defineConfig((options) =>
     modes.flatMap((mode) =>
@@ -34,6 +37,8 @@ export default defineConfig((options) =>
                 define: { __ANI_DEV__: mode.dev },
                 // production folds `DEV` and drops the dead development text
                 minifySyntax: mode.dev === 'false',
+                // the names of members nobody else says, in a letter or two
+                ...(mode.dev === 'false' && { esbuildOptions: shorten }),
                 // the hook entries are client modules (React Server Components)
                 ...(name !== 'index' && {
                     banner: { js: "'use client';" },

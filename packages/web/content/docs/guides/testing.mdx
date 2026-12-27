@@ -86,7 +86,7 @@ The same call is useful to tear down the shared clock on hot module reload.
 
 ### Test bindings
 
--   Pass your manual clock to the timelines and to `useAniStates` / `createAniStates` (`clock` option).
+-   Pass your manual clock to the timelines and to `useAniStates`, or `useAni` of Solid (`clock` option).
 -   Run in `jsdom`. Wrap React updates in `act`.
 -   `jsdom` has no layout and no stylesheet cascade: it can prove lifecycle, ordering, inline writes and warnings, never geometry, CSS or what is visible. Prove layout animation and anything visual in a real browser (Ani's own geometry rows run in Chromium and WebKit on a manual clock).
 -   Assert on `element.style` after calling `manual.frame()`.

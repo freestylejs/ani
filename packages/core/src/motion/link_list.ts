@@ -4,7 +4,7 @@ import type { List } from './list'
 import type { Target } from './look'
 import { type Answers, same } from './node'
 
-interface SaidOfList extends Said {
+export interface SaidOfList extends Said {
     /** How many items there are; without it, as many as there are elements. */
     readonly count?: number | undefined
 }
@@ -12,7 +12,7 @@ interface SaidOfList extends Said {
 export class ListLink extends Link {
     private readonly list: List
     /** How many it has, where the component says so. */
-    private count: number | undefined
+    count: number | undefined
     /** How many items went where it says: later ones have still to. */
     private reached = 0
     /** How many elements show each item. */
@@ -25,14 +25,17 @@ export class ListLink extends Link {
         this.count = (said as SaidOfList).count
     }
 
-    override say(said: SaidOfList): void {
+    override say(said: SaidOfList, asked?: Asked): void {
         const { list } = this
         this.count = said.count
-        if (!list.disposed && said.count !== undefined) this.fit(said.count)
-        super.say(said)
+        const { counts } = this
+        // elements that came while the component said fewer are items once it says no more
+        if (!list.disposed && (said.count !== undefined || counts > list.count))
+            this.fit(counts)
+        super.say(said, asked)
     }
 
-    protected override get counts(): number {
+    override get counts(): number {
         const { count, shown, list } = this
         if (count !== undefined) return count
         // no element was given: its items are the application's
@@ -92,6 +95,7 @@ export class ListLink extends Link {
             list.resize(index + 1)
         this.recount()
         const painter = list.hang(index, target, this.face(name).drawer)
+        painter.part = name
         let attached = true
         return () => {
             if (!attached) return

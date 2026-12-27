@@ -78,6 +78,24 @@ export function typecheckFences(
             '@freestylejs/ani-solid': [
                 resolve(repoRoot, 'packages/solid/src/index.ts'),
             ],
+            '@freestylejs/ani-solid/layout': [
+                resolve(repoRoot, 'packages/solid/src/layout/index.ts'),
+            ],
+            '@freestylejs/ani-solid/gesture': [
+                resolve(repoRoot, 'packages/solid/src/gesture/index.ts'),
+            ],
+            '@freestylejs/ani-binding': [
+                resolve(repoRoot, 'packages/binding/src/index.ts'),
+            ],
+            '@freestylejs/ani-core/next': [
+                resolve(repoRoot, 'packages/core/src/next.ts'),
+            ],
+            '@freestylejs/ani-core/ani': [
+                resolve(repoRoot, 'packages/core/src/motion/namespace.ts'),
+            ],
+            '@freestylejs/ani-layout/next': [
+                resolve(repoRoot, 'packages/layout/src/next.ts'),
+            ],
             '@freestylejs/ani-svelte': [
                 resolve(repoRoot, 'packages/svelte/src/index.ts'),
             ],

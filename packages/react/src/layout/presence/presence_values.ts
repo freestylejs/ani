@@ -1,7 +1,9 @@
+import type {
+    PresenceContextValue,
+    PresenceList,
+} from '@freestylejs/ani-binding'
 import type { PresenceEntry, PresenceKey } from '@freestylejs/ani-layout'
 import type { ReactNode } from 'react'
-import type { PresenceContextValue } from '../context'
-import type { ExitRegistry } from './exit_registry'
 
 /**
  * The one store of the `PresenceContext` value of each child of an
@@ -19,14 +21,12 @@ import type { ExitRegistry } from './exit_registry'
  * React throws away can cost a rebuilt value, never a wrong one.
  */
 export class PresenceValues {
-    readonly #registry: ExitRegistry<ReactNode>
-    readonly #documents: Set<Document>
+    readonly #list: Pick<PresenceList<ReactNode>, 'contextOf'>
     #taken = new Map<PresenceKey, PresenceContextValue>()
     #kept = new Map<PresenceKey, PresenceContextValue>()
 
-    constructor(registry: ExitRegistry<ReactNode>, documents: Set<Document>) {
-        this.#registry = registry
-        this.#documents = documents
+    constructor(list: Pick<PresenceList<ReactNode>, 'contextOf'>) {
+        this.#list = list
     }
 
     /** Starts a render: the values the previous render took can be taken again. */
@@ -53,34 +53,8 @@ export class PresenceValues {
             kept.popLayout === popLayout &&
             Object.is(kept.custom, custom)
                 ? kept
-                : this.#build(entry, willEnter, popLayout, custom)
+                : this.#list.contextOf(entry, willEnter, popLayout, custom)
         this.#taken.set(entry.key, value)
         return value
-    }
-
-    #build(
-        entry: PresenceEntry<ReactNode>,
-        willEnter: boolean,
-        popLayout: boolean,
-        custom: unknown
-    ): PresenceContextValue {
-        const registry = this.#registry
-        const documents = this.#documents
-        const { key, token } = entry
-        return {
-            key: String(key),
-            token,
-            present: entry.present,
-            willEnter,
-            popLayout,
-            custom,
-            register: (document) => {
-                if (document) documents.add(document)
-                return registry.register(key)
-            },
-            unregister: (id) => registry.unregister(key, id),
-            settle: () => registry.settle(key, token),
-            reportExit: (id) => registry.reportExit(key, id, token),
-        }
     }
 }

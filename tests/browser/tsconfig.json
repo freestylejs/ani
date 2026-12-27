@@ -25,7 +25,13 @@
                 "packages/react/src/next/layout/index.ts"
             ],
             "@freestylejs/ani-vue/next": ["packages/vue/src/next/index.ts"],
-            "@freestylejs/ani-solid/next": ["packages/solid/src/next/index.ts"],
+            "@freestylejs/ani-solid/layout": [
+                "packages/solid/src/layout/index.ts"
+            ],
+            "@freestylejs/ani-solid/gesture": [
+                "packages/solid/src/gesture/index.ts"
+            ],
+            "@freestylejs/ani-binding": ["packages/binding/src/index.ts"],
             "@freestylejs/ani-svelte/next": [
                 "packages/svelte/src/next/index.ts"
             ],

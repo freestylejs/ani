@@ -1,0 +1,24 @@
+function AnimatePresence<T>(props: PresenceShowProps<T>): Element
+function AnimatePresence<T>(props: PresenceKeyedShowProps<T>): Element
+function AnimatePresence<T>(props: PresenceForProps<T>): Element
+function AnimatePresence<T>(props: PresenceKeyedForProps<T>): Element
+type AnimatePresenceProps<T> = PresenceShowProps<T> | PresenceKeyedShowProps<T> | PresenceForProps<T> | PresenceKeyedForProps<T>;
+function LayoutGroup(props: LayoutGroupProps): Element
+interface LayoutGroupControl { update(fn: () => void): Promise<LayoutReport>; finish(): void; }
+interface LayoutGroupProps extends LayoutGroupOptionProps, Pick<LayoutOptions, 'transition' | 'delay'> { readonly engine?: LayoutGroupOptions['engine'] | undefined; readonly id?: string | undefined; readonly on?: unknown; readonly children?: JSX.Element; }
+interface PresenceControl { readonly isPresent: boolean; readonly safeToRemove: () => void; }
+interface PresenceForProps<T> extends AnyPresenceProps<T> { readonly each: readonly T[] | undefined | null | false; readonly keyed?: true | undefined; readonly children: (item: T, index: Accessor<number>) => JSX.Element; }
+interface PresenceKeyedForProps<T> extends AnyPresenceProps<T> { readonly each: readonly T[] | undefined | null | false; readonly keyed: (item: T) => string | number; readonly children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element; }
+interface PresenceKeyedShowProps<T> extends AnyPresenceProps<T> { readonly when: T | undefined | null | false; readonly keyed: true; readonly children: JSX.Element | ((item: T) => JSX.Element); }
+interface PresenceShowProps<T> extends AnyPresenceProps<T> { readonly when: T | undefined | null | false; readonly keyed?: false | undefined; readonly children: JSX.Element | ((item: Accessor<T>) => JSX.Element); }
+type Said<T> = T | Accessor<T>;
+function useLayout<E extends HTMLElement = HTMLElement>(options?: Said<LayoutOptions> | undefined): (element: E | null) => void
+function useLayoutDrive(): LayoutDrive
+function useLayoutGroup(): LayoutGroupControl
+type UseLayoutOptions = LayoutOptions;
+function useLayoutTrigger(on: Accessor<unknown>): void
+function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: Said<PresenceMotion<G>>, options?: Said<PresenceOptions<G>> | undefined): UsePresenceResult<E>
+function usePresenceControl(options?: Said<{ readonly maxExit?: number | undefined; }> | undefined): PresenceControl
+interface UsePresenceResult<E extends HTMLElement> { readonly ref: (element: E | null) => void; readonly style: JSX.CSSProperties; readonly isPresent: boolean; readonly custom: unknown; }
+reached interface AnyPresenceProps<T> { readonly initial?: boolean | undefined; readonly mode?: 'sync' | 'popLayout' | 'wait' | undefined; readonly onExitComplete?: ((item: T) => void) | undefined; readonly custom?: unknown; }
+reached type LayoutGroupOptionProps = { readonly [K in Exclude<keyof LayoutGroupOptions, 'engine'>]?: LayoutGroupOptions[K] | undefined; };

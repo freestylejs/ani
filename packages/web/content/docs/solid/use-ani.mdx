@@ -1,0 +1,95 @@
+---
+title: useAni
+description: A value of a Solid component that moves without rendering.
+---
+
+`useAni(initial, options)` makes an `ani.value`, owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. No component runs again while it moves.
+
+Solid 2 is required (`solid-js` and `@solidjs/web` `^2.0.0`). Every name here is the one of the React hooks, and does the same.
+
+### Example
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-solid";
+import { createSignal } from "solid-js";
+
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
+
+export function Card() {
+  const [isOpen, setOpen] = createSignal(false);
+  const card = useAni(closed, () => ({
+    to: isOpen() ? open : closed,
+    transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+  }));
+
+  return (
+    <button ref={card.ref} style={card.style} onClick={() => setOpen(!isOpen())}>
+      Card
+    </button>
+  );
+}
+```
+
+### Say options as a function
+
+A component of React runs again and says its options again. A component of Solid runs once, so say what changes as a function: `() => ({ to: isOpen() ? open : closed })`. It is asked again whenever a signal it read changes. An object with nothing to read may stay an object.
+
+`to`, `transition`, `render` and `parts` follow what they read. `initial`, `engine`, `clock` and `tolerance` are read once. The same goal said again does nothing.
+
+### What it gives
+
+-   **`card.ref`** shows the value on one element. Several elements that show it are its `parts`: `<i {...card.part("shadow")} />`.
+-   **`card.style`** is how the element looks as it is made, on the server too.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.stop()`, `card.finished`, `card.value`.
+
+```tsx
+import { useAni } from "@freestylejs/ani-solid";
+
+export function Lifted() {
+  const card = useAni(
+    { lift: 0 },
+    {
+      render: ({ lift }) => ({ translateY: -8 * lift }),
+      parts: { shadow: ({ lift }) => ({ opacity: lift }) },
+    }
+  );
+
+  return (
+    <div
+      ref={card.ref}
+      style={card.style}
+      onPointerEnter={() => card.to({ lift: 1 })}
+      onPointerLeave={() => card.to({ lift: 0 })}
+    >
+      <i {...card.part("shadow")} />
+    </div>
+  );
+}
+```
+
+### A value as content
+
+`useAniValue(value, select?)` is an accessor of what a value says now. Whoever reads it runs again when it changes, so select as little as is shown. To move an element, use `ref`.
+
+```tsx
+import { useAni, useAniValue } from "@freestylejs/ani-solid";
+
+export function Counter() {
+  const count = useAni({ n: 0 });
+  const shown = useAniValue(count, (v) => Math.round(v.n));
+
+  return <button onClick={() => count.to({ n: 100 })}>{shown()}</button>;
+}
+```
+
+### An engine of your own
+
+`useAniEngine(create)` owns anything with a `dispose()`: it is made once and disposed with the component. With a second argument, `useAniEngine(create, () => deps)`, it is made again whenever they say something else, and an accessor of the one there is comes back.
+
+### Related
+
+-   [`useAniList`](/en/docs/solid/use-ani-list) - The same for the elements of a list.
+-   [Gestures](/en/docs/solid/gesture), [Layout](/en/docs/solid/layout), [Presence](/en/docs/solid/presence).
+-   [Reference](/en/docs/reference/solid) - Every name and signature.

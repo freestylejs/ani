@@ -1,0 +1,54 @@
+---
+title: Layout
+description: Elements of a Solid component move to where layout puts them.
+---
+
+`@freestylejs/ani-solid/layout` has what `@freestylejs/ani-react` has for layout, on the engine of [`@freestylejs/ani-layout`](/en/docs/guides/layout). An element with `ref={useLayout()}` moves from where it was to where layout puts it.
+
+### Example
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { LayoutGroup, useLayout } from "@freestylejs/ani-solid/layout";
+import { createSignal, For } from "solid-js";
+
+function Row(props: { name: string }) {
+  return <li ref={useLayout({ layout: "position" })}>{props.name}</li>;
+}
+
+export function List() {
+  const [items, setItems] = createSignal(["a", "b", "c"]);
+
+  return (
+    <LayoutGroup
+      on={items()}
+      transition={ani.spring({ duration: 0.3, bounce: 0 })}
+    >
+      <button onClick={() => setItems([...items()].reverse())}>Turn around</button>
+      <ul>
+        <For each={items()}>{(item) => <Row name={item} />}</For>
+      </ul>
+    </LayoutGroup>
+  );
+}
+```
+
+### Tell it what moves elements
+
+Layout looks at the page before it changes and after. A group in React sees each render. In Solid nothing renders, so tell it which state moves elements, in one of these ways:
+
+-   **`<LayoutGroup on={[items(), isOpen()]}>`** for a whole group.
+-   **`useLayoutTrigger(() => [items(), isOpen()])`** in a component that owns such state.
+-   **Options that read it**: `useLayout(() => ({ layoutDependency: isOpen() }))`.
+-   **`useLayoutGroup().update(() => setItems(next))`** around one change, with a promise of its end.
+
+Elements with `useLayout` that come or go are seen without it, and so are the children of [`AnimatePresence`](/en/docs/solid/presence).
+
+### Drives
+
+`useLayoutDrive()` gives a finger an element of the group: `take(element)`, then `move`, `release` and `cancel`. See [a card dragged into place](/en/docs/recipes/solid).
+
+### Related
+
+-   [Layout guide](/en/docs/guides/layout), [Shared elements](/en/docs/guides/layout-shared-elements).
+-   [Reference](/en/docs/reference/solid-layout).

@@ -19,12 +19,9 @@ const importsOf = (name: string): string[] =>
 const graphNodes = [
     'presence.tsx',
     'presence/animate_presence.tsx',
-    'presence/exit_registry.ts',
     'presence/use_presence.ts',
     'presence/use_presence_control.ts',
     'presence/children.ts',
-    'presence/phase_clock.ts',
-    'presence/pop_geometry.ts',
     'context.ts',
     'layout_group.tsx',
     'use_layout.ts',
@@ -66,26 +63,10 @@ const graph = Object.fromEntries(
 ) as Record<GraphNode, GraphNode[]>
 
 describe('presence import graph', () => {
-    it('keeps pop_geometry dependency-free', () => {
-        const source = sourceOf('pop_geometry.ts')
-        expect(source.match(/^\s*import\b.*$/gm) ?? []).toEqual([])
-    })
-
-    it('keeps phase_clock limited to core', () => {
-        expect(importsOf('phase_clock.ts')).toEqual(['@freestylejs/ani-core'])
-    })
-
     it('keeps children limited to layout types and React element helpers', () => {
         expect(importsOf('children.ts')).toEqual([
             '@freestylejs/ani-layout',
             'react',
-        ])
-    })
-
-    it('keeps exit_registry limited to layout presence state', () => {
-        expect(importsOf('exit_registry.ts')).toEqual([
-            '@freestylejs/ani-layout',
-            '@freestylejs/ani-layout/adapter',
         ])
     })
 
@@ -94,8 +75,7 @@ describe('presence import graph', () => {
             '../../ani/owned',
             '../context',
             '../env',
-            './phase_clock',
-            './pop_geometry',
+            '@freestylejs/ani-binding',
             '@freestylejs/ani-core',
             '@freestylejs/ani-core/adapter',
             '@freestylejs/ani-layout',
@@ -108,7 +88,7 @@ describe('presence import graph', () => {
         expect(importsOf('use_presence_control.ts')).toEqual([
             '../../ani/owned',
             '../context',
-            './phase_clock',
+            '@freestylejs/ani-binding',
             '@freestylejs/ani-layout/adapter',
             'react',
         ])
@@ -124,25 +104,14 @@ describe('presence import graph', () => {
             'presence/animate_presence.tsx': [
                 'context.ts',
                 'presence/children.ts',
-                'presence/exit_registry.ts',
             ],
-            'presence/exit_registry.ts': [],
-            'presence/use_presence.ts': [
-                'context.ts',
-                'presence/phase_clock.ts',
-                'presence/pop_geometry.ts',
-            ],
-            'presence/use_presence_control.ts': [
-                'context.ts',
-                'presence/phase_clock.ts',
-            ],
+            'presence/use_presence.ts': ['context.ts'],
+            'presence/use_presence_control.ts': ['context.ts'],
             'presence/children.ts': [],
-            'presence/phase_clock.ts': [],
-            'presence/pop_geometry.ts': [],
             'context.ts': [],
             'layout_group.tsx': ['context.ts'],
             'use_layout.ts': ['context.ts'],
-            'use_drive.ts': ['context.ts'],
+            'use_drive.ts': [],
         })
     })
 
@@ -161,13 +130,8 @@ describe('presence import graph', () => {
         expect(visited.size).toBe(graphNodes.length)
     })
 
-    it.each([
-        'exit_registry.ts',
-        'pop_geometry.ts',
-        'phase_clock.ts',
-        'children.ts',
-    ] as const)('%s stays free of React hooks and DOM globals', (name) => {
-        const source = sourceOf(name)
+    it('children.ts stays free of React hooks and DOM globals', () => {
+        const source = sourceOf('children.ts')
         expect(source).not.toMatch(/\buse[A-Z][A-Za-z0-9_]*\b/)
         expect(source).not.toMatch(
             /\b(?:window|document|getComputedStyle|getBoundingClientRect)\b/

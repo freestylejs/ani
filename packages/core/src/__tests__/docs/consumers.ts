@@ -16,7 +16,7 @@ export type Consumer =
     | 'own-runner'
     /** a React component: mounted, every element exercised, unmounted (`react/.../docs_runtime.test.tsx`) */
     | 'react'
-    /** a Solid component, compiled to Solid's hyperscript (`solid/.../docs_runtime.test.tsx`) */
+    /** a Solid component, compiled by Solid's compiler (`solid/.../docs_runtime.test.ts`) */
     | 'solid'
     /** a Vue single-file component (`vue/.../docs_runtime.test.ts`) */
     | 'vue'

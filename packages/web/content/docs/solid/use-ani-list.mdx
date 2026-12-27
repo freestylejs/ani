@@ -1,0 +1,77 @@
+---
+title: useAniList
+description: One value for each element of a list, in Solid.
+---
+
+`useAniList(initial, options)` makes an `ani.list`, owned by the component. It has an item for each element that is given its `ref`.
+
+### Example
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAniList } from "@freestylejs/ani-solid";
+import { createSignal, For } from "solid-js";
+
+const hidden = { opacity: 0, translateY: 12 };
+const shown = { opacity: 1, translateY: 0 };
+
+export function List() {
+  const [items, setItems] = createSignal(["a", "b", "c"]);
+  const rows = useAniList(hidden, { to: ani.stagger(shown, 0.03) });
+
+  return (
+    <>
+      <button onClick={() => setItems([...items(), String(items().length)])}>
+        Add
+      </button>
+      <ul>
+        <For each={items()}>
+          {(item, i) => (
+            <li ref={rows.ref(i)} style={rows.style(i)}>
+              {item}
+            </li>
+          )}
+        </For>
+      </ul>
+    </>
+  );
+}
+```
+
+### How it goes
+
+-   **By index.** `ref`, `style` and `part` take the index of an item: a number, or the accessor `<For>` gives, since a row may move to another place.
+-   **Late rows** go where the others were sent, by the same way, each in its turn among those that came with it.
+-   **A goal an item.** `to` may be a function of the index. Only the items it says something else of are sent.
+-   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element.
+
+```tsx
+import { useAniList } from "@freestylejs/ani-solid";
+import { createSignal, For } from "solid-js";
+
+export function Tabs() {
+  const [picked, pick] = createSignal(0);
+  const tabs = useAniList(
+    { opacity: 0.5 },
+    () => {
+      const now = picked();
+      return { to: (i: number) => ({ opacity: i === now ? 1 : 0.5 }) };
+    }
+  );
+
+  return (
+    <For each={["one", "two", "three"]}>
+      {(name, i) => (
+        <button ref={tabs.ref(i)} style={tabs.style(i)} onClick={() => pick(i())}>
+          {name}
+        </button>
+      )}
+    </For>
+  );
+}
+```
+
+### Related
+
+-   [`useAni`](/en/docs/solid/use-ani) - One value.
+-   [Reference](/en/docs/reference/solid) - Every name and signature.

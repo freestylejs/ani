@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { transformAsync } from '@babel/core'
 import { type BuildOptions, build, type Plugin, transform } from 'esbuild'
+import { compileSolid } from '../../scripts/solid_jsx.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -60,9 +61,13 @@ function aliases(root: string): Record<string, string> {
             root,
             'packages/vue/src/next/index.ts'
         ),
-        '@freestylejs/ani-solid/next': join(
+        '@freestylejs/ani-solid/layout': join(
             root,
-            'packages/solid/src/next/index.ts'
+            'packages/solid/src/layout/index.ts'
+        ),
+        '@freestylejs/ani-solid/gesture': join(
+            root,
+            'packages/solid/src/gesture/index.ts'
         ),
         '@freestylejs/ani-svelte/next': join(
             root,
@@ -104,7 +109,9 @@ export function packedPlugin(consumer: string): Plugin {
                 }
             )
             builder.onResolve(
-                { filter: /^(react|react-dom|vue|solid-js|svelte)(\/.*)?$/ },
+                {
+                    filter: /^(react|react-dom|vue|solid-js|@solidjs\/web|svelte)(\/.*)?$/,
+                },
                 (args) => {
                     if (args.pluginData === 'repo') return undefined
                     return builder.resolve(args.path, {
@@ -183,6 +190,18 @@ function reactCompiler(react18: boolean): Plugin {
     }
 }
 
+/** The JSX of Solid's pages, by Solid's own compiler. */
+const solidPages: Plugin = {
+    name: 'solid-pages',
+    setup(builder) {
+        builder.onLoad({ filter: /solid\w*\.tsx$/ }, async ({ path }) => ({
+            contents: (await compileSolid(await readFile(path, 'utf8'), path))
+                .code,
+            loader: 'ts',
+        }))
+    },
+}
+
 async function bundle(
     options: BuildOptions,
     variant: BrowserVariant = {}
@@ -200,6 +219,7 @@ async function bundle(
         logLevel: 'silent',
         plugins: [
             ...(consumer ? [packedPlugin(consumer)] : []),
+            solidPages,
             ...(variant.compiler
                 ? [reactCompiler(variant.react18 === true)]
                 : []),

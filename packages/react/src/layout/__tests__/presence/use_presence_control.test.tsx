@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 
+import type {
+    LayoutContextValue,
+    PresenceContextValue,
+} from '@freestylejs/ani-binding'
 import { type Clock, defaultClock } from '@freestylejs/ani-core'
 import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../../__tests__/helpers'
-import {
-    LayoutContext,
-    type LayoutContextValue,
-    PresenceContext,
-    type PresenceContextValue,
-} from '../../context'
+import { LayoutContext, PresenceContext } from '../../context'
 import { usePresenceControl } from '../../presence/use_presence_control'
 import {
     createLoggedManualClock,

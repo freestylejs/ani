@@ -1,11 +1,4 @@
 {
     "title": "Solid",
-    "pages": [
-        "create-ani",
-        "create-timeline",
-        "create-ani-ref",
-        "create-ani-group",
-        "create-ani-states",
-        "create-follow"
-    ]
+    "pages": ["use-ani", "use-ani-list", "gesture", "layout", "presence"]
 }

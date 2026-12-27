@@ -62,7 +62,8 @@ export const ENTRIES: readonly SurfaceEntry[] = [
     entry('svelte', '', 'index', 'svelte'),
     entry('svelte', '/next', 'next', 'svelte-next'),
     entry('solid', '', 'index', 'solid'),
-    entry('solid', '/next', 'next', 'solid-next'),
+    entry('solid', '/layout', 'layout', 'solid-layout'),
+    entry('solid', '/gesture', 'gesture', 'solid-gesture'),
     entry('gesture', '', 'index', 'gesture'),
     entry('gesture', '/testing', 'testing', 'gesture-testing'),
 ]

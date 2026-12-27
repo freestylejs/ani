@@ -44,6 +44,8 @@ export interface PackedPackage {
      * (svelte 5) is loadable from CommonJS only where require(esm) exists.
      */
     readonly cjsFromNode?: string
+    /** The first Node its framework runs on, where that is later than the floor of the others. */
+    readonly fromNode?: string
 }
 
 const dual = (subpath: string, stem: string): Entry => ({
@@ -109,9 +111,15 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'solid',
         name: '@freestylejs/ani-solid',
-        entries: [dual('', 'index'), dual('/next', 'next')],
-        peers: { 'solid-js': '^1.9.10' },
-        dev: false,
+        entries: [
+            dual('', 'index'),
+            dual('/layout', 'layout'),
+            dual('/gesture', 'gesture'),
+        ],
+        peers: { 'solid-js': '^2.0.6', '@solidjs/web': '^2.0.6' },
+        dev: true,
+        // solid-js 2 declares the same
+        fromNode: '22.12.0',
     },
     {
         dir: 'svelte',
@@ -303,13 +311,17 @@ export function nodeMatrix(): { label: string; bin: string }[] {
     return matrix
 }
 
-/** The lowest `>=N` of `engines.node`, when every published package declares one. */
+/** The lowest `>=N` of `engines.node`, when every published package declares one, or its own (`fromNode`). */
 export function enginesFloor(): string | null {
     const floors: number[] = []
     for (const pkg of PACKAGES) {
         const range = (
             readManifest(pkg.dir).engines as { node?: string } | undefined
         )?.node
+        if (pkg.fromNode !== undefined) {
+            if (range !== `>=${pkg.fromNode}`) return null
+            continue
+        }
         const m = range ? /^>=\s*(\d+)/.exec(range) : null
         if (!m) return null
         floors.push(Number(m[1]))

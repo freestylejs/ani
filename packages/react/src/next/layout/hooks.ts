@@ -19,7 +19,7 @@ import {
     useLayout as useLayoutOf,
 } from '../../layout'
 import {
-    type PresenceEngine,
+    type ReactPresenceEngine,
     usePresenceOf,
 } from '../../layout/presence/use_presence'
 
@@ -46,7 +46,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
     return useLayoutOf<E>(layoutMotioned(options))
 }
 
-const ENGINE: PresenceEngine<PresenceMotion, PresenceOptions> = {
+const ENGINE: ReactPresenceEngine<PresenceMotion, PresenceOptions> = {
     create: createPresence,
     entering: (motion, options) =>
         enteringStyle(motion, options) as CSSProperties,

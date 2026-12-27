@@ -27,7 +27,8 @@ describe('package metadata', () => {
     it('solid-js is a peer dependency of the solid binding, never a hard dependency', () => {
         const pkg = read('packages/solid/package.json')
         expect(pkg.dependencies?.['solid-js']).toBeUndefined()
-        expect(pkg.peerDependencies?.['solid-js']).toBeDefined()
+        expect(pkg.peerDependencies?.['solid-js']).toBe('^2.0.0')
+        expect(pkg.peerDependencies?.['@solidjs/web']).toBe('^2.0.0')
     })
 
     it('root tooling is pinned (no `latest`) and vitest/coverage versions agree', () => {

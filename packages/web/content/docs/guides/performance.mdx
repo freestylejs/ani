@@ -13,9 +13,9 @@ Every frame, a playing timeline computes new values. What happens next decides t
 
 | Approach | Per frame work | Use for |
 | :--- | :--- | :--- |
-| `useAniRef` / `createAniRef` / Vue and Svelte `useAniRef` | Computes values and writes `element.style` directly in the commit phase. No framework render. | Styles of one element |
-| `useAniGroup` / `createAniGroup` / Vue and Svelte `useAniGroup` | One plan and one clock subscription for the whole list, written per element. No framework render. | Styles of many elements |
-| `useAni` / `createAni` | Updates framework state, which re-renders what reads it. | Text, attributes or props driven by an animation |
+| `useAniRef` of React, Vue and Svelte, `useAni` of Solid | Computes values and writes `element.style` directly in the commit phase. No framework render. | Styles of one element |
+| `useAniGroup` of React, Vue and Svelte, `useAniList` of Solid | One plan and one clock subscription for the whole list, written per element. No framework render. | Styles of many elements |
+| `useAni` of React, Vue and Svelte, `useAniValue` of Solid | Updates framework state, which re-renders what reads it. | Text, attributes or props driven by an animation |
 | [`waapiTimeline`](/en/docs/core-api/timeline) | None in JavaScript. The browser animates natively. | Simple transitions and endless loops |
 
 -   **Do** use the `*Ref` and `*Group` bindings for style animation, even for thousands of elements.
@@ -75,7 +75,7 @@ Whoever creates a timeline or state machine owns it and must release it.
 | Created by | Owner | Released by |
 | :--- | :--- | :--- |
 | `useTimeline` / `createTimeline` | The binding | Automatically on unmount / owner cleanup |
-| `useAniStates` / `createAniStates`, `useFollow` / `createFollow` | The binding | Automatically on unmount / owner cleanup |
+| `useAniStates`, `useFollow`, `useAni` of Solid | The binding | Automatically on unmount / owner cleanup |
 | Timeline or group you pass to `useAniRef`, `useAni`, `useAniGroup`, ... | You | You: call `dispose()` (the binding only **detaches**), or create it with `useTimeline` |
 | `createStates(...)`, `follow(...)`, `rafGroup(...)` in plain code | You | `dispose()` |
 | `rafTimeline(...)` in plain code | You | `timeline.dispose()` |

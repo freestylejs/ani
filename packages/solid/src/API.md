@@ -1,124 +1,63 @@
-# Solid Animation Primitives API
+# Solid API
 
-These Solid primitives integrate the `@freestylejs/ani-core` animation engine with Solid. Element styling goes through core (`bind`, `bindAt`, `machine.bind`, `follower.bind`); the bindings only manage ownership and refs.
+The adapter of Solid 2 is the one of React, name by name: `@freestylejs/ani-solid` is `@freestylejs/ani-react/next`, `/gesture` is `/gesture`, `/layout` is `/next/layout`. `__tests__/homology` holds it to that: the names are compared, and random programs are played by the same page in both, which must show the same elements with the same styles after every step. The page has a value with parts, a list with a count and drawing functions, layout with shared elements in a nested group, presence in all three modes, and `update` and `finish` of a group. `tests/browser/cases/solid.ts` does the same in a browser.
 
-**Ownership:** whoever creates an object disposes it. `createTimeline`, `createAniStates` and `createFollow` create an object and dispose it with the current owner (`onCleanup`). `createAni`, `createAniRef` and `createAniGroup` only *detach* from what you pass in.
+## What is said in another way
 
-**SSR:** `style()` is the inline style of the initial value (plain data, kebab-case keys). Nothing subscribes to a clock or touches the DOM while rendering on the server.
+A component of React runs again; one of Solid runs once. Everything below follows from that.
 
-**Events:** DOM events are the framework's job (`onClick`, ...). There is no `events` option.
+| React | Solid |
+| :--- | :--- |
+| Options are said again at every render. | Options are an object, or a function that is asked again when what it reads changes: `useAni(initial, () => ({ to: isOpen() ? open : closed }))`. This holds for every hook. |
+| `useAniValue(value, select)` gives what is said now. | It gives an accessor. |
+| `useAniEngine(create, deps)` gives the engine. | `useAniEngine(create)` gives the engine; with `deps`, an accessor of what they say, it gives an accessor. |
+| `rows.ref(i)` with the index of this render. | `rows.ref(i)` with a number, or the accessor `<For>` gives. |
+| `useLayout({ ref })` | `ref={[own, useLayout()]}`: Solid takes several. |
+| Every render of a `LayoutGroup` or a `useLayout` looks at the page before it changes. | `<LayoutGroup on={state()}>`, `useLayoutTrigger(() => state())` or options that read it say what moves elements. Elements that come or go, and children of `AnimatePresence`, are seen without it. |
+| `AnimatePresence` holds on to the children it was given. | It makes them, as `<Show>` and `<For>` do: `when` with `keyed`, or `each` with `keyed`. |
+| `onExitComplete(key)` | `onExitComplete(item)` |
+| A child that leaves is the element that was rendered last. | It is alive, and reads what your state says now; its item stays as it was last given. |
+| `usePresence().style` says where the element is at every render. | It says how the element enters, and is `{}` once it is at rest: the engine writes the element. |
+| `UseLayoutOptions<E>` has the element's type for `ref`. | `UseLayoutOptions` has no `ref`, and `useLayout<E>()` has the type. |
+| `AnimatePresenceProps` | `AnimatePresenceProps<T>`, by the type of an item. |
 
-Element primitives are used as `<div ref={ref} style={style()}>`.
+## Ownership and timing
 
----
+- What a hook makes ends with the component. An element that goes before its component does lets go of its value, its gesture and its place in the layout as it leaves the page.
+- Options are asked for before the page changes, so layout sees where elements were. What they say is done after it has changed.
+- Options that wait for data (`async` memos) do not hold the component: the value is there with `initial`, and goes where they say once the data has come. `engine`, `clock`, `tolerance` and `reducedMotion` are read before that; a function that brings one of them late throws `ANI_INVALID_OPTIONS`.
+- On a server a hook gives the `style` everything starts with, and nothing moves. A page that Solid takes over goes on from there.
 
-## `createTimeline`
-
-```ts
-function createTimeline<T extends { dispose(): void }>(factory: () => T): T
-```
-
-Calls `factory` once, synchronously, and disposes the result with the owner. Works with `rafTimeline`, `rafGroup`, `follow`, `createStates`. A throwing factory throws.
-
----
-
-## `createAni`
-
-```ts
-import type { Accessor } from 'solid-js'
-
-function createAni<G>(
-  timeline: RafTimeline<G> | Accessor<RafTimeline<G>>,
-  initialValue: AniGroup<G>
-): readonly [Accessor<AniGroup<G>>, RafTimeline<G>]
-```
-
-Syncs the timeline's value with a signal. The returned controller follows accessor swaps. The subscription is removed with the owner; the timeline is never disposed.
-
----
-
-## `createAniRef`
+## `useAni`
 
 ```ts
-import type { Accessor, JSX } from 'solid-js'
+import type { AniValue } from '@freestylejs/ani-core/next'
+import type { Initial, ValuesOf } from '@freestylejs/ani-core/adapter'
+import type { AniElement, Said, UseAniOptions } from '@freestylejs/ani-solid'
 
-function createAniRef<G>(
-  timeline: RafTimeline<G> | Accessor<RafTimeline<G>>,
-  options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
-): { ref: (element: HTMLElement) => void; style: Accessor<JSX.CSSProperties | undefined> }
+function useAni<const I extends Initial, P extends string = never>(
+  initial: I,
+  options?: Said<UseAniOptions<ValuesOf<I>, P>>
+): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement }
 ```
 
-`ref(element)` calls `timeline.bind(element, { resolver })` (the element is written with the current value at once). An accessor change rebinds the element. The binding is released with `onCleanup` of the owner that called `ref`. `style()` is the inline style of `initialValue`, or `undefined`.
+An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §14.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
 
----
-
-## `createAniGroup`
+## `useAniList`
 
 ```ts
-import type { Accessor, JSX } from 'solid-js'
+import type { AniList } from '@freestylejs/ani-core/next'
+import type { Initial, ValuesOf } from '@freestylejs/ani-core/adapter'
+import type { AniItems, Said, UseAniListOptions } from '@freestylejs/ani-solid'
 
-function createAniGroup<G>(
-  group: RafGroup<G> | Accessor<RafGroup<G>>,
-  options?: { initialValue?: AniGroup<G>; resolver?: Resolver<Record<string, number>> }
-): { ref: (index: number) => (element: HTMLElement) => void; style: Accessor<JSX.CSSProperties | undefined> }
+function useAniList<const I extends Initial, P extends string = never>(
+  initial: I | ((index: number) => I),
+  options?: Said<UseAniListOptions<ValuesOf<I>, P>>
+): AniList<ValuesOf<I>> & AniItems<P>
 ```
 
-`ref(index)(element)` calls `group.bindAt(index, element, { resolver })`. An invalid index throws a `RangeError` for a number that is not a non-negative integer and a `TypeError` for a value that is not a number. An accessor change rebinds every element.
+An `ani.list` with an item for each element. A function of the index is asked once the elements of a change are there, and only for the items there are.
 
----
+## The rest
 
-## `createAniStates`
-
-```ts
-import type { Accessor, JSX } from 'solid-js'
-
-function createAniStates<const S extends AnimationStateShape>(
-  config: StateProps<S> & { resolver?: Resolver<Record<string, number>> }
-): {
-  ref: (element: HTMLElement) => void
-  style: Accessor<JSX.CSSProperties | undefined>
-  state: Accessor<keyof S>
-  transitionTo: StateController<S>['transitionTo']
-  machine: StateController<S>
-}
-```
-
-Creates the state machine (read once, disposed with the owner). `ref` calls `machine.bind`, so the element follows every timeline swap. `state()` mirrors the machine through `onTransition`.
-
----
-
-## `createFollow`
-
-```ts
-import type { Accessor, JSX } from 'solid-js'
-
-function createFollow<G extends Record<string, number>>(
-  initial: G,
-  options?: FollowOptions & { resolver?: Resolver<Record<string, number>> }
-): {
-  ref: (element: HTMLElement) => void
-  style: Accessor<JSX.CSSProperties | undefined>
-  follower: Follower<G>
-}
-```
-
-Creates a spring follower (disposed with the owner). `ref` calls `follower.bind`. An invalid `initial` throws synchronously.
-
----
-
-## `createWaapiFollow`
-
-```ts
-import type { Accessor, JSX } from 'solid-js'
-
-function createWaapiFollow<G extends Record<string, number>>(
-  initial: G,
-  options?: WaapiFollowOptions & { resolver?: Resolver<Record<string, number>> }
-): {
-  ref: (element: HTMLElement) => void
-  style: Accessor<JSX.CSSProperties | undefined>
-  follower: WaapiFollower<G>
-}
-```
-
-Creates a native spring follower (`waapiFollow`, core `ARCHITECTURE.md` §11), disposed with the owner. `ref` binds the element and `style()` returns the initial style. Construction is inert; server rendering needs no Web Animations API, but binding does. Use `follower.jump(value)` while holding, then `follower.set(target, { velocity })` to release to the document timeline. The binding must resolve to `transform` and/or `opacity`; there is no `clock` or `onUpdate`. Under the core option `retarget: 'compose'` (core `ARCHITECTURE.md` §11.15), a key other than a translation (`translate`, `translateX`, `translateY`, `translateZ`) makes the primitive throw `ANI_INVALID_OPTIONS` and a `resolver` makes the binding throw it; keep the element's own `translate`, `rotate`, `scale` and `offset-path` at `none` and do not bind a layout participant.
+The [reference](https://freestyle-ani.vercel.app/en/docs/reference/solid) lists every signature, and the doc comments say what each does.

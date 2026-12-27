@@ -26,14 +26,19 @@ export interface Said {
 export interface ComponentLink {
     /** The value, or the list, it speaks of. */
     readonly core: object
+    /** Whether the application may change what it says in place: a proxy that is watched. */
+    live: boolean
     /** Asks again where to go. A binding that watches what is read puts its own here. */
     again: () => void
     /** A render says `now`: elements it adds start as that says. */
     renders(now: object, initial: unknown): void
     /** `now` is what the page shows, before its elements are given. */
     commits(now: object): void
-    /** What the component says now, once its elements are there. */
-    say(now: object): void
+    /**
+     * What the component says now, once its elements are there. `asked`: where
+     * that goes, as {@link ask} answered before the page changed.
+     */
+    say(now: object, asked?: Asked): void
     /** What a goal says now, for whoever watches what it reads. */
     ask(goal: unknown): Asked
     /** Goes there, when it says something else than before. */
@@ -155,7 +160,7 @@ function dress(
 export class Link implements ComponentLink {
     readonly core: Core
     /** Whether the application may change what it said in place: a proxy that is watched. */
-    readonly live: boolean
+    live: boolean
     /** Asks again where to go: the number of its items is another. A binding that watches what is read does it there. */
     again(): void {
         this.go(this.ask(this.said.to))
@@ -166,7 +171,7 @@ export class Link implements ComponentLink {
     /** What was said before, until it is acted on. */
     private before: Said | null = null
     /** Where it went last. */
-    protected asked = NOWHERE
+    asked = NOWHERE
     private faces: readonly Face[] = NO_FACES
     constructor(value: unknown, said: object, live = false) {
         this.core = value as Core
@@ -198,14 +203,14 @@ export class Link implements ComponentLink {
                 face.drawer = this.drawerOf(name, given)
                 for (const { painters, shape } of this.core.items)
                     for (const painter of painters)
-                        if (painter.render === null)
+                        if (painter.render === null && painter.part === name)
                             dress(painter, face.drawer, shape)
             }
         }
     }
 
     /** What the component says now, once its elements are there. */
-    say(now: object): void {
+    say(now: object, asked?: Asked): void {
         this.commits(now)
         const { core, said, before } = this
         this.before = null
@@ -221,7 +226,10 @@ export class Link implements ComponentLink {
             )
                 core.redraw()
         }
-        this.go(this.ask(said.to))
+        this.go(
+            // elements that came since are asked for too
+            asked?.count === this.counts ? asked : this.ask(said.to)
+        )
     }
 
     get asks(): boolean {
@@ -229,7 +237,7 @@ export class Link implements ComponentLink {
     }
 
     /** How many items its functions are asked for. */
-    protected get counts(): number {
+    get counts(): number {
         return 1
     }
 
@@ -328,6 +336,7 @@ export class Link implements ComponentLink {
         // a component that comes back attaches its elements before it has a new value
         if (core.disposed) return () => undefined
         const painter = core.hang(index, target, this.face(name).drawer)
+        painter.part = name
         return () => core.unbind(painter)
     }
 

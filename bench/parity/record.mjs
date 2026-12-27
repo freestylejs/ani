@@ -63,13 +63,13 @@ try {
 } catch {
     // not a git checkout: the digests carry no commit
 }
-if (out !== null) {
-    writeFileSync(out, `${JSON.stringify({ scenarios, logs })}\n`)
-} else {
+if (out === null) {
     writeFileSync(
         new URL('golden.json', here),
         `${JSON.stringify({ engine, scenarios }, null, 4)}\n`
     )
+} else {
+    writeFileSync(out, `${JSON.stringify({ scenarios, logs })}\n`)
 }
 for (const [name, digest] of Object.entries(scenarios))
     console.log(

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { PresenceContextValue } from '@freestylejs/ani-binding'
 // AnimatePresence keeps each child's PresenceContext value while what it
 // carries holds (presence_values.ts): a render that changes nothing for a
 // child re-renders none of its consumers, so a memoized child stays skipped.
@@ -7,7 +8,7 @@ import { memo, StrictMode, useContext } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../../../__tests__/helpers'
 import { AnimatePresence } from '../..'
-import { PresenceContext, type PresenceContextValue } from '../../context'
+import { PresenceContext } from '../../context'
 
 const COUNT = 50
 

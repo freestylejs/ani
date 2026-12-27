@@ -162,6 +162,8 @@ export function checkExports(
     const entries: ExportsEntry[] = []
     for (const pkg of packages) {
         if (development && !pkg.dev) continue
+        if (pkg.fromNode !== undefined && !atLeast(version, pkg.fromNode))
+            continue
         for (const entry of pkg.entries) {
             entries.push({
                 values: snapshotValues(pkg, entry),

@@ -165,7 +165,7 @@
         "quote": "| `flush()` | Consume the capture (if any), disarm the marker, close the epoch. |",
         "rows": [
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "a render captures and the commit flushes once in a microtask"
             },
             {
@@ -263,7 +263,7 @@
         "quote": "React's scheduler can run a commit and the start of the next render in one task, so the flush microtask runs",
         "rows": [
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "K14: a render after the commit, before its flush, captures after that flush"
             },
             {
@@ -712,7 +712,7 @@
         "quote": "In React, a layout effect of every participant, group and `AnimatePresence` queues **one** microtask per",
         "rows": [
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "a render captures and the commit flushes once in a microtask"
             },
             {
@@ -3797,11 +3797,11 @@
         "quote": "**Capture/flush ordering.** Each scope runs one phase machine (`flush_schedule.ts`): `idle`; `mount-pending`",
         "rows": [
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "a created group owes its capture: taken immediately before its first flush"
             },
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "risk 4: a re-created group voids the queued flush and owes the re-added registrations a capture"
             },
             {
@@ -3883,11 +3883,11 @@
         "quote": "**Adapter mechanics.** A render of a participant, group or `AnimatePresence` calls `capture()` on its scope",
         "rows": [
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "K14: a render after the commit, before its flush, captures after that flush"
             },
             {
-                "vitest": "packages/react/src/layout/__tests__/flush_schedule.test.ts",
+                "vitest": "packages/binding/src/__tests__/flush_schedule.test.ts",
                 "name": "a first render that knows no participant captures nothing"
             },
             {

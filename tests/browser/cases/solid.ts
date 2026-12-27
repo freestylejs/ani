@@ -1,196 +1,198 @@
-import type { ReducedMotionPolicy } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
+// The Solid adapter in a real browser. What it does is React's: `SB5` plays
+// the programs of `packages/solid/src/__tests__/homology` in both, side by
+// side, where the page is laid out for real.
+import { ani } from '@freestylejs/ani-core/next'
+import { createManualClock } from '@freestylejs/ani-core/testing'
+import { reactPage } from '../../../packages/solid/src/__tests__/homology/react_page'
 import {
-    createAniGroup,
-    createAniRef,
-    createAniStates,
-    createFollow,
-    createTimeline,
-} from '@freestylejs/ani-solid'
-import { type Component, createComponent, type JSX } from 'solid-js'
-import { insert, render, style as setStyle } from 'solid-js/web'
-import { createContainer } from './assert.ts'
-import {
-    type Driver,
-    type FollowMount,
-    type GroupMount,
-    INITIAL,
-    once,
-    type PoseNode,
-    type RefMount,
-    type StatesMount,
-    statesConfig,
-} from './fixtures.ts'
-import * as shared from './shared.ts'
+    type Handles,
+    type PageProps,
+    programOf,
+    seen,
+} from '../../../packages/solid/src/__tests__/homology/scene'
+import { solidPage } from '../../../packages/solid/src/__tests__/homology/solid_page'
+import { createContainer, expectClose, expectEqual, frames } from './assert'
+import { cardPage, dragPage, layoutPage, open, rowsPage } from './solid_pages'
 
-/** Sets the inline style the way compiled Solid templates do. */
-function applyStyle(
-    element: HTMLElement,
-    style: JSX.CSSProperties | undefined
-): void {
-    setStyle(element, (style ?? {}) as Record<string, string>, {})
+const until = async (done: () => boolean, name: string): Promise<void> => {
+    for (let i = 0; i < 300; i++) {
+        if (done()) return
+        await frames(1)
+    }
+    throw new Error(`${name}: it never came`)
 }
+const opacityOf = (element: Element): number =>
+    Number(getComputedStyle(element).opacity)
 
-function mountComponent<P extends Record<string, unknown>>(
-    component: Component<P>,
-    props: P
-): { container: HTMLElement; unmount(): void } {
-    const container = createContainer()
-    const dispose = render(() => createComponent(component, props), container)
-    return {
-        container,
-        unmount: once(() => {
-            dispose()
-            container.remove()
-        }),
+/** Rows that come later take the way of the others, in either engine. */
+export async function SB1(): Promise<void> {
+    for (const engine of [undefined, ani.browser]) {
+        const page = rowsPage(engine)
+        for (const count of [3, 6, 2]) {
+            page.show(count)
+            const rows = [...page.container.children]
+            expectEqual(rows.length, count)
+            await until(() => page.list.status === 'IDLE', `${count} rows`)
+            await frames(2)
+            expectEqual(page.list.value.length, count, 'as many items as rows')
+            for (const row of rows)
+                expectClose(
+                    opacityOf(row),
+                    open.opacity,
+                    0.01,
+                    `${engine ? 'browser' : 'frame'}, a row of ${count}`
+                )
+        }
+        page.dispose()
     }
 }
 
-interface BoxProps extends Record<string, unknown> {
-    probe: { timeline?: RefMount['timeline'] }
-    node: PoseNode
-    reducedMotion: ReducedMotionPolicy | undefined
+/** A box glides to where layout puts it; notes enter, move up and leave. */
+export async function SB2(): Promise<void> {
+    const page = layoutPage()
+    const box = page.container.querySelector('[data-box]') as HTMLElement
+    const at = () => box.getBoundingClientRect().left
+    const start = at()
+    await frames(2)
+    page.show(200, ['a', 'b'])
+    const [first, second] = page.container.querySelectorAll('p')
+    expectClose(opacityOf(second!), 0.2, 0.01, 'a note as it enters')
+    await frames(4)
+    const middle = at() - start
+    if (!(middle > 0 && middle < 200))
+        throw new Error(`the box jumped to ${middle}`)
+    await until(() => box.style.translate === '', 'the box')
+    expectClose(at() - start, 200, 0.5, 'the box at rest')
+    await until(() => second!.style.opacity === '', 'the notes are in')
+    const low = second!.getBoundingClientRect().top
+    page.show(200, ['b'])
+    expectEqual(getComputedStyle(first!).position, 'absolute', 'out of the way')
+    await frames(4)
+    const between = second!.getBoundingClientRect().top
+    if (!(between < low)) throw new Error('the other note did not move up')
+    await until(() => !first!.isConnected, 'the note leaves')
+    expectEqual(page.container.querySelectorAll('p').length, 1)
+    page.dispose()
+    expectEqual(page.container.childElementCount, 0)
 }
 
-function Box(props: BoxProps) {
-    const timeline = createTimeline(() =>
-        a.rafTimeline(
-            props.node,
-            props.reducedMotion ? { reducedMotion: props.reducedMotion } : {}
+/** A card dragged by a pointer lands in its new place. */
+export async function SB3(): Promise<void> {
+    const { container, dispose } = dragPage()
+    const card = container.querySelector('[data-card]') as HTMLElement
+    const left = () => card.getBoundingClientRect().left
+    const start = left()
+    const point = (type: string, x: number) =>
+        card.dispatchEvent(
+            new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                pointerId: 1,
+                pointerType: 'mouse',
+                isPrimary: true,
+                button: type === 'pointermove' ? -1 : 0,
+                buttons: type === 'pointerup' ? 0 : 1,
+                clientX: x,
+                clientY: 20,
+            })
         )
-    )
-    const { ref, style } = createAniRef(timeline, { initialValue: INITIAL })
-    props.probe.timeline = timeline
-    const element = document.createElement('div')
-    element.id = 'box'
-    applyStyle(element, style())
-    ref(element)
-    return element
-}
-
-interface GroupProps extends Record<string, unknown> {
-    probe: { group?: GroupMount['group'] }
-    node: PoseNode
-    count: number
-}
-
-function Group(props: GroupProps) {
-    const group = createTimeline(() => a.rafGroup(props.node))
-    const { ref, style } = createAniGroup(group, { initialValue: INITIAL })
-    props.probe.group = group
-    const list = document.createElement('div')
-    list.id = 'group'
-    for (let index = 0; index < props.count; index++) {
-        const element = document.createElement('div')
-        applyStyle(element, style())
-        ref(index)(element)
-        list.append(element)
+    card.setPointerCapture = () => undefined
+    await frames(2)
+    point('pointerdown', 50)
+    for (let x = 60; x <= 130; x += 10) {
+        point('pointermove', x)
+        await frames(1)
     }
-    return list
+    expectClose(left() - start, 80, 6, 'it follows the pointer')
+    point('pointerup', 130)
+    await frames(2)
+    expectEqual(card.style.order, '2')
+    await until(() => card.style.translate === '', 'it lands')
+    expectClose(left() - start, 200, 0.5, 'in its new place')
+    dispose()
 }
 
-interface StatesProps extends Record<string, unknown> {
-    probe: { transitionTo?: StatesMount['transitionTo'] }
+/** A component that goes in the middle of a motion leaves nothing that moves. */
+export async function SB4(): Promise<void> {
+    for (const engine of [undefined, ani.browser]) {
+        const page = cardPage(engine)
+        page.open()
+        await until(() => opacityOf(page.element) > 0.4, 'on its way')
+        page.dispose()
+        expectEqual(page.element.isConnected, false)
+        expectEqual(page.element.getAnimations().length, 0)
+    }
 }
 
-function States(props: StatesProps) {
-    const { ref, style, state, transitionTo } = createAniStates(statesConfig())
-    props.probe.transitionTo = transitionTo
-    const element = document.createElement('div')
-    element.id = 'states'
-    applyStyle(element, style())
-    ref(element)
-    const text = document.createElement('span')
-    text.id = 'state'
-    insert(text, state)
-    element.append(text)
-    return element
-}
-
-interface FollowProps extends Record<string, unknown> {
-    probe: { follower?: FollowMount['follower'] }
-}
-
-function Follow(props: FollowProps) {
-    const { ref, style, follower } = createFollow({ translateX: 0 })
-    props.probe.follower = follower
-    const element = document.createElement('div')
-    element.id = 'follow'
-    applyStyle(element, style())
-    ref(element)
-    return element
-}
-
-function find(container: HTMLElement, selector: string): HTMLElement {
-    const element = container.querySelector<HTMLElement>(selector)
-    if (!element) throw new Error(`${selector} was not rendered`)
-    return element
-}
-
-const driver: Driver = {
-    mountRef({ node, reducedMotion }) {
-        const probe: BoxProps['probe'] = {}
-        const { container, unmount } = mountComponent(Box, {
-            probe,
-            node,
-            reducedMotion,
-        })
-        if (!probe.timeline) throw new Error('Box did not create a timeline')
-        return {
-            element: find(container, '#box'),
-            timeline: probe.timeline,
-            unmount,
+/** The same programs in React and in Solid: the same page after every step. */
+export async function SB5(): Promise<string> {
+    let steps = 0
+    for (let seed = 1; seed <= 40; seed++) {
+        const { first, steps: program } = programOf(seed, 14)
+        const pages = []
+        for (const page of [reactPage, solidPage]) {
+            const mc = createManualClock()
+            const handles = { log: [] } as unknown as Handles
+            const container = createContainer()
+            // both at one place: a browser lays a page out in parts of a pixel
+            container.style.cssText =
+                'position: absolute; top: 0; left: 0; width: 600px'
+            const view = await page(container, {
+                state: first,
+                clock: mc.clock as PageProps['clock'],
+                handles,
+            })
+            const shows = () =>
+                `${seen(container)}\nmoving ${mc.clock.size}, left ${handles.log.splice(0).sort()}`
+            const boxes = () => {
+                const { top, left } = container.getBoundingClientRect()
+                return [...container.querySelectorAll('*')].flatMap((el) => {
+                    const box = el.getBoundingClientRect()
+                    return [
+                        box.left - left,
+                        box.top - top,
+                        box.width,
+                        box.height,
+                    ]
+                })
+            }
+            pages.push({ ...view, mc, handles, shows, boxes, container })
         }
-    },
-    mountGroup({ node, count }) {
-        const probe: GroupProps['probe'] = {}
-        const { container, unmount } = mountComponent(Group, {
-            probe,
-            node,
-            count,
-        })
-        if (!probe.group) throw new Error('Group did not create a group')
-        return {
-            elements: Array.from(find(container, '#group').children).filter(
-                (child): child is HTMLElement => child instanceof HTMLElement
-            ),
-            group: probe.group,
-            unmount,
+        const [react, solid] = pages as [
+            (typeof pages)[number],
+            (typeof pages)[number],
+        ]
+        const compare = (at: string): void => {
+            expectEqual(solid.shows(), react.shows(), at)
+            const theirs = react.boxes()
+            for (const [i, n] of solid.boxes().entries())
+                expectClose(n, theirs[i]!, 0, `${at}, box ${i >> 2}`)
         }
-    },
-    mountStates() {
-        const probe: StatesProps['probe'] = {}
-        const { container, unmount } = mountComponent(States, { probe })
-        const text = find(container, '#state')
-        if (!probe.transitionTo) throw new Error('States did not mount')
-        return {
-            element: find(container, '#states'),
-            stateText: () => text.textContent ?? '',
-            transitionTo: probe.transitionTo,
-            unmount,
+        compare(`seed ${seed}, first`)
+        for (const [n, step] of program.entries()) {
+            for (const page of pages) {
+                const { handles, mc } = page
+                if (step.kind === 'state') await page.show(step.state)
+                else if (step.kind === 'update') await page.update(step.state)
+                else
+                    await page.act(() => {
+                        if (step.kind === 'frames')
+                            mc.frames(step.count, step.dt)
+                        else if (step.kind === 'card')
+                            handles.card.to(step.goal)
+                        else if (step.kind === 'set')
+                            handles.card.set(step.value)
+                        else if (step.kind === 'stop') handles.card.stop()
+                        else handles.finish()
+                    })
+            }
+            compare(`seed ${seed}, step ${n} (${step.kind})`)
+            steps++
         }
-    },
-    mountFollow() {
-        const probe: FollowProps['probe'] = {}
-        const { container, unmount } = mountComponent(Follow, { probe })
-        if (!probe.follower) throw new Error('Follow did not mount')
-        return {
-            element: find(container, '#follow'),
-            follower: probe.follower,
-            unmount,
+        for (const page of pages) {
+            await page.unmount()
+            page.container.remove()
         }
-    },
+    }
+    return `${steps} steps`
 }
-
-export const pageOptions = {
-    B6: { reducedMotion: 'reduce' },
-}
-
-export const knownFailures: Record<string, string> = {}
-
-export const B1 = () => shared.ref(driver)
-export const B2 = () => shared.group(driver)
-export const B3 = () => shared.unmount(driver)
-export const B4 = () => shared.states(driver)
-export const B5 = () => shared.follow(driver)
-export const B6 = () => shared.reducedMotion(driver)

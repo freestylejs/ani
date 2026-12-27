@@ -393,7 +393,7 @@ export function GroupShowcase() {
                         data-copy="caption"
                         className="mt-2 flex flex-wrap items-center justify-between gap-2"
                     >
-                        <p className="font-mono text-[10px] tracking-[0.08em] text-white/60">
+                        <p className="font-mono text-[10px] text-white/60 tracking-[0.08em]">
                             One description. Two engines.{' '}
                             <span className="text-white/90">
                                 Zero rewrites.
@@ -457,7 +457,7 @@ export function GroupShowcase() {
                                         onClick={() => setEngine(option.id)}
                                         aria-pressed={engine === option.id}
                                         aria-label={option.aria}
-                                        className={`inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 font-mono text-[10px] font-medium tracking-[0.1em] transition focus-visible:ring-2 focus-visible:ring-cyan-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080910] focus-visible:outline-none motion-reduce:transition-none sm:flex-none ${
+                                        className={`inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 font-medium font-mono text-[10px] tracking-[0.1em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080910] motion-reduce:transition-none sm:flex-none ${
                                             engine === option.id
                                                 ? 'bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                                                 : 'text-white/55 hover:text-white/80'
@@ -483,7 +483,7 @@ export function GroupShowcase() {
                         key={metric.label}
                         className={`px-4 py-3.5 sm:px-5 ${
                             index > 0
-                                ? 'border-t border-white/10 sm:border-t-0 sm:border-l'
+                                ? 'border-white/10 border-t sm:border-t-0 sm:border-l'
                                 : ''
                         }`}
                     >

@@ -55,7 +55,7 @@ describe('Solid examples: every usage fence is rendered and exercised', () => {
             (fence) => [`${fence.filePath}:${fence.codeLine}`, fence] as const
         )
     )('%s', async (_name, fence) => {
-        const mounted = mountSolidFence(fence)
+        const mounted = await mountSolidFence(fence)
         expect(mounted.length, 'a component to render').toBeGreaterThan(0)
         for (const m of mounted) {
             await exerciseElements(m.container, window, async () => {
@@ -63,6 +63,7 @@ describe('Solid examples: every usage fence is rendered and exercised', () => {
             })
             loop.frames(60, 16)
             m.dispose()
+            await Promise.resolve()
         }
         expect(errors.errors, 'what the page throws').toEqual([])
         expect(core.defaultClock.size, 'the owner released what it made').toBe(

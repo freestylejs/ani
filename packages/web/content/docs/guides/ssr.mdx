@@ -10,7 +10,7 @@ Ani can be imported and rendered on the server without a DOM. Nothing animates t
 -   **Importing** any package. No module touches `window` or `document` at import time.
 -   **Creating** animation trees, timelines, `createStates` machines and clocks.
 -   **Calling `play()` and `transitionTo()`.** The shared clock finds no frame source (`requestAnimationFrame`) and `subscribe` becomes a **silent no-op**: it does not throw and does **not retain** the timeline. The timeline holds its starting value but never advances.
--   **Rendering with the bindings.** `useAni`, `useAniRef`, `useAniGroup`, `useAniStates` and `useFollow` (and the Solid, Vue and Svelte equivalents) render with their initial values. They subscribe to timelines only after mount, so a server-rendered tree retains no subscriptions.
+-   **Rendering with the bindings.** `useAni`, `useAniRef`, `useAniGroup`, `useAniStates` and `useFollow` (and the Vue and Svelte equivalents, and `useAni` and `useAniList` of Solid) render with their initial values. They subscribe to timelines only after mount, so a server-rendered tree retains no subscriptions.
 -   **Reduced motion.** Without `matchMedia` the preference is off on the server. See [Reduced motion](/en/docs/guides/reduced-motion).
 
 ### What needs the browser
@@ -43,7 +43,7 @@ export function Card() {
 
 After mount, `ref` binds the element to the timeline, and the core writes every frame. The client renders the same `style`, so hydration does not mismatch, and re-rendering never resets an animated style.
 
--   **Vue:** `:style="style"`. **Solid:** `style={style()}`. **Svelte:** `{style}`, a CSS declaration string.
+-   **Vue:** `:style="style"`. **Solid:** `style={card.style}` of [`useAni`](/en/docs/solid/use-ani). **Svelte:** `{style}`, a CSS declaration string.
 -   Without `initialValue`, `style` is `undefined` and the server renders no animated style.
 -   Without a binding, build the same object with `createStyleSheet(values, resolver?)` from `@freestylejs/ani-core/adapter`. See [Styles & Building Bindings](/en/docs/core-api/advanced/building-bindings).
 

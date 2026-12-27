@@ -1,63 +1,64 @@
 ---
 title: Gesture and layout in Solid
-description: Solid uses gesture and layout through their framework-free APIs; the owner's lifecycle releases them.
+description: A card dragged with the finger and dropped into another place of a row, in Solid.
 ---
 
-{/* Tested source: the module below is run under Solid's runtime by packages/solid/src/__tests__/docs_smoke.test.ts. */}
+{/* Tested source: the component below is compiled with Solid's compiler and mounted by packages/solid/src/__tests__/docs_smoke.test.ts. */}
 
-Solid has no gesture or layout adapter: `Pan.attach` and `createLayoutGroup` are framework-free, and the reactive owner releases them (`onCleanup`). A signal write reaches the DOM synchronously through its effect, so the change is simply what `group.update` runs: it captures, runs the change, and flushes. The example creates its element in a module so that it runs without a JSX transform; in a component, `ref` hands you the same element.
+`usePan` hears the finger, `useLayoutDrive` gives it the card, and the group moves the card on to its new place. `group.update` looks at the page, runs the change, shows it at once and moves what it moved, so the `release` that follows lands the card there with the velocity of the finger.
 
-```ts smoke
-import { createEffect, createRoot, createSignal, onCleanup } from 'solid-js'
-import { Pan } from '@freestylejs/ani-gesture'
-import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
+```tsx smoke
+import { createSignal } from 'solid-js'
+import { ani } from '@freestylejs/ani-core/next'
+import { usePan } from '@freestylejs/ani-solid/gesture'
+import {
+  LayoutGroup,
+  useLayout,
+  useLayoutDrive,
+  useLayoutGroup,
+} from '@freestylejs/ani-solid/layout'
 
-/** Mounts a draggable card in `host`; the returned function disposes everything it made. */
-export function mountCard(host: HTMLElement): () => void {
-  return createRoot((dispose) => {
-    const [slot, setSlot] = createSignal(0) // the card's place in the row: the layout state
-    const card = document.createElement('div')
-    card.className = 'card'
-    createEffect(() => {
-      card.style.order = String(slot())
-    })
-    host.append(card)
-
-    const group = createLayoutGroup({ motion: { duration: 0.3 } })
-    group.add(card, { layout: 'position' })
-
-    let hold: LayoutDriveHandle | null = null
-    const pan = new Pan({
-      onPress: () => {
-        hold = group.take(card)
-      },
-      onChange: (event) => {
-        hold?.move(event.translation)
-      },
-      onEnd: (event) => {
-        const dropped = hold
-        hold = null
-        void group.update(() => setSlot(2)) // capture, change, flush
-        void dropped?.release(event.velocity) // land at the new place with the finger's velocity
-      },
-      // a tap, or a touch the browser took: hand the card back
-      onFail: () => {
-        void hold?.cancel()
-        hold = null
-      },
-      onCancel: () => {
-        void hold?.cancel()
-        hold = null
-      },
-    })
-    pan.attach(card)
-
-    onCleanup(() => {
-      pan.attach(null)
-      group.dispose()
-      card.remove()
-    })
-    return dispose
+function Card() {
+  const [slot, setSlot] = createSignal(0) // the card's place in the row: the layout state
+  const group = useLayoutGroup()
+  const drive = useLayoutDrive()
+  let card!: HTMLDivElement
+  let hold: ReturnType<typeof drive.take> | null = null
+  const letGo = () => {
+    void hold?.cancel()
+    hold = null
+  }
+  const pan = usePan({
+    onPress: () => {
+      hold = drive.take(card)
+    },
+    onChange: (event) => {
+      hold?.move(event.translation)
+    },
+    onEnd: (event) => {
+      const dropped = hold
+      hold = null
+      void group.update(() => setSlot(2))
+      void dropped?.release(event.velocity) // land at the new place with the finger's velocity
+    },
+    onFail: letGo, // a tap: hand the card back
+    onCancel: letGo, // a touch the browser took
   })
+
+  return (
+    <div
+      class="card"
+      ref={[(element) => (card = element), useLayout({ layout: 'position' }), pan.attach]}
+      style={{ order: slot() }}
+    />
+  )
+}
+
+export function App() {
+  return (
+    <LayoutGroup transition={ani.spring({ duration: 0.3, bounce: 0 })}>
+      <Card />
+    </LayoutGroup>
+  )
 }
 ```

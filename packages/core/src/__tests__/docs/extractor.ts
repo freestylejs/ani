@@ -326,10 +326,10 @@ export function extractFences(
         if (lang === 'tsx' && isSolid) {
             virtualCode =
                 padLines >= 1
-                    ? '/* @jsxImportSource solid-js */\n' +
+                    ? '/* @jsxImportSource @solidjs/web */\n' +
                       '\n'.repeat(padLines - 1) +
                       code
-                    : '/* @jsxImportSource solid-js */ ' + code
+                    : '/* @jsxImportSource @solidjs/web */ ' + code
         }
 
         const signature =

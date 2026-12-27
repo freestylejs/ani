@@ -37,15 +37,16 @@ const PROSE: Record<string, string> = {
         'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
     'svelte-next':
         'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
-    'solid-next':
-        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
+    'solid-layout':
+        '[Layout](/en/docs/solid/layout) and [Presence](/en/docs/solid/presence)',
+    'solid-gesture': '[Gestures](/en/docs/solid/gesture)',
     react: '[React hooks](/en/docs/react/use-ani) and `packages/react/src/API.md`',
     'react-layout': '[Layout](/en/docs/guides/layout)',
     'react-gesture':
         '`packages/react/README.md` and `packages/gesture/README.md`',
     vue: '[Vue composables](/en/docs/vue/use-ani) and `packages/vue/src/API.md`',
     svelte: '[Svelte primitives](/en/docs/svelte/use-ani) and `packages/svelte/src/API.md`',
-    solid: '[Solid primitives](/en/docs/solid/create-ani) and `packages/solid/src/API.md`',
+    solid: '[Solid hooks](/en/docs/solid/use-ani) and `packages/solid/src/API.md`',
     gesture: '`packages/gesture/README.md`',
     'gesture-testing': '`packages/gesture/README.md`',
 }

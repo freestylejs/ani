@@ -156,16 +156,6 @@
             "brotli": 508
         }
     },
-    "adapter-solid": {
-        "measured": {
-            "gzip": 467,
-            "brotli": 415
-        },
-        "budget": {
-            "gzip": 482,
-            "brotli": 428
-        }
-    },
     "adapter-svelte": {
         "measured": {
             "gzip": 290,
@@ -184,6 +174,46 @@
         "budget": {
             "gzip": 929,
             "brotli": 841
+        }
+    },
+    "motion-solid": {
+        "measured": {
+            "gzip": 19572,
+            "brotli": 17818
+        },
+        "budget": {
+            "gzip": 20160,
+            "brotli": 18353
+        }
+    },
+    "motion-solid-all": {
+        "measured": {
+            "gzip": 32746,
+            "brotli": 29125
+        },
+        "budget": {
+            "gzip": 33729,
+            "brotli": 29999
+        }
+    },
+    "motion-solid-layout": {
+        "measured": {
+            "gzip": 75830,
+            "brotli": 66979
+        },
+        "budget": {
+            "gzip": 78105,
+            "brotli": 68989
+        }
+    },
+    "solid-gesture": {
+        "measured": {
+            "gzip": 10056,
+            "brotli": 9061
+        },
+        "budget": {
+            "gzip": 10358,
+            "brotli": 9333
         }
     }
 }

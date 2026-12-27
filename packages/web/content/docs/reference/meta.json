@@ -20,7 +20,8 @@
         "svelte",
         "svelte-next",
         "solid",
-        "solid-next",
+        "solid-layout",
+        "solid-gesture",
         "gesture",
         "gesture-testing"
     ]

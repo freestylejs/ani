@@ -56,7 +56,7 @@ before(() => {
     consumer = makeConsumer(tarballs)
 })
 
-test('every published package declares the same Node floor in engines', () => {
+test('every published package declares the same Node floor in engines, or that of its framework', () => {
     assert.equal(enginesFloor(), '18')
 })
 
@@ -135,9 +135,15 @@ async function bundleConsumer(options: {
     development: boolean
 }): Promise<string> {
     const entries = PACKAGES.filter((pkg) =>
-        ['core', 'gesture', 'layout', 'react', 'vue', 'svelte'].includes(
-            pkg.dir
-        )
+        [
+            'core',
+            'gesture',
+            'layout',
+            'react',
+            'vue',
+            'solid',
+            'svelte',
+        ].includes(pkg.dir)
     ).flatMap((pkg) => pkg.entries.map((entry) => specifier(pkg, entry)))
     const result = await build({
         stdin: {
@@ -156,6 +162,8 @@ async function bundleConsumer(options: {
             'react-dom',
             'react/jsx-runtime',
             'vue',
+            'solid-js',
+            '@solidjs/web',
             'svelte',
             'svelte/*',
         ],
