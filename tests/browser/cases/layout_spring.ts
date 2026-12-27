@@ -1,12 +1,14 @@
 // L-SPRING rows (ARCHITECTURE §5.1–§5.3, §5.8, §5.9, §9.4, §10): the physical
 // spring in real browsers on a manual clock, every frame against the
 // independent closed-form oracle.
-import { ani, isAniError, timing } from '@freestylejs/ani-core'
+
+import { isAniError } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createLayoutGroup,
     createPresence,
     type LayoutReport,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     crossfadeAt,
     maxDiff,
@@ -104,7 +106,7 @@ export async function L_SPRING_1(): Promise<string> {
         for (const bounce of BOUNCES) {
             const D = 0.5
             const h = harness({
-                motion: { type: 'spring', duration: D, bounce },
+                transition: ani.spring({ duration: D, bounce }),
             })
             try {
                 const el = node(
@@ -181,7 +183,7 @@ export async function L_SPRING_1(): Promise<string> {
     {
         const D = 0.45
         const bounce = 0.2
-        const h = harness({ motion: { type: 'spring', duration: D, bounce } })
+        const h = harness({ transition: ani.spring({ duration: D, bounce }) })
         try {
             const el = node(
                 h.root,
@@ -265,7 +267,7 @@ export async function L_SPRING_1(): Promise<string> {
 export async function L_SPRING_2(): Promise<string> {
     const D = 0.3
     const bounce = 0.2
-    const h = harness({ motion: { type: 'spring', duration: D, bounce } })
+    const h = harness({ transition: ani.spring({ duration: D, bounce }) })
     try {
         const card = node(
             h.root,
@@ -275,12 +277,11 @@ export async function L_SPRING_2(): Promise<string> {
         const presence = createPresence(
             card,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.05,
-                    timing: timing.linear(),
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.05, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -403,10 +404,12 @@ export async function L_SPRING_3(): Promise<string> {
     // A flat WAAPI position participant accepts a group spring, an add
     // override, or a spring supplied later through set.
     for (const source of ['group', 'add', 'set'] as const) {
-        const motion = { type: 'spring', duration: 0.4, bounce: 0.2 } as const
+        const duration = 0.4
+        const bounce = 0.2
+        const motion = ani.spring({ duration, bounce })
         const group = createLayoutGroup({
             engine: 'waapi',
-            ...(source === 'group' ? { motion } : {}),
+            ...(source === 'group' ? { transition: motion } : {}),
         })
         const el = node(
             document.body,
@@ -415,9 +418,10 @@ export async function L_SPRING_3(): Promise<string> {
         try {
             group.add(el, {
                 layout: 'position',
-                ...(source === 'add' ? { motion } : {}),
+                ...(source === 'add' ? { transition: motion } : {}),
             })
-            if (source === 'set') group.set(el, { layout: 'position', motion })
+            if (source === 'set')
+                group.set(el, { layout: 'position', transition: motion })
             group.capture()
             el.style.left = '120px'
             const done = group.flush()
@@ -431,8 +435,8 @@ export async function L_SPRING_3(): Promise<string> {
                 { x: 0, y: 0, w: 10, h: 10 },
                 { x: 120, y: 0, w: 10, h: 10 },
                 null,
-                motion.duration,
-                motion.bounce,
+                duration,
+                bounce,
                 0.16
             ).box
             expectAt(el, want, 'WAAPI spring from rest')
@@ -449,13 +453,13 @@ export async function L_SPRING_3(): Promise<string> {
             el.remove()
         }
     }
-    // WAAPI uses the same merged validation, including a duration-only
-    // override of a group spring. Rejected add/set must not change a live
-    // participant or its already playing native track.
+    // WAAPI validates the same: a rejected add/set must not change a live
+    // participant or its already playing native track. A participant's own
+    // spring takes the place of the group's.
     {
         const group = createLayoutGroup({
             engine: 'waapi',
-            motion: { type: 'spring', duration: 0.4, bounce: 0.2 },
+            transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
         })
         const el = node(
             document.body,
@@ -470,13 +474,16 @@ export async function L_SPRING_3(): Promise<string> {
                 code(() =>
                     group.add(rejected, {
                         layout: 'position',
-                        motion: { duration: 0 },
+                        delay: -1,
                     })
                 ),
                 'ANI_INVALID_OPTIONS',
-                'invalid inherited spring add'
+                'invalid add'
             )
-            group.add(el, { layout: 'position', motion: { duration: 0.3 } })
+            group.add(el, {
+                layout: 'position',
+                transition: ani.spring({ duration: 0.3, bounce: 0.2 }),
+            })
             group.capture()
             el.style.left = '120px'
             rejected.style.left = '120px'
@@ -491,11 +498,11 @@ export async function L_SPRING_3(): Promise<string> {
                 code(() =>
                     group.set(el, {
                         layout: 'position',
-                        motion: { duration: 0 },
+                        delay: -1,
                     })
                 ),
                 'ANI_INVALID_OPTIONS',
-                'invalid inherited spring set'
+                'invalid set'
             )
             expectEqual(
                 el.getAnimations()[0] === animation,
@@ -514,7 +521,7 @@ export async function L_SPRING_3(): Promise<string> {
                     0.2,
                     0.16
                 ).box,
-                'duration-only override stays a physical spring'
+                'its own spring'
             )
             animation.finish()
             expectEqual(
@@ -523,7 +530,7 @@ export async function L_SPRING_3(): Promise<string> {
                 'original valid motion ends'
             )
             lines.push(
-                'waapi invalid inherited motion leaves no registration change; duration-only override stays spring'
+                "waapi invalid options leave no registration change; its own spring replaces the group's"
             )
         } finally {
             group.dispose()
@@ -531,35 +538,23 @@ export async function L_SPRING_3(): Promise<string> {
             rejected.remove()
         }
     }
-    // the merged spring needs duration > 0: the group's spring and a child's 0
+    // a spring has a duration, and says so where it is written
+    expectEqual(
+        code(() => ani.spring({ duration: 0 })),
+        'ANI_INVALID_NODE',
+        'spring duration 0'
+    )
+    // a participant's own spring takes the place of the group's
     {
-        const h = harness({ motion: { type: 'spring', bounce: 0.1 } })
-        try {
-            const el = node(
-                h.root,
-                'left: 0; top: 0; width: 10px; height: 10px;'
-            )
-            expectEqual(
-                code(() => h.group.add(el, { motion: { duration: 0 } })),
-                'ANI_INVALID_OPTIONS',
-                'spring duration 0'
-            )
-            // a curve layer switches to timing, where 0 jumps
-            h.add(el, { motion: { timing: timing.linear(), duration: 0 } })
-            lines.push('validation before any state change')
-        } finally {
-            h.dispose()
-        }
-    }
-    // `duration` never switches the kind: a child's 0.3 under a group spring is a 0.3 s spring
-    {
-        const h = harness({ motion: { type: 'spring', bounce: 0 } })
+        const h = harness({
+            transition: ani.spring({ duration: 0.55, bounce: 0 }),
+        })
         try {
             const el = node(
                 h.root,
                 'left: 0; top: 0; width: 40px; height: 40px; transform-origin: 0 0;'
             )
-            h.add(el, { motion: { duration: 0.3 } })
+            h.add(el, { transition: ani.spring({ duration: 0.3, bounce: 0 }) })
             const b = pageBox(el)
             h.group.capture()
             el.style.left = '250px'
@@ -577,7 +572,7 @@ export async function L_SPRING_3(): Promise<string> {
                 },
                 () => done.value !== null
             )
-            lines.push('duration keeps the spring kind')
+            lines.push('its own spring')
         } finally {
             h.dispose()
         }
@@ -587,7 +582,7 @@ export async function L_SPRING_3(): Promise<string> {
         const warnings = silenceWarnings()
         const snaps: string[] = []
         const h = harness({
-            motion: { type: 'spring', duration: 4, bounce: 0.99 },
+            transition: ani.spring({ duration: 4, bounce: 0.99 }),
             onSnap: (_el, reason) => snaps.push(reason),
         })
         try {
@@ -630,7 +625,7 @@ export async function L_SPRING_4(): Promise<string> {
         [0.3, 0.02],
     ] as const) {
         const h = harness({
-            motion: { type: 'spring', duration: 1, bounce },
+            transition: ani.spring({ duration: 1, bounce }),
             reducedMotion: { maxDuration: max },
         })
         h.mc.setReducedMotion(true)

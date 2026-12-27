@@ -7,7 +7,7 @@
  * under presence. Collapsing restores the authored stack map.
  */
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -19,7 +19,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceHandle,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {
@@ -203,25 +203,14 @@ function buildLayer(): StackLayer {
     return { stage, focus, cards }
 }
 
-function presenceMotion(): {
-    present: { opacity: number }
-    initial: { opacity: number }
-    enter: ReturnType<typeof ani>
-    exit: ReturnType<typeof ani>
-} {
+function presenceMotion() {
     return {
-        present: { opacity: 1 },
         initial: { opacity: 0 },
-        enter: ani({
-            to: { opacity: 1 },
-            duration: 0.25,
-            timing: timing.easeOut(),
-        }),
-        exit: ani({
-            to: { opacity: 0 },
-            duration: 0.15,
-            timing: timing.easeIn(),
-        }),
+        enter: ani.to(
+            { opacity: 1 },
+            ani.curve({ duration: 0.25, ease: 'out' })
+        ),
+        exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.15, ease: 'in' })),
     }
 }
 
@@ -315,7 +304,7 @@ class StackRuntime {
         this.tracker = options.builder ? reportTracker(options.builder) : null
         this.group = createLayoutGroup({
             ...(options.mc ? { clock: options.mc.clock } : {}),
-            motion: SPRING.stack,
+            transition: SPRING.stack,
             reducedMotion: 'ignore',
             threshold: 1,
             maxNodes: 300,
@@ -341,7 +330,7 @@ class StackRuntime {
             scene: 's-stack',
             participants: KEYS,
             boxes: probes,
-            motion: SPRING.stack,
+            transition: SPRING.stack,
         }
         this.layer.cards.forEach((entry, i) => {
             const cardKey = `card-${i}`
@@ -356,13 +345,13 @@ class StackRuntime {
             this.group.add(entry.card, {
                 layout: true,
                 radius: true,
-                motion: SPRING.stack,
+                transition: SPRING.stack,
             })
             if (options.control !== 'stack-badge-nonparticipant') {
                 this.group.add(entry.badge, {
                     layout: 'position',
                     radius: true,
-                    motion: SPRING.stack,
+                    transition: SPRING.stack,
                 })
             }
             if (i > 0) {

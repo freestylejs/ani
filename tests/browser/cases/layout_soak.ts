@@ -10,14 +10,18 @@
 // such as the development check's scratch element stays until dispose), and
 // no scope at all. ENGINE drives a LayoutGroup directly; REACT drives the
 // adapter under StrictMode.
+
 import type { Clock } from '@freestylejs/ani-core'
-import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
-import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
+import {
+    createLayoutGroup,
+    type LayoutGroup,
+} from '@freestylejs/ani-layout/next'
 import {
     LayoutGroup as LayoutGroupView,
     useLayout,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { createElement as h, type ReactNode, StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -235,7 +239,7 @@ export async function ENGINE(): Promise<string> {
     const mc = createManualClock()
     let group: LayoutGroup | null = createLayoutGroup({
         clock: mc.clock,
-        motion: { duration: 0.05, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.05, ease: 'linear' }),
     })
     const live = new Map<string, () => void>()
     let made = 0
@@ -276,7 +280,7 @@ export async function ENGINE(): Promise<string> {
         // then take the empty baseline the end points must return to
         const warm = createLayoutGroup({
             clock: mc.clock,
-            motion: { duration: 0.05, timing: timing.linear() },
+            transition: ani.curve({ duration: 0.05, ease: 'linear' }),
         })
         for (let i = 0; i < SOAK_LIVE; i++) mount(warm)
         warm.capture()
@@ -426,7 +430,7 @@ export async function KEY_RESTORE(): Promise<string> {
     ): Promise<void> => {
         const group = createLayoutGroup({
             clock: mc.clock,
-            motion: { duration: 0.05, timing: timing.linear() },
+            transition: ani.curve({ duration: 0.05, ease: 'linear' }),
         })
         held.push(group)
         const leaving = element()
@@ -482,7 +486,7 @@ const REACT_WARM = 300
 const REACT_CYCLES = 300
 /** Commits of the throwaway root that warms everything before the baseline. */
 const REACT_BASELINE_WARM = 300
-const REACT_MOTION = { duration: 0.05, timing: timing.linear() }
+const REACT_MOTION = ani.curve({ duration: 0.05, ease: 'linear' })
 
 function SoakItem({ id }: { id: string }): ReactNode {
     const ref = useLayout<HTMLDivElement>()
@@ -502,7 +506,7 @@ function SoakList({
 }): ReactNode {
     return h(
         LayoutGroupView,
-        { clock, motion: REACT_MOTION },
+        { clock, transition: REACT_MOTION },
         h(
             'div',
             { style: { display: 'flex', flexWrap: 'wrap', width: 800 } },

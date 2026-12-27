@@ -48,10 +48,9 @@ export function IosSlider(props: NumericControlProps) {
     const motion = useAni(
         { value: control.current.current, translateY: 0, scaleX: 1, scaleY: 1 },
         {
-            ...(clock !== undefined && { clock }),
+            clock,
             // UIKit-like critically over-damped thumb (ζ ≈ 2.12)
             transition: ani.spring({ duration: 0.4443, bounce: -0.5286 }),
-            tolerance: { position: 0.001, speed: 0.001 },
             render: ({ value, translateY, scaleX, scaleY }) => ({
                 '--ani-level': `${finiteClamp(value, 0, 1) * 100}%`,
                 transform: `translateY(${translateY}px) scaleX(${scaleX}) scaleY(${scaleY})`,

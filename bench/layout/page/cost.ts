@@ -7,8 +7,12 @@
  * BLOCK for G9/G11, not a fabricated ratio.
  */
 
-import { createClock, timing } from '@freestylejs/ani-core'
-import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
+import { createClock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import {
+    createLayoutGroup,
+    type LayoutGroup,
+} from '@freestylejs/ani-layout/next'
 import { median, percentile } from '../stats.ts'
 import type {
     CostRun,
@@ -24,7 +28,7 @@ import {
     waitMs,
 } from './harness.ts'
 
-const BULK_MOTION = { type: 'spring', duration: 0.4, bounce: 0.1 } as const
+const BULK_MOTION = ani.spring({ duration: 0.4, bounce: 0.1 })
 const DARK = '#0B0B0F'
 const TILE_COLORS = [
     '#5B5BD6',
@@ -357,7 +361,7 @@ async function measureEngineBulk(
         await nextFrame()
     }
     const group = createLayoutGroup({
-        motion: BULK_MOTION,
+        transition: BULK_MOTION,
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -490,7 +494,7 @@ async function measureSteady(
     // samples active; the motion duration is a scene contribution, the shape
     // is the authority's.
     const group = createLayoutGroup({
-        motion: { type: 'timing', duration: 10, timing: timing.linear() },
+        transition: ani.curve({ duration: 10, ease: 'linear' }),
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -532,7 +536,7 @@ async function measureSteadyBatch(g: number): Promise<{
     const batch = createRealClockBatcher()
     const group = createLayoutGroup({
         clock: batch.clock,
-        motion: { type: 'timing', duration: 10, timing: timing.linear() },
+        transition: ani.curve({ duration: 10, ease: 'linear' }),
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -625,7 +629,7 @@ async function measureSustained(
     const fixture = buildSustainedFixture()
     const participants = fixture.participants.length
     const group = createLayoutGroup({
-        motion: BULK_MOTION,
+        transition: BULK_MOTION,
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -760,7 +764,7 @@ async function measureHeld(
 ): Promise<HeldShapeRun> {
     const fixture = buildBulk(false, false)
     const group = createLayoutGroup({
-        motion: BULK_MOTION,
+        transition: BULK_MOTION,
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -928,7 +932,7 @@ export async function runHeldAudit(extraRead = false): Promise<{
 }> {
     const fixture = buildBulk(false, false)
     const group = createLayoutGroup({
-        motion: BULK_MOTION,
+        transition: BULK_MOTION,
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,
@@ -1007,7 +1011,7 @@ export async function runSceneCostProbe(
     scene: string,
     participants: number,
     movers: number,
-    motion: { type: 'spring'; duration: number; bounce: number }
+    motion: { duration: number; bounce: number }
 ): Promise<SceneCostProbe> {
     const root = document.createElement('div')
     root.style.cssText =
@@ -1022,7 +1026,7 @@ export async function runSceneCostProbe(
     }
     document.body.append(root)
     const group = createLayoutGroup({
-        motion,
+        transition: ani.spring(motion),
         reducedMotion: 'ignore',
         maxNodes: 300,
         maxParticipants: 2000,

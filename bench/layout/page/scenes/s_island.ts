@@ -6,7 +6,7 @@
  * presented box and velocity; the radius continues from the current value.
  */
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -18,7 +18,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceHandle,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {
@@ -216,17 +216,13 @@ function probeBoxes(): Record<string, Box> {
     return boxes
 }
 
-function holdMotion(): {
-    present: { translateY: number }
-    exit: ReturnType<typeof ani>
-} {
+function holdMotion() {
     return {
-        present: { translateY: 0 },
-        exit: ani({
-            to: { translateY: 0 },
-            duration: 0.01,
-            timing: timing.linear(),
-        }),
+        enter: { translateY: 0 },
+        exit: ani.to(
+            { translateY: 0 },
+            ani.curve({ duration: 0.01, ease: 'linear' })
+        ),
     }
 }
 
@@ -286,7 +282,7 @@ class IslandRuntime {
         this.tracker = options.builder ? reportTracker(options.builder) : null
         this.group = createLayoutGroup({
             ...(options.mc ? { clock: options.mc.clock } : {}),
-            motion: SPRING.island,
+            transition: SPRING.island,
             reducedMotion: 'ignore',
             threshold: 1,
             maxNodes: 300,
@@ -313,7 +309,7 @@ class IslandRuntime {
             scene: 's-island',
             participants: KEYS,
             boxes: probes,
-            motion: SPRING.island,
+            transition: SPRING.island,
         }
         for (const key of KEYS) this.elements.set(key, null)
         this.elements.set('pill', this.layer.pill)
@@ -359,7 +355,7 @@ class IslandRuntime {
                 // spring so it settles with the crossfade and is removed with
                 // an identity pose; the text is faded out and this is the
                 // documented H15-10/S3 contribution.
-                motion: { type: 'spring', duration: 0.28, bounce: 0 },
+                transition: ani.spring({ duration: 0.28, bounce: 0 }),
             })
         )
         this.pillPresence = createPresence(this.layer.pill, holdMotion(), {

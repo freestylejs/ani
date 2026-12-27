@@ -9,11 +9,13 @@
 //   right after it continues the step right before it;
 // - always: no snap, crossfading pairs preserve source-over coverage, and at rest every
 //   marked element's inline style is byte-identical to a fresh render.
+
 import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { PointerTracker } from '@freestylejs/ani-gesture'
-import { layoutRuntime } from '@freestylejs/ani-layout'
+import { layoutRuntime } from '@freestylejs/ani-layout/next'
 import { createElement as h, type ReactNode, useState } from 'react'
 import {
     expectedBox,
@@ -729,36 +731,22 @@ export async function Gallery(): Promise<string> {
 /* ───────────────────────── Switch ───────────────────────── */
 
 export async function PhysicalMotionProfiles(): Promise<string> {
-    const base = MOTION as Record<string, unknown>
-    const toggle = SWITCH.motion as Record<string, unknown>
-    expectEqual(base.type, 'spring', 'default showcase layout motion kind')
-    expectClose(
-        Number(base.duration),
-        NATIVE_MOTION.duration,
-        1e-9,
-        'default showcase spring duration'
-    )
-    expectClose(
-        Number(base.bounce),
-        NATIVE_MOTION.bounce,
-        1e-9,
-        'default showcase spring bounce'
-    )
-    expectEqual('timing' in base, false, 'default showcase has no timing curve')
-    expectEqual(toggle.type, 'spring', 'switch layout motion kind')
-    expectClose(
-        Number(toggle.duration),
-        NATIVE_SWITCH_MOTION.duration,
-        1e-9,
-        'switch spring duration'
-    )
-    expectClose(
-        Number(toggle.bounce),
-        NATIVE_SWITCH_MOTION.bounce,
-        1e-9,
-        'switch spring bounce'
-    )
-    expectEqual('timing' in toggle, false, 'switch has no timing curve')
+    for (const [name, transition, { duration, bounce }] of [
+        ['showcase', MOTION, NATIVE_MOTION],
+        ['switch', SWITCH.spring, NATIVE_SWITCH_MOTION],
+    ] as const) {
+        expectEqual(transition.type, 'spring', `${name} layout motion kind`)
+        // the same way, said here
+        const said = ani.spring({ duration, bounce })
+        for (const at of [0.05, 0.2, 0.4]) {
+            const [one, two] = [transition, said].map((how) => {
+                const value = ani.value({ x: 0 })
+                value.timeline({ x: 100 }, how).seek(at)
+                return value.value.x
+            })
+            expectClose(one!, two!, 1e-9, `${name} spring at ${at} s`)
+        }
+    }
     return 'native layout profiles are explicit physical springs'
 }
 

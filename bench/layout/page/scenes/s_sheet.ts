@@ -8,6 +8,7 @@
  */
 
 import { createClock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -17,7 +18,7 @@ import {
     type LayoutDriveHandle,
     type LayoutGroup,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import { percentile } from '../../stats.ts'
 import type {
@@ -59,11 +60,7 @@ import {
  * take are implemented exactly as the scene spec states.
  */
 const STEP = 16
-const SHEET_SPRING = {
-    type: 'spring',
-    duration: 0.45,
-    bounce: 0.08,
-} as const
+const SHEET_SPRING = ani.spring({ duration: 0.45, bounce: 0.08 })
 const DETENTS = [
     { name: 'large', top: 124 },
     { name: 'medium', top: 422 },
@@ -281,12 +278,12 @@ export class SheetScene {
             participants: ['sheet'],
             boxes: probe,
             detents: { large: 124, medium: 422, dismissed: 844 },
-            motion: SHEET_SPRING,
+            transition: SHEET_SPRING,
         }
         const diagnostics: string[] = []
         const group = createLayoutGroup({
             clock: mc.clock,
-            motion: SHEET_SPRING,
+            transition: SHEET_SPRING,
             reducedMotion: reducedPolicyFor(options),
             threshold: 1,
             maxNodes: 300,
@@ -568,12 +565,12 @@ export class SheetScene {
             scene: 's-sheet',
             participants: ['sheet'],
             boxes: probeSheetTops(),
-            motion: SHEET_SPRING,
+            transition: SHEET_SPRING,
             variant: options.variant?.id ?? null,
         }
         const group = createLayoutGroup({
             ...(clock ? { clock } : {}),
-            motion: SHEET_SPRING,
+            transition: SHEET_SPRING,
             reducedMotion: reducedPolicyFor(options),
         })
         const remove = group.add(layer.sheet, {
@@ -701,7 +698,7 @@ export class SheetScene {
         for (;;) {
             const layer = mount()
             const group = createLayoutGroup({
-                motion: SHEET_SPRING,
+                transition: SHEET_SPRING,
                 reducedMotion: 'ignore',
             })
             group.add(layer.sheet, { layout: 'position', radius: true })

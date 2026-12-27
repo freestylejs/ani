@@ -490,7 +490,7 @@ function NativeSheet(props: SheetProps) {
             engine: ani.browser,
             transition: SHEET,
             tolerance: SHADE_TOLERANCE,
-            ...(props.reducedMotion && { reducedMotion: props.reducedMotion }),
+            reducedMotion: props.reducedMotion,
         }
     )
     return <Sheet {...props} native={native} />
@@ -805,7 +805,7 @@ function InlineMaps(props: BackendProps) {
     const shade = useAni(
         { top: 1e4 },
         {
-            ...(props.clock && { clock: props.clock }),
+            clock: props.clock,
             transition: SHEET,
             tolerance: SHADE_TOLERANCE,
             render: shadeOver(geometry),

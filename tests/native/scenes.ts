@@ -12,18 +12,21 @@
  *
  * The optimization gate's scenes (`opt_*`, session C) look their library
  * functions up by name, so the same page builds against the merge base: a
- * function the base does not export, or an option it ignores (`waapiFollow`'s
- * `retarget: 'compose'`), makes that side's run report it as unavailable
- * instead of failing to build, crashing or running another motion.
+ * function the base does not export makes that side's run report it as
+ * unavailable instead of failing to build or crashing.
  */
-import * as a from '@freestylejs/ani-core'
-import * as layout from '@freestylejs/ani-layout'
+
+import { physics } from '@freestylejs/ani-core'
+import * as core from '@freestylejs/ani-core/next'
+import * as layout from '@freestylejs/ani-layout/next'
 import {
     createLayoutGroup,
     shareElement,
     viewTransition,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import { PARSE_BUNDLES, SCENE_SHAPES } from './scene_shapes.ts'
+
+const { ani } = core
 
 /** Marker travel, CSS px. */
 const TRAVEL = 400
@@ -41,6 +44,20 @@ const BLOCK_MS = 120
 const LEAD_FRAMES = 8
 const SPRING = { duration: 0.8, bounce: 0 } as const
 const RELEASE_VELOCITY = 600
+const LINEAR = ani.curve({ duration: LINEAR_MS / 1000, ease: 'linear' })
+
+/** The marker's translateX, drawn by the browser or by every frame. */
+function shown(marker: HTMLElement, native: boolean) {
+    const value = ani.value(
+        { translateX: 0 },
+        {
+            transition: ani.spring(SPRING),
+            ...(native && { engine: ani.browser }),
+        }
+    )
+    value.bind(marker)
+    return value
+}
 
 export interface SceneReport {
     readonly scene: string
@@ -126,14 +143,8 @@ interface Scene {
     readonly name: string
     readonly signal: 'position' | 'luma'
     readonly totalMs: number
-    /** Library functions the scene looks up by name (`core.follow`, `layout.createLayoutGroup`). */
+    /** Library functions the scene looks up by name (`core.ani`, `layout.createLayoutGroup`). */
     readonly requires?: readonly string[]
-    /**
-     * What this build lacks beyond those exports (an option it ignores),
-     * checked once they are found and before the scene is armed; undefined
-     * when it runs the scene as named.
-     */
-    readonly unsupported?: () => string | undefined
     /** Its start resolves once its motion has ended: the driver then waits briefly only. */
     readonly awaitsMotion?: boolean
     /** Builds the scene at rest; returns the function that starts the motion. */
@@ -178,7 +189,7 @@ function springFastMs(
     v0: number,
     options: { duration: number; bounce: number } = SPRING
 ): number {
-    const spring = a.physics.spring(options)
+    const spring = physics.spring(options)
     let last = 0
     for (let t = 0; t < 5; t += 0.001) {
         if (Math.abs(spring.velocity(t, x0, v0)) >= FAST_SPEED) last = t
@@ -317,10 +328,10 @@ function viewTransitionScenes(): Scene[] {
                     const unshare = shareElement(marker, 'marker')
                     void viewTransition(() => move(marker), {
                         share: ['marker'],
-                        motion: {
+                        transition: ani.curve({
                             duration: VT_MS / 1000,
-                            timing: a.timing.linear(),
-                        },
+                            ease: 'linear',
+                        }),
                     }).finally(unshare)
                     return { fastMs: VT_MS - 50 }
                 }
@@ -357,36 +368,23 @@ function lateBlockScenes(): Scene[] {
             }
         },
     })
-    const follower = (native: boolean) => (marker: HTMLElement) => {
-        const f = native
-            ? a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-            : a.follow({ translateX: 0 }, { spring: SPRING })
-        f.bind(marker)
+    const released = (native: boolean) => (marker: HTMLElement) => {
+        const value = shown(marker, native)
         return () =>
-            void f.set(
+            void value.to(
                 { translateX: TRAVEL },
                 { velocity: { translateX: RELEASE_VELOCITY } }
             )
     }
     const timeline = (native: boolean) => (marker: HTMLElement) => {
-        const motion = a.ani({
-            to: { translateX: TRAVEL },
-            duration: LINEAR_MS / 1000,
-            timing: a.timing.linear(),
-        })
-        if (native) {
-            const t = a.waapiTimeline(motion)
-            return () => void t.play(marker, { from: { translateX: 0 } })
-        }
-        const t = a.rafTimeline(motion)
-        t.bind(marker)
-        return () => void t.play({ from: { translateX: 0 } })
+        const value = shown(marker, native)
+        return () => void value.to({ translateX: TRAVEL }, LINEAR)
     }
     const layout = (engine: 'waapi' | 'raf') => (marker: HTMLElement) => {
         marker.style.left = '0px'
         const group = createLayoutGroup({
             engine,
-            motion: { type: 'spring', ...SPRING },
+            transition: ani.spring(SPRING),
         })
         group.add(marker, { layout: 'position' })
         return () => {
@@ -398,8 +396,8 @@ function lateBlockScenes(): Scene[] {
     const releaseMs = springFastMs(-TRAVEL, RELEASE_VELOCITY)
     const restMs = springFastMs(-TRAVEL, 0)
     return [
-        scene('follow_late_block', 1600, releaseMs, follower(true)),
-        scene('raf_follow_late_block', 1600, releaseMs, follower(false)),
+        scene('follow_late_block', 1600, releaseMs, released(true)),
+        scene('raf_follow_late_block', 1600, releaseMs, released(false)),
         scene(
             'waapi_timeline_late_block',
             LINEAR_MS,
@@ -438,7 +436,7 @@ function rafLoop(): { stop(): number[] } {
 
 /** The gate's finger drag: how long the finger moves, ms. */
 const DRAG_MS = 1500
-/** After the finger lifts, the followers settle for this long, ms. */
+/** After the finger lifts, the values settle for this long, ms. */
 const DRAG_SETTLE_MS = 600
 /** Steady windows start this long after the command: past its first frames, ms. */
 const STEADY_MS = 150
@@ -452,7 +450,7 @@ const SHUFFLE_SPRING = { duration: 0.5, bounce: 0 } as const
 const GREY = '#d8d8d8'
 
 /**
- * A library function by name (`core.follow`, `layout.createLayoutGroup`),
+ * A library function by name (`core.ani`, `layout.createLayoutGroup`),
  * looked up at run time so the page also builds against a revision that
  * lacks it; undefined when this build does not export it.
  */
@@ -460,7 +458,7 @@ function lookup(path: string): unknown {
     const [space, name] = path.split('.') as [string, string]
     const exports: Readonly<Record<string, unknown>> | undefined =
         space === 'core'
-            ? (a as unknown as Readonly<Record<string, unknown>>)
+            ? (core as unknown as Readonly<Record<string, unknown>>)
             : space === 'layout'
               ? (layout as unknown as Readonly<Record<string, unknown>>)
               : undefined
@@ -571,28 +569,33 @@ function shuffled<T>(items: readonly T[]): T[] {
 }
 
 /**
- * Follow drag (report C1, C2): `n` followers of three keys (translateX,
+ * Follow drag (report C1, C2): `n` values of three keys (translateX,
  * translateY, scale), each given a new target every frame by the finger, as
- * `bench_follow`'s retarget mode. The marker is the first follower.
+ * `bench_follow`'s retarget mode. The marker is the first of them.
  */
 function followDrag(n: number, bounce: number): Scene {
     return {
         name: `opt_follow_drag_n${n}_b${Math.round(bounce * 100)}`,
         signal: 'position',
         totalMs: DRAG_MS + DRAG_SETTLE_MS,
-        requires: ['core.follow'],
+        requires: ['core.ani'],
         awaitsMotion: true,
         arm: (stage, marker) => {
             marker.style.zIndex = '1'
-            const follow = use<typeof a.follow>('core.follow')
+            const { value } = use<typeof core.ani>('core.ani')
             const elements = [marker, ...bandBoxes(stage, n - 1)]
-            const followers = elements.map((element) => {
-                const f = follow(
+            const values = elements.map((element) => {
+                const one = value(
                     { translateX: 0, translateY: 0, scale: 1 },
-                    { spring: { duration: FOLLOW_DURATION, bounce } }
+                    {
+                        transition: ani.spring({
+                            duration: FOLLOW_DURATION,
+                            bounce,
+                        }),
+                    }
                 )
-                f.bind(element)
-                return f
+                one.bind(element)
+                return one
             })
             // the finger one 120 Hz frame after it touched, then every frame
             const move = (ms: number) => {
@@ -602,7 +605,7 @@ function followDrag(n: number, bounce: number): Scene {
                     translateY: 2 * Math.sin((2 * Math.PI * ms) / 500),
                     scale: 1 + (0.05 * x) / TRAVEL,
                 }
-                for (const f of followers) void f.set(target)
+                for (const one of values) one.to(target)
             }
             return async () => {
                 const finger = new Finger(move)
@@ -623,11 +626,11 @@ function followDrag(n: number, bounce: number): Scene {
 
 /** The retarget scenes' spring (core ARCHITECTURE C-11.17's example). */
 const RETARGET_SPRING = { duration: 0.35, bounce: 0.3 } as const
-/** Their reversal: a launch from 0 to this translateY, then a `set` back to 0, px. */
+/** Their reversal: a launch from 0 to this translateY, then back to 0, px. */
 const REVERSAL_PX = 600
-/** The retarget's `set`, ms after the launch's command. */
+/** The retarget, ms after the launch's command. */
 const RETARGET_MS = 150
-/** The main-thread blocks right after the retarget's `set`, ms (0: none). */
+/** The main-thread blocks right after the retarget, ms (0: none). */
 const RETARGET_BLOCKS = [0, 50, 120] as const
 /**
  * How long a retarget scene runs, ms: the reversal lands within 1.3 s of its
@@ -638,13 +641,11 @@ const RETARGET_TOTAL_MS = 1800
 
 /**
  * The retarget scenes' window after their mark (the end of the retarget's
- * task), ms: as long as `'replace'`'s run from the launch's state at
- * RETARGET_MS stays faster than FAST_SPEED, less the 1/60 s its first frame
- * may skip (C-11.7). `'compose'` draws the same trajectory (C-11.15) from
- * the step's start and stays fast a few ms longer.
+ * task), ms: as long as the run from the launch's state at RETARGET_MS stays
+ * faster than FAST_SPEED, less the 1/60 s its first frame may skip (C-11.7).
  */
 function reversalFastMs(): number {
-    const spring = a.physics.spring(RETARGET_SPRING)
+    const spring = physics.spring(RETARGET_SPRING)
     const t = RETARGET_MS / 1000
     // the launch: from rest REVERSAL_PX short of its target, read at the set
     const x = REVERSAL_PX + spring.at(t, -REVERSAL_PX, 0)
@@ -660,7 +661,7 @@ const RETARGET_FAST_MS = reversalFastMs()
  * the window. A static ancestor, `rotate(-90deg) scale(0.5)` about its
  * origin, draws the marker as every scene's 16 × 40 bar at left 20 px and
  * moves it right by half a CSS px per px of translateY: one device px of the
- * 2× capture per px of the follower. The marker's own `translate`, `rotate`
+ * 2× capture per px of the value. The marker's own `translate`, `rotate`
  * and `scale` stay `none` (C-11.15).
  */
 function sideways(stage: HTMLElement, marker: HTMLElement): void {
@@ -676,65 +677,36 @@ function sideways(stage: HTMLElement, marker: HTMLElement): void {
 }
 
 /**
- * Why this build cannot run a `'compose'` scene, or undefined. A
- * `waapiFollow` that reads `retarget` refuses an unknown mode at
- * construction (`ANI_INVALID_OPTIONS`, core C-11.1); the merge base's
- * predates the option and ignores it, so `'compose'` would run there as
- * `'replace'` under the other name. Construction touches no DOM.
+ * Retarget (NATIVE_QUALITY session C): a value the browser draws, on
+ * translateY, launched from rest to REVERSAL_PX, sent back to 0 RETARGET_MS
+ * after the command in a task of its own (as an input event's), and the main
+ * thread blocked `blockMs` in that same task. The mark is the end of the
+ * retarget's task, where the new run reaches the browser: the presented path
+ * is checked there for a held frame and a step, and the steady window starts
+ * there, so the block itself counts no dropped frame.
  */
-function composeUnsupported(): string | undefined {
-    const waapiFollow = use<typeof a.waapiFollow>('core.waapiFollow')
-    try {
-        waapiFollow({ translateY: 0 }, { retarget: 'unknown' as never })
-    } catch (error) {
-        return (error as { code?: unknown } | null)?.code ===
-            'ANI_INVALID_OPTIONS'
-            ? undefined
-            : `the retarget probe threw: ${message(error)}`
-    }
-    return "core.waapiFollow ignores retarget in this build ('compose' would run as 'replace')"
-}
-
-/**
- * Follow retarget (core §11.15 to §11.19, NATIVE_QUALITY session C):
- * `waapiFollow` on translateY launched from rest to REVERSAL_PX, set back to
- * 0 RETARGET_MS after the command in a task of its own (as an input event's),
- * and the main thread blocked `blockMs` in that same task. Under `'replace'`
- * the set cancels the flying run and relaunches from the state it reads, and
- * the browser keeps drawing the old run until the block ends; under
- * `'compose'` the flying leg keeps flying and a from-rest step on `translate`
- * starts in a frame that began after the set and its block (C-11.17). The
- * mark is the end of the retarget's task, where the relaunch or the step
- * reaches the browser: the presented path is checked there for a held frame
- * and a step, and the steady window starts there, so the block itself counts
- * no dropped frame.
- */
-function followRetarget(
-    retarget: 'replace' | 'compose',
-    blockMs: number
-): Scene {
+function retarget(blockMs: number): Scene {
     return {
-        name: `opt_follow_retarget_${retarget}_block${blockMs}`,
+        name: `opt_retarget_block${blockMs}`,
         signal: 'position',
         totalMs: RETARGET_TOTAL_MS,
-        requires: ['core.waapiFollow'],
-        ...(retarget === 'compose' ? { unsupported: composeUnsupported } : {}),
+        requires: ['core.ani'],
         awaitsMotion: true,
         arm: (stage, marker) => {
-            const waapiFollow = use<typeof a.waapiFollow>('core.waapiFollow')
+            const { browser, value } = use<typeof core.ani>('core.ani')
             sideways(stage, marker)
-            const f = waapiFollow(
+            const y = value(
                 { translateY: 0 },
-                { spring: RETARGET_SPRING, retarget }
+                { engine: browser, transition: ani.spring(RETARGET_SPRING) }
             )
-            f.bind(marker)
+            y.bind(marker)
             return async () => {
                 const t0 = instants.input
-                void f.set({ translateY: REVERSAL_PX })
+                y.to({ translateY: REVERSAL_PX })
                 const probe = new FrameProbe()
                 await sleep(RETARGET_MS - (performance.now() - t0))
                 const retargetMs = performance.now() - t0
-                void f.set({ translateY: 0 })
+                y.to({ translateY: 0 })
                 const retargetSetupMs = performance.now() - t0 - retargetMs
                 if (blockMs > 0) block(blockMs)
                 const markMs = performance.now() - t0
@@ -746,11 +718,7 @@ function followRetarget(
                     ...(blockMs > 0 ? { blockMs } : {}),
                     steadyFromMs: markMs,
                     frames: probe.stop(),
-                    detail: JSON.stringify({
-                        retarget,
-                        retargetMs,
-                        retargetSetupMs,
-                    }),
+                    detail: JSON.stringify({ retargetMs, retargetSetupMs }),
                 }
             }
         },
@@ -773,10 +741,7 @@ function snapCounter(): { onSnap: () => void; problem: () => string | null } {
 
 const GATE_SCENES: readonly Scene[] = [
     ...[1, 50, 300].flatMap((n) => [followDrag(n, 0), followDrag(n, 0.2)]),
-    ...RETARGET_BLOCKS.flatMap((ms) => [
-        followRetarget('replace', ms),
-        followRetarget('compose', ms),
-    ]),
+    ...RETARGET_BLOCKS.map(retarget),
     {
         // report C1/L-flush: shuffle + size change of 300 participants, one
         // flush (its synchronous cost is the command's), then the spring
@@ -803,7 +768,7 @@ const GATE_SCENES: readonly Scene[] = [
             stage.prepend(grid)
             const snaps = snapCounter()
             const group = create({
-                motion: { type: 'spring', ...SHUFFLE_SPRING },
+                transition: ani.spring(SHUFFLE_SPRING),
                 onSnap: snaps.onSnap,
             })
             group.add(marker)
@@ -834,54 +799,31 @@ const GATE_SCENES: readonly Scene[] = [
         },
     },
     {
-        // report C2: 300 rafTimelines, each bound to one element (bench.mjs)
+        // report C2: 300 values, each on one element, every frame
         name: 'opt_raf_timeline_n300',
         signal: 'position',
         totalMs: LINEAR_MS,
-        requires: [
-            'core.rafTimeline',
-            'core.parallel',
-            'core.ani',
-            'core.timing',
-        ],
+        requires: ['core.ani'],
         awaitsMotion: true,
         arm: (stage, marker) => {
             marker.style.zIndex = '1'
-            const rafTimeline = use<typeof a.rafTimeline>('core.rafTimeline')
-            const parallel = use<typeof a.parallel>('core.parallel')
-            const ani = use<typeof a.ani>('core.ani')
-            const timing = use<typeof a.timing>('core.timing')
-            const seconds = LINEAR_MS / 1000
-            const timelines = [marker, ...bandBoxes(stage, 299)].map(
-                (element) => {
-                    const t = rafTimeline(
-                        parallel([
-                            ani({
-                                to: { translateX: TRAVEL, translateY: 2 },
-                                duration: seconds,
-                                timing: timing.linear(),
-                            }),
-                            ani({
-                                to: { opacity: 1, scale: 1.05 },
-                                duration: seconds,
-                                timing: timing.linear(),
-                            }),
-                        ])
-                    )
-                    t.bind(element)
-                    return t
-                }
-            )
+            const { value } = use<typeof core.ani>('core.ani')
+            const motion = ani.parallel([
+                ani.to({ translateX: TRAVEL, translateY: 2 }, LINEAR),
+                ani.to({ opacity: 1, scale: 1.05 }, LINEAR),
+            ])
+            const values = [marker, ...bandBoxes(stage, 299)].map((element) => {
+                const one = value({
+                    translateX: 0,
+                    translateY: 0,
+                    opacity: 0.9,
+                    scale: 1,
+                })
+                one.bind(element)
+                return one
+            })
             return async () => {
-                for (const t of timelines)
-                    void t.play({
-                        from: {
-                            translateX: 0,
-                            translateY: 0,
-                            opacity: 0.9,
-                            scale: 1,
-                        },
-                    })
+                for (const one of values) one.to(motion)
                 const probe = new FrameProbe()
                 await sleep(LINEAR_MS)
                 return {
@@ -899,7 +841,7 @@ const GATE_SCENES: readonly Scene[] = [
         name: 'opt_layout_settled_n2000',
         signal: 'position',
         totalMs: LINEAR_MS + 100,
-        requires: ['layout.createLayoutGroup', 'core.timing'],
+        requires: ['layout.createLayoutGroup'],
         awaitsMotion: true,
         arm: (stage, marker) => {
             const create = use<typeof createLayoutGroup>(
@@ -919,14 +861,13 @@ const GATE_SCENES: readonly Scene[] = [
             const settled = Array.from({ length: 1800 }, (_, i) =>
                 box(40 + (i % 200) * 2, 1 + Math.floor(i / 200) * 4)
             )
-            const timing = use<typeof a.timing>('core.timing')
             const snaps = snapCounter()
             const group = create({
                 maxNodes: 2000,
-                motion: {
+                transition: ani.curve({
                     duration: LINEAR_MS / 1000,
-                    timing: timing.linear(),
-                },
+                    ease: 'linear',
+                }),
                 onSnap: snaps.onSnap,
             })
             group.add(marker, { layout: 'position' })
@@ -935,7 +876,7 @@ const GATE_SCENES: readonly Scene[] = [
             for (const element of settled)
                 group.add(element, {
                     layout: 'position',
-                    motion: { duration: 0.2 },
+                    transition: ani.curve({ duration: 0.2, ease: 'out' }),
                 })
             return async () => {
                 group.capture()
@@ -1035,22 +976,15 @@ const SCENES: readonly Scene[] = [
         },
     },
     {
-        // B1a control: Ani's frame clock writing inline (rafTimeline, linear)
+        // B1a control: Ani's frame clock writing inline, linear
         name: 'raf_timeline',
         signal: 'position',
         totalMs: LINEAR_MS,
         arm: (_, marker) => {
-            const timeline = a.rafTimeline(
-                a.ani({
-                    to: { translateX: TRAVEL },
-                    duration: LINEAR_MS / 1000,
-                    timing: a.timing.linear(),
-                })
-            )
-            timeline.bind(marker)
+            const value = shown(marker, false)
             return async () => {
                 const loop = rafLoop()
-                await timeline.play({ from: { translateX: 0 } })
+                await value.to({ translateX: TRAVEL }, LINEAR).finished
                 return { fastMs: LINEAR_MS - 50, raf: loop.stop() }
             }
         },
@@ -1061,29 +995,22 @@ const SCENES: readonly Scene[] = [
         signal: 'position',
         totalMs: LINEAR_MS,
         arm: (_, marker) => {
-            const timeline = a.waapiTimeline(
-                a.ani({
-                    to: { translateX: TRAVEL },
-                    duration: LINEAR_MS / 1000,
-                    timing: a.timing.linear(),
-                })
-            )
+            const value = shown(marker, true)
             return async () => {
-                void timeline.play(marker, { from: { translateX: 0 } })
+                value.to({ translateX: TRAVEL }, LINEAR)
                 return { fastMs: LINEAR_MS - 50 }
             }
         },
     },
     {
-        // Q1: waapiFollow release with velocity (core native run)
+        // Q1: a release with velocity, drawn by the browser
         name: 'follow_release',
         signal: 'position',
         totalMs: 1600,
         arm: (_, marker) => {
-            const f = a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = shown(marker, true)
             return async () => {
-                void f.set(
+                value.to(
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
@@ -1100,10 +1027,9 @@ const SCENES: readonly Scene[] = [
         signal: 'position',
         totalMs: 1600,
         arm: (_, marker) => {
-            const f = a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = shown(marker, true)
             return async () => {
-                void f.set(
+                value.to(
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
@@ -1123,11 +1049,10 @@ const SCENES: readonly Scene[] = [
         signal: 'position',
         totalMs: 1600,
         arm: (_, marker) => {
-            const f = a.follow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = shown(marker, false)
             return async () => {
                 const loop = rafLoop()
-                void f.set(
+                value.to(
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
@@ -1152,7 +1077,7 @@ const SCENES: readonly Scene[] = [
             marker.style.left = '0px'
             const group = createLayoutGroup({
                 engine: 'waapi',
-                motion: { type: 'spring', ...SPRING },
+                transition: ani.spring(SPRING),
             })
             group.add(marker, { layout: 'position' })
             return async () => {
@@ -1170,16 +1095,19 @@ const SCENES: readonly Scene[] = [
         },
     },
     {
-        // Q3: waapiFollow on opacity (the marker fades in over the stage)
+        // Q3: opacity drawn by the browser (the marker fades in over the stage)
         name: 'follow_opacity',
         signal: 'luma',
         totalMs: 1600,
         arm: (_, marker) => {
             marker.style.width = '200px'
-            const f = a.waapiFollow({ opacity: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = ani.value(
+                { opacity: 0 },
+                { engine: ani.browser, transition: ani.spring(SPRING) }
+            )
+            value.bind(marker)
             return async () => {
-                void f.set({ opacity: 1 })
+                value.to({ opacity: 1 })
                 // luminance steps clearly above the probe's threshold during
                 // the first 60 % of the spring's perceptual duration
                 return { fastMs: 0.6 * 1000 * SPRING.duration }
@@ -1197,11 +1125,10 @@ const SCENES: readonly Scene[] = [
         signal: 'position',
         totalMs: 1600,
         arm: (_, marker) => {
-            const f = a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = shown(marker, true)
             return async () => {
                 const t0 = performance.now()
-                void f.set(
+                value.to(
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
@@ -1209,7 +1136,7 @@ const SCENES: readonly Scene[] = [
                 block(BLOCK_MS)
                 const markMs = performance.now() - t0
                 mark()
-                void f.set({ translateX: TRAVEL / 4 })
+                value.to({ translateX: TRAVEL / 4 })
                 // judged through the handoff to the catch + 60 ms: the retarget
                 // then slows toward its turn, below the probe's threshold
                 return {
@@ -1226,11 +1153,10 @@ const SCENES: readonly Scene[] = [
         signal: 'position',
         totalMs: 1600,
         arm: (_, marker) => {
-            const f = a.waapiFollow({ translateX: 0 }, { spring: SPRING })
-            f.bind(marker)
+            const value = shown(marker, true)
             return async () => {
                 const t0 = performance.now()
-                void f.set(
+                value.to(
                     { translateX: TRAVEL },
                     { velocity: { translateX: RELEASE_VELOCITY } }
                 )
@@ -1433,20 +1359,16 @@ async function main(): Promise<void> {
             signal: scene.signal,
             totalMs: scene.totalMs,
         }
-        // a build without a function or an option the scene needs (the merge
+        // a build without a function the scene needs (the merge
         // base) says so
         const missing = (scene.requires ?? []).filter(
             (path) => lookup(path) === undefined
         )
-        const lacks =
-            missing.length > 0
-                ? `${missing.join(', ')} not exported by this build`
-                : scene.unsupported?.()
-        if (lacks !== undefined) {
+        if (missing.length > 0) {
             await call('/result', {
                 ...ids,
                 fastMs: 0,
-                unavailable: lacks,
+                unavailable: `${missing.join(', ')} not exported by this build`,
             })
             continue
         }

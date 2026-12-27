@@ -1,12 +1,13 @@
 // v4 contract regressions: real DOM and native transition effects. These
 // observations are not physical-display or input-to-photon certification.
-import { timing } from '@freestylejs/ani-core'
+
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
     shareElement,
     viewTransition,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import { expectClose, expectEqual, nextFrame } from './assert'
 import { node, viewBox } from './layout_kit'
 
@@ -21,7 +22,7 @@ export async function L_OPS_ZERO_SYNC(): Promise<string> {
             const group = createLayoutGroup({
                 clock: mc.clock,
                 engine,
-                motion: { duration: 0 },
+                transition: ani.curve({ duration: 0, ease: 'out' }),
             })
             const el = node(
                 document.body,
@@ -85,10 +86,12 @@ export async function L_OPS_RELEASE_RESIDUAL(): Promise<string> {
             'left:20px;top:0;width:40px;height:40px;transform-origin:0 0'
         )
         try {
-            group.add(parent, { motion: { duration, timing: timing.linear() } })
+            group.add(parent, {
+                transition: ani.curve({ duration, ease: 'linear' }),
+            })
             group.add(child, {
                 layout: 'position',
-                motion: { duration: 0.4, timing: timing.linear() },
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
             })
             group.capture()
             await group.flush()
@@ -193,7 +196,9 @@ export async function L_OPS_VT_POLICY_NATIVE(): Promise<string> {
                     share: ['contract'],
                     clock: { reducedMotion: true },
                     reducedMotion: { maxDuration: 0.05 },
-                    ...(explicit && { motion: { duration: 0.4 } }),
+                    ...(explicit && {
+                        transition: ani.curve({ duration: 0.4, ease: 'out' }),
+                    }),
                 }
             )
             if (seen.length === 0) {

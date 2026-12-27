@@ -1,15 +1,4 @@
-// P2 2.E (O7, logic W5, finding S4): the held re-layout read tells a layout
-// move from a screen shift by the integer offsetLeft/offsetTop. These rows
-// measure, at DPR 1, 2 and 3 in a fractional parent, (a) the engine's drawn
-// origin error against H under sub-pixel re-layouts, which the named bound
-// HOLD_OFFSET_QUANTUM caps, (b) the integer read's own error, and (c) the
-// exactness of the parent-relative candidate read (rect − written pose −
-// offsetParent rect), against an untransformed twin that marks the element's
-// fractional layout position. A second scene scrolls an inner container (not
-// the offsetParent) under the hold: the integer read keeps H exact there, the
-// candidate misreads the scroll as layout unless it walks every scroll
-// container between the element and its offsetParent.
-import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 import { expectClose, expectEqual } from './assert'
 import { harness, settleMicrotasks } from './layout_kit'
@@ -39,7 +28,9 @@ function centre(element: Element): { x: number; y: number } {
 
 async function scene(dpr: number): Promise<string> {
     expectEqual(devicePixelRatio, dpr, 'device pixel ratio')
-    const h = harness({ motion: { duration: 0.3, timing: timing.linear() } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+    })
     try {
         // a fractional parent; the held element follows a growing spacer, and
         // an untransformed zero-height twin marks its layout position

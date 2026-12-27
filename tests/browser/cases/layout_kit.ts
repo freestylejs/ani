@@ -10,7 +10,7 @@ import {
     type LayoutGroupOptions,
     type LayoutOptions,
     type LayoutReport,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     maxDiff,
     type OBox,

@@ -5,6 +5,7 @@
  * is one shuffle; the §11.5 cost shapes live in `cost.ts`.
  */
 
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -13,7 +14,7 @@ import {
     createLayoutGroup,
     type LayoutGroup,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {
@@ -42,11 +43,7 @@ const KEYS = [
     ...Array.from({ length: TILES }, (_, i) => `tile-${i}`),
     ...Array.from({ length: LABELS }, (_, i) => `label-${i}`),
 ]
-const BULK_SPRING = {
-    type: 'spring',
-    duration: 0.4,
-    bounce: 0.1,
-} as const
+const BULK_SPRING = ani.spring({ duration: 0.4, bounce: 0.1 })
 const COLORS = [
     '#5B5BD6',
     '#E5484D',
@@ -240,12 +237,12 @@ export class BulkScene {
             participants: KEYS,
             movers: 300,
             boxes: probe,
-            motion: BULK_SPRING,
+            transition: BULK_SPRING,
         }
         const diagnostics: string[] = []
         const group = createLayoutGroup({
             clock: mc.clock,
-            motion: BULK_SPRING,
+            transition: BULK_SPRING,
             reducedMotion: 'ignore',
             threshold: 1,
             maxNodes: 300,
@@ -352,10 +349,10 @@ export class BulkScene {
             participants: KEYS,
             movers: 300,
             boxes: probeShuffle(),
-            motion: BULK_SPRING,
+            transition: BULK_SPRING,
         }
         const group = createLayoutGroup({
-            motion: BULK_SPRING,
+            transition: BULK_SPRING,
             reducedMotion: 'ignore',
             maxNodes: 300,
             maxParticipants: 2000,
@@ -416,7 +413,7 @@ export class BulkScene {
         for (;;) {
             const layer = mount()
             const group = createLayoutGroup({
-                motion: BULK_SPRING,
+                transition: BULK_SPRING,
                 reducedMotion: 'ignore',
                 maxNodes: 300,
                 maxParticipants: 2000,

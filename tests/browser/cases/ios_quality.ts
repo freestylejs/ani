@@ -1,4 +1,4 @@
-import { follow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { createElement as h, StrictMode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -904,19 +904,18 @@ export async function ExposureControlledRelease(): Promise<string> {
                       ? quantize(commits[0]!)
                       : commits[0]!
             const zeroVelocity = mode === 'quantize' || mode === 'disable'
-            const reference = follow(
+            const reference = ani.value(
                 { value: beforeRelease },
                 {
                     clock: mc.clock,
-                    spring: { duration: 0.3359, bounce: 0.0646 },
-                    tolerance: { position: 0.001, speed: 0.001 },
+                    transition: ani.spring({
+                        duration: 0.3359,
+                        bounce: 0.0646,
+                    }),
                 }
             )
             if (zeroVelocity)
-                void reference.set(
-                    { value: expected },
-                    { velocity: { value: 0 } }
-                )
+                reference.to({ value: expected }, { velocity: { value: 0 } })
             const values: number[] = []
             try {
                 await tick(mc, 150, () => {

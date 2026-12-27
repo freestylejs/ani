@@ -3,8 +3,9 @@
 // clock (timing: advisory, G4). The load-independent bytes per commit and per
 // frame are gated in the production build by `tier0:ALLOC_300`; retention is
 // `layout_soak`'s.
-import { timing } from '@freestylejs/ani-core'
-import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+import { ani } from '@freestylejs/ani-core/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout/next'
 import { expectEqual, host } from './assert'
 import { MoverGrid, stage } from './layout_kit'
 
@@ -29,7 +30,7 @@ export async function ALLOC_RAF(): Promise<string> {
     const warmRoot = stage()
     const warm = createLayoutGroup({
         maxNodes: HEADROOM_MAX_NODES,
-        motion: { duration: 0.3, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
     })
     try {
         const w = new MoverGrid(warmRoot, warm, GRID)
@@ -44,7 +45,7 @@ export async function ALLOC_RAF(): Promise<string> {
     const root = stage()
     const group = createLayoutGroup({
         maxNodes: HEADROOM_MAX_NODES,
-        motion: { duration: 2, timing: timing.linear() },
+        transition: ani.curve({ duration: 2, ease: 'linear' }),
     })
     try {
         const g = new MoverGrid(root, group, GRID)

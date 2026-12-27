@@ -4,13 +4,16 @@
 // independent expectation: the closed-form oracle of the track the authority
 // prescribes, translated by the camera motion presented since its flush, or
 // the measured presented box.
+
 import {
-    ani,
+    BezierTimingFunction,
     createClock,
     isAniError,
+    LinearTimingFunction,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -19,7 +22,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type SnapReason,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     expectedBox,
     expectedCrossfade,
@@ -239,6 +242,13 @@ async function variants(
     return notes.join('; ')
 }
 
+/** What `ani.curve` calls the oracle's function. */
+const easeOf = (fn: TimingFunction) => {
+    if (fn instanceof BezierTimingFunction) return 'out'
+    if (fn instanceof LinearTimingFunction) return 'linear'
+    throw new Error('no ease for this oracle')
+}
+
 function harnessWithSnaps(
     motionTiming: TimingFunction = timing.easeOut(),
     threshold?: number
@@ -249,7 +259,7 @@ function harnessWithSnaps(
 } {
     const snaps: Snap[] = []
     const h = harness({
-        motion: { duration: D, timing: motionTiming },
+        transition: ani.curve({ duration: D, ease: easeOf(motionTiming) }),
         ...(threshold === undefined ? {} : { threshold }),
         onSnap(element, reason) {
             snaps.push({ element, reason })
@@ -3280,7 +3290,7 @@ async function meas13(): Promise<string> {
     const names: Names = new Map()
     const group = createLayoutGroup({
         clock,
-        motion: { duration: D, timing: timing.easeOut() },
+        transition: ani.curve({ duration: D, ease: 'out' }),
         onSnap(element, reason) {
             snaps.push({ element, reason })
         },
@@ -3531,7 +3541,7 @@ async function meas14Scroll(
     const snaps: Snap[] = []
     const names: Names = new Map()
     const h = harness({
-        motion: { duration: D, timing: ease },
+        transition: ani.curve({ duration: D, ease: 'out' }),
         ...(engine === 'waapi' ? { engine } : {}),
         onSnap(element, reason) {
             snaps.push({ element, reason })
@@ -3769,12 +3779,11 @@ async function meas14Shift(
 
 const presenceMotion = () =>
     ({
-        present: { translateY: 0 },
-        exit: ani({
-            to: { translateY: 0 },
-            duration: 0.1,
-            timing: timing.linear(),
-        }),
+        enter: { translateY: 0 },
+        exit: ani.to(
+            { translateY: 0 },
+            ani.curve({ duration: 0.1, ease: 'linear' })
+        ),
     }) as const
 
 /**
@@ -4112,17 +4121,14 @@ async function hand2(
                     lead,
                     {
                         initial: { translateY: 24 },
-                        present: { translateY: 0 },
-                        enter: ani({
-                            to: { translateY: 0 },
-                            duration: 0.1,
-                            timing: timing.linear(),
-                        }),
-                        exit: ani({
-                            to: { translateY: 24 },
-                            duration: 0.1,
-                            timing: timing.linear(),
-                        }),
+                        enter: ani.to(
+                            { translateY: 0 },
+                            ani.curve({ duration: 0.1, ease: 'linear' })
+                        ),
+                        exit: ani.to(
+                            { translateY: 24 },
+                            ani.curve({ duration: 0.1, ease: 'linear' })
+                        ),
                     },
                     { clock: h.mc.clock }
                 )

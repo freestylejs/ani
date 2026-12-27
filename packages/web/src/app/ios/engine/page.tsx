@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 
 /**
  * A top-level page for measuring the native (WAAPI) engine on a real device:
- * refresh rate, idle frame gaps, and the frame gap after starting a
- * `waapiFollow` run with every keyframe versus `keyframeTolerance`.
+ * refresh rate, idle frame gaps, and the frame gap after a value that the
+ * browser draws sets off.
  */
 export default function EngineLabPage() {
     return <EngineLab />

@@ -4,7 +4,7 @@
 // scripted interaction on a manual clock. A bed that fails for a finding owned
 // by a later task carries a named `knownFailure` that asserts the exact current
 // warnings: it fails loudly once the fix lands, and is never a skip.
-import type { Clock } from '@freestylejs/ani-core'
+import { type Clock, physics } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -54,10 +54,17 @@ import {
     IOS_EXAMPLES,
     type IosExampleId,
 } from '../../../packages/web/src/components/ios/lab'
-import { physicalOf } from '../../../packages/web/src/components/ios/motion'
+import {
+    bounceOf,
+    type SwiftSpring,
+} from '../../../packages/web/src/components/ios/motion'
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { macrotask, microtasks } from './layout_frames'
 import { boxGap, drawnBitmap, drawnCard, uncovered } from './store_frames'
+
+/** The closed form of a SwiftUI spring: what the beds' channels evaluate. */
+const physicalOf = ({ response, dampingFraction }: SwiftSpring) =>
+    physics.spring({ duration: response, bounce: bounceOf(dampingFraction) })
 
 declare global {
     interface Window {

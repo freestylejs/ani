@@ -5,17 +5,20 @@
 
 import type { Clock } from '@freestylejs/ani-core'
 import {
-    ani,
     defaultClock,
     type TimingFunction,
     timing,
 } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import type { LayoutDiagnostic, LayoutDrive } from '@freestylejs/ani-layout'
-import { layoutRuntime } from '@freestylejs/ani-layout'
+import type {
+    LayoutDiagnostic,
+    LayoutDrive,
+} from '@freestylejs/ani-layout/next'
+import { layoutRuntime } from '@freestylejs/ani-layout/next'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -24,7 +27,7 @@ import {
     useLayoutDrive,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import {
     createElement as h,
     memo,
@@ -1148,19 +1151,12 @@ const TOAST_PRESENT: ToastPose = { opacity: 1, translateY: 0, scaleX: 1 }
 const TOAST_INITIAL: ToastPose = { opacity: 0, translateY: 14, scaleX: 0.8 }
 const TOAST_EXITED: ToastPose = { opacity: 0, translateY: 10, scaleX: 0.9 }
 
+const toastCurve = (duration: number) =>
+    ani.curve({ duration, ease: TOAST_SPRING.ease })
 const toastMotion = {
-    present: TOAST_PRESENT,
     initial: TOAST_INITIAL,
-    enter: ani({
-        to: TOAST_PRESENT,
-        duration: TOAST_ENTER,
-        timing: TOAST_SPRING,
-    }),
-    exit: ani({
-        to: TOAST_EXITED,
-        duration: TOAST_EXIT,
-        timing: TOAST_SPRING,
-    }),
+    enter: ani.to(TOAST_PRESENT, toastCurve(TOAST_ENTER)),
+    exit: ani.to(TOAST_EXITED, toastCurve(TOAST_EXIT)),
 }
 
 let toastClock: ManualClock | null = null
@@ -1196,7 +1192,7 @@ function Toasts({ ids }: { ids: readonly string[] }): ReactNode {
         LayoutGroup,
         {
             clock: toastClock!.clock,
-            motion: { duration: TOAST_LAYOUT, timing: TOAST_SPRING },
+            transition: toastCurve(TOAST_LAYOUT),
         },
         h(
             'div',
@@ -1670,12 +1666,12 @@ export async function RL8(): Promise<string> {
 
 function Mover({
     x,
-    motion,
+    motion = {},
 }: {
     x: number
-    motion: LayoutGroupProps['motion']
+    motion?: Pick<LayoutGroupProps, 'transition' | 'delay'> | undefined
 }): ReactNode {
-    const ref = useLayout<HTMLDivElement>(motion ? { motion } : {})
+    const ref = useLayout<HTMLDivElement>(motion)
     return h('div', {
         ref,
         'data-id': 'mover',
@@ -1763,47 +1759,52 @@ async function rerenderMidRun(
     }
 }
 
-/** J-016: equivalent participant motion (defaults, inherited, key order) keeps the track. */
+/** J-016: equivalent participant motion (defaults, the group's own, a new curve) keeps the track. */
 export async function J16(): Promise<string> {
     const linear = timing.linear()
-    const curve = (order: 'p2p3' | 'p3p2') =>
-        order === 'p2p3'
-            ? timing.bezier({ p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } })
-            : timing.bezier({ p3: { y: 1, x: 0.2 }, p2: { y: 0, x: 0.3 } })
     const runs: Array<{
         label: string
         app: (mc: ManualClock, x: number, late: boolean) => ReactNode
         fn: TimingFunction
     }> = [
-        ...[{ duration: 1 }, { delay: 0 }].map((late) => ({
-            label: `{} → ${JSON.stringify(late)}`,
+        ...Object.entries({
+            "the group's": {
+                transition: ani.curve({ duration: 1, ease: 'linear' }),
+            },
+            'delay 0': { delay: 0 },
+        }).map(([name, late]) => ({
+            label: `nothing → ${name}`,
             app: (mc: ManualClock, x: number, changed: boolean) =>
                 h(
                     LayoutGroup,
                     {
                         clock: mc.clock,
-                        motion: { duration: 1, timing: linear },
+                        transition: ani.curve({ duration: 1, ease: 'linear' }),
                     },
                     h(Mover, { x, motion: changed ? late : undefined })
                 ),
             fn: linear,
         })),
         {
-            // a curve with its parameters in another key order
-            label: 'curve {p2,p3} → {p3,p2}',
-            app: (mc, x, changed) =>
+            label: 'a curve → a new one that says the same',
+            app: (mc, x) =>
                 h(
                     LayoutGroup,
                     { clock: mc.clock },
                     h(Mover, {
                         x,
                         motion: {
-                            duration: 1,
-                            timing: curve(changed ? 'p3p2' : 'p2p3'),
+                            transition: ani.curve({
+                                duration: 1,
+                                ease: [0.3, 0, 0.2, 1],
+                            }),
                         },
                     })
                 ),
-            fn: curve('p2p3'),
+            fn: timing.bezier({
+                p2: { x: 0.3, y: 0 },
+                p3: { x: 0.2, y: 1 },
+            }),
         },
     ]
     const results: string[] = []
@@ -1832,8 +1833,21 @@ export async function J16(): Promise<string> {
         (x, late) =>
             h(
                 LayoutGroup,
-                { clock: mc.clock, motion: { duration: 1, timing: linear } },
-                h(Mover, { x, motion: late ? { duration: 0.5 } : undefined })
+                {
+                    clock: mc.clock,
+                    transition: ani.curve({ duration: 1, ease: 'linear' }),
+                },
+                h(Mover, {
+                    x,
+                    motion: late
+                        ? {
+                              transition: ani.curve({
+                                  duration: 0.5,
+                                  ease: 'linear',
+                              }),
+                          }
+                        : undefined,
+                })
             ),
         linear
     ).then(
@@ -1841,15 +1855,17 @@ export async function J16(): Promise<string> {
         (error: Error) => error.message
     )
     if (!changed.startsWith('restarted')) {
-        throw new Error(`{} → {"duration":0.5} did not retarget: ${changed}`)
+        throw new Error(
+            `nothing → half the duration did not retarget: ${changed}`
+        )
     }
-    return `${results.join('; ')}; every frame on the first track; {} → {"duration":0.5} retargets`
+    return `${results.join('; ')}; every frame on the first track; half the duration retargets`
 }
 
 /** J-026: an equal scope policy object keeps the scope and its run; a changed one re-creates it. */
 export async function J26(): Promise<string> {
     const linear = timing.linear()
-    const motion = { duration: 1, timing: linear }
+    const motion = ani.curve({ duration: 1, ease: 'linear' })
     const app = (
         mc: ManualClock,
         x: number,
@@ -1857,8 +1873,8 @@ export async function J26(): Promise<string> {
     ) =>
         h(
             LayoutGroup,
-            { clock: mc.clock, motion, reducedMotion },
-            h(Mover, { x, motion: undefined })
+            { clock: mc.clock, transition: motion, reducedMotion },
+            h(Mover, { x })
         )
     const stable = { maxDuration: 0.1 }
     const mc = createManualClock()
@@ -1922,19 +1938,15 @@ export async function J26(): Promise<string> {
 function PopRow({ clock }: { clock: Clock }): ReactNode {
     const presence = usePresence(
         {
-            present: { opacity: 1, translateY: 0, scale: 1 },
             initial: { opacity: 1, translateY: 28, scale: 0.6 },
-            enter: ani({
-                to: { opacity: 1, translateY: 0, scale: 1 },
-                duration: 1,
-                timing: timing.linear(),
-            }),
-            // holds the transform it starts from: the pop must not move it
-            exit: ani({
-                to: { opacity: 0, translateY: 14, scale: 0.8 },
-                duration: 0.2,
-                timing: timing.linear(),
-            }),
+            enter: ani.to(
+                { opacity: 1, translateY: 0, scale: 1 },
+                ani.curve({ duration: 1, ease: 'linear' })
+            ),
+            exit: ani.to(
+                { opacity: 0, translateY: 14, scale: 0.8 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         },
         { clock }
     )
@@ -1987,12 +1999,11 @@ function PopBlock({
 function SlideRow(): ReactNode {
     const presence = usePresence(
         {
-            present: { opacity: 1 },
-            exit: ani({
-                to: { opacity: 0 },
-                duration: 1,
-                timing: timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 1, ease: 'linear' })
+            ),
         },
         { clock: toastClock!.clock }
     )
@@ -2021,7 +2032,7 @@ function SlideBlock({
         LayoutGroup,
         {
             clock: toastClock!.clock,
-            motion: { duration: 1, timing: timing.linear() },
+            transition: ani.curve({ duration: 1, ease: 'linear' }),
         },
         h(
             'div',
@@ -2179,18 +2190,15 @@ export async function J27(): Promise<string> {
 /* ── presence across a StrictMode replay (J-028) ── */
 
 const replayMotion = {
-    present: { opacity: 1, translateY: 0, scaleX: 1 },
     initial: { opacity: 0, translateY: 14, scaleX: 0.8 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0, scaleX: 1 },
-        duration: 1,
-        timing: timing.linear(),
-    }),
-    exit: ani({
-        to: { opacity: 0, translateY: 0, scaleX: 1 },
-        duration: 1,
-        timing: timing.linear(),
-    }),
+    enter: ani.to(
+        { opacity: 1, translateY: 0, scaleX: 1 },
+        ani.curve({ duration: 1, ease: 'linear' })
+    ),
+    exit: ani.to(
+        { opacity: 0, translateY: 0, scaleX: 1 },
+        ani.curve({ duration: 1, ease: 'linear' })
+    ),
 }
 
 function ReplayItem({ id }: { id: string }): ReactNode {
@@ -2392,8 +2400,8 @@ export async function J28(): Promise<string> {
 /* ── AnimatePresence routes to its document's implicit root (J-029) ── */
 
 const fadeExit = {
-    present: { opacity: 1 },
-    exit: ani({ to: { opacity: 0 }, duration: 0.1, timing: timing.linear() }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.1, ease: 'linear' })),
 }
 
 function FadeRow(): ReactNode {
@@ -2565,7 +2573,10 @@ export async function RL9(): Promise<string> {
     const app = (order: string[]) =>
         h(
             LayoutGroup,
-            { engine: 'waapi', motion: { duration: 0.3 } },
+            {
+                engine: 'waapi',
+                transition: ani.curve({ duration: 0.3, ease: 'out' }),
+            },
             order.map((id) => h(FlatItem, { key: id, id }))
         )
     try {
@@ -3520,7 +3531,7 @@ const strictRefCalls = { count: 0 }
 function DriveCard(): ReactNode {
     const ref = useLayout<HTMLDivElement>({
         radius: false,
-        motion: { duration: 0.3, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
     })
     cardRef.current = ref
     return h('div', {
@@ -3542,7 +3553,7 @@ function DriveApp({ clock }: { clock: Clock }): ReactNode {
     driveBox.current = drive
     return h(
         LayoutGroup,
-        { clock, motion: { duration: 0.3, timing: timing.linear() } },
+        { clock, transition: ani.curve({ duration: 0.3, ease: 'linear' }) },
         h(DriveCard)
     )
 }
@@ -3552,7 +3563,7 @@ function ImplicitDriveCard(): ReactNode {
     driveBox.current = drive
     const ref = useLayout<HTMLDivElement>({
         radius: false,
-        motion: { duration: 0.2, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
     })
     return h('div', {
         ref,
@@ -3672,7 +3683,7 @@ function StrictDriveCard({
 }): ReactNode {
     const ref = useLayout<HTMLDivElement>({
         radius: false,
-        motion: { duration: 0.3, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
     })
     cardRef.current = (element) => {
         strictRefCalls.count += 1
@@ -3699,7 +3710,7 @@ function StrictDriveApp({ clock }: { clock: Clock }): ReactNode {
     strictOrder = (next) => setOrder(next)
     return h(
         LayoutGroup,
-        { clock, motion: { duration: 0.3, timing: timing.linear() } },
+        { clock, transition: ani.curve({ duration: 0.3, ease: 'linear' }) },
         order.map((id, index) => h(StrictDriveCard, { key: id, id, index }))
     )
 }
@@ -3785,12 +3796,11 @@ function SharedDriveCard({
 }): ReactNode {
     const presence = usePresence(
         {
-            present: { translateY: 0 },
-            exit: ani({
-                to: { translateY: 12 },
-                duration: 0.3,
-                timing: timing.linear(),
-            }),
+            enter: { translateY: 0 },
+            exit: ani.to(
+                { translateY: 12 },
+                ani.curve({ duration: 0.3, ease: 'linear' })
+            ),
         },
         { clock }
     )
@@ -3798,7 +3808,7 @@ function SharedDriveCard({
         layoutId: 'drive-shared',
         radius: false,
         ref: presence.ref,
-        motion: { duration: 0.3, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
     })
     return h('div', {
         ref,
@@ -3826,7 +3836,7 @@ function SharedDriveApp({
     driveBox.current = drive
     return h(
         LayoutGroup,
-        { clock, motion: { duration: 0.3, timing: timing.linear() } },
+        { clock, transition: ani.curve({ duration: 0.3, ease: 'linear' }) },
         h(
             AnimatePresence,
             { initial: false },

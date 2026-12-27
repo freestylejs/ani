@@ -11,12 +11,12 @@ import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import { type LayoutReport, layoutRuntime } from '@freestylejs/ani-layout'
+import { type LayoutReport, layoutRuntime } from '@freestylejs/ani-layout/next'
 import {
     LayoutGroup,
     useLayout,
     useLayoutGroup,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace, VariantRunOptions } from '../../types.ts'
@@ -467,7 +467,7 @@ class AccRuntime {
         root.render(
             <LayoutGroup
                 {...(this.clock ? { clock: this.clock } : {})}
-                motion={SPRING.acc}
+                transition={SPRING.acc}
                 reducedMotion={this.policy}
                 threshold={1}
                 maxNodes={300}
@@ -582,7 +582,7 @@ export class AccScene {
             scene: 's-acc',
             participants: KEYS,
             boxes: probes,
-            motion: SPRING.acc,
+            transition: SPRING.acc,
         }
         await runtime.drain()
         try {

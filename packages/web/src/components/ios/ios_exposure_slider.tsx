@@ -92,9 +92,8 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
     const motion = useAni(
         { value: initial.current, activity: 0 },
         {
-            ...(clock !== undefined && { clock }),
+            clock,
             transition: ani.spring({ duration: 0.3359, bounce: 0.0646 }),
-            tolerance: { position: 0.001, speed: 0.001 },
             render: ({ value, activity }) => ({
                 '--ani-rail-value': value,
                 '--ani-rail-activity': activity,

@@ -9,6 +9,7 @@
  */
 
 import { createClock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -18,7 +19,7 @@ import {
     type LayoutDriveHandle,
     type LayoutGroup,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import { percentile } from '../../stats.ts'
 import type {
@@ -61,11 +62,7 @@ const KEYS = Array.from({ length: 7 }, (_, i) => [
 ]).flat()
 const ROW_KEYS = KEYS.filter((key) => key.startsWith('row-'))
 const RADIUS_KEYS = new Set(ROW_KEYS)
-const REORDER_SPRING = {
-    type: 'spring',
-    duration: 0.45,
-    bounce: 0.1,
-} as const
+const REORDER_SPRING = ani.spring({ duration: 0.45, bounce: 0.1 })
 const SLOTS = 7
 
 function installStyles(): void {
@@ -289,7 +286,7 @@ export class ReorderScene {
             participants: KEYS,
             boxes: probe,
             slots: 'row i at 190 + 60·slot',
-            motion: REORDER_SPRING,
+            transition: REORDER_SPRING,
         }
         const diagnostics: string[] = []
         const killDiagnostics: string[] = []
@@ -297,7 +294,7 @@ export class ReorderScene {
         let killPhase = false
         const group = createLayoutGroup({
             clock: mc.clock,
-            motion: REORDER_SPRING,
+            transition: REORDER_SPRING,
             reducedMotion: reducedPolicyFor(options),
             threshold: 1,
             maxNodes: 300,
@@ -564,12 +561,12 @@ export class ReorderScene {
             scene: 's-reorder',
             participants: KEYS,
             boxes: probeSlots(),
-            motion: REORDER_SPRING,
+            transition: REORDER_SPRING,
             variant: options.variant?.id ?? null,
         }
         const group = createLayoutGroup({
             ...(clock ? { clock } : {}),
-            motion: REORDER_SPRING,
+            transition: REORDER_SPRING,
             reducedMotion: reducedPolicyFor(options),
         })
         const removers: (() => void)[] = []
@@ -702,7 +699,7 @@ export class ReorderScene {
         for (;;) {
             const layer = mount()
             const group = createLayoutGroup({
-                motion: REORDER_SPRING,
+                transition: REORDER_SPRING,
                 reducedMotion: 'ignore',
             })
             const removers: (() => void)[] = []

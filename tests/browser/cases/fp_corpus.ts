@@ -7,20 +7,21 @@
 // detector went quiet; the true-positive rows warn exactly once, per
 // participant, in vanilla and in React.
 
-import * as ani from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import { createLayoutGroup, layoutRuntime } from '@freestylejs/ani-layout'
-import { useFollow } from '@freestylejs/ani-react'
+import { createLayoutGroup, layoutRuntime } from '@freestylejs/ani-layout/next'
+import { useAni } from '@freestylejs/ani-react/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutDrive,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { hydrateRoot } from 'react-dom/client'
@@ -103,7 +104,7 @@ function Item({ id }: { id: string }): ReactNode {
 
 /** Mounts `node`, runs `body` with the logs captured, unmounts. */
 async function row(
-    node: (clock: ani.Clock) => ReactNode,
+    node: (clock: Clock) => ReactNode,
     body: (
         host: HTMLElement,
         mc: ManualClock,
@@ -326,13 +327,12 @@ export async function L7PaintOnlyFrames(): Promise<string> {
  * diagnosed and nothing warns.
  */
 export async function L8PresenceBeforeFirstParticipant(): Promise<string> {
-    const exit = ani.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: ani.timing.linear(),
-    })
+    const exit = ani.to(
+        { opacity: 0 },
+        ani.curve({ duration: 0.2, ease: 'linear' })
+    )
     function Presence({ id }: { id: string }): ReactNode {
-        const presence = usePresence({ present: { opacity: 1 }, exit })
+        const presence = usePresence({ enter: { opacity: 1 }, exit })
         return h('span', { ref: presence.ref, 'data-row': id })
     }
     function Pill(): ReactNode {
@@ -350,7 +350,7 @@ export async function L8PresenceBeforeFirstParticipant(): Promise<string> {
     const codes: string[] = []
     const stop = layoutRuntime.onDiagnostic((event) => codes.push(event.code))
     try {
-        const shapes: Record<string, (clock: ani.Clock) => ReactNode> = {
+        const shapes: Record<string, (clock: Clock) => ReactNode> = {
             inside: (clock) => h(LayoutGroup, { clock }, h(Pill)),
             before: (clock) =>
                 h(
@@ -461,18 +461,18 @@ export async function S3CustomPropertyFeedingPaint(): Promise<string> {
 }
 
 /**
- * An Ani follower writing the width of a participant's sibling moves the
+ * An Ani value writing the width of a participant's sibling moves the
  * participant: an Ani-owned write, so no warning (the check re-baselines).
  */
 export async function FollowerSiblingWidth(): Promise<string> {
     let grow: ((width: number) => void) | null = null
     function Bar(): ReactNode {
-        const motion = useFollow({ width: 40 })
-        grow = (width) => void motion.follower.set({ width })
+        const bar = useAni({ width: 40 })
+        grow = (width) => void bar.to({ width })
         return h('div', {
-            ref: motion.ref,
+            ref: bar.ref,
             'data-bar': '',
-            style: { ...motion.style, flex: 'none', height: 20 },
+            style: { ...bar.style, flex: 'none', height: 20 },
         })
     }
     function Chip(): ReactNode {
@@ -494,14 +494,14 @@ export async function FollowerSiblingWidth(): Promise<string> {
             const chip = q(host, '[data-chip]')
             const before = chip.offsetLeft
             grow!(140)
-            // the follower runs on the default clock: real frames
+            // the value runs on the default clock: real frames
             for (let i = 0; i < 90 && chip.offsetLeft < before + 99; i++) {
                 await new Promise((resolve) => requestAnimationFrame(resolve))
                 await settle(mc, 1)
             }
             if (chip.offsetLeft < before + 99)
                 throw new Error(
-                    `the follower did not move the chip: ${before} → ${chip.offsetLeft}`
+                    `the value did not move the chip: ${before} → ${chip.offsetLeft}`
                 )
             const moved = chip.offsetLeft
             expectLogs(logged, [], 'follower width frames')
@@ -515,37 +515,23 @@ export async function FollowerSiblingWidth(): Promise<string> {
 }
 
 /**
- * An Ani presence animating `opacity` and a `filter` (through its resolver)
+ * An Ani presence animating `opacity` and a `filter` (through `render`)
  * inside a participant writes paint only: no warning.
  */
 export async function PresenceFilterOpacity(): Promise<string> {
     const clock = createManualClock()
-    const enter = ani.ani({
-        to: { opacity: 1, blur: 0 },
-        duration: 0.2,
-        timing: ani.timing.linear(),
-    })
-    const exit = ani.ani({
-        to: { opacity: 0, blur: 8 },
-        duration: 0.2,
-        timing: ani.timing.linear(),
-    })
+    const how = ani.curve({ duration: 0.2, ease: 'linear' })
+    const enter = ani.to({ opacity: 1, blur: 0 }, how)
+    const exit = ani.to({ opacity: 0, blur: 8 }, how)
     function Fade(): ReactNode {
         const presence = usePresence(
-            {
-                present: { opacity: 1, blur: 0 },
-                initial: { opacity: 0, blur: 8 },
-                enter,
-                exit,
-            },
+            { initial: { opacity: 0, blur: 8 }, enter, exit },
             {
                 clock: clock.clock,
-                resolver: {
-                    blur: (value) => ({
-                        key: 'filter',
-                        value: `blur(${value}px)`,
-                    }),
-                },
+                render: ({ opacity, blur }) => ({
+                    opacity,
+                    filter: `blur(${blur}px)`,
+                }),
             }
         )
         return h(

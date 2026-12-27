@@ -42,33 +42,26 @@ test('with a base, the sides alternate which goes first, round by round', () => 
     assert.equal(jobTag(jobs[0]!), 'base_raf_probe_1')
 })
 
-test("the optimization session runs each block's replace and compose retarget scenes back to back, cold then warm on each side", () => {
+test('the optimization session runs a retarget scene for each block, cold then warm on each side', () => {
     const retargets = OPTIMIZATION_SCENES.filter((scene) =>
-        scene.startsWith('opt_follow_retarget_')
+        scene.startsWith('opt_retarget_')
     )
     assert.deepEqual(retargets, [
-        'opt_follow_retarget_replace_block0',
-        'opt_follow_retarget_compose_block0',
-        'opt_follow_retarget_replace_block50',
-        'opt_follow_retarget_compose_block50',
-        'opt_follow_retarget_replace_block120',
-        'opt_follow_retarget_compose_block120',
+        'opt_retarget_block0',
+        'opt_retarget_block50',
+        'opt_retarget_block120',
     ])
     const jobs = planJobs({
-        scenes: retargets.slice(4),
+        scenes: retargets.slice(2),
         runs: 1,
         sides: ['base', 'head'],
         warm: 1,
     })
     assert.deepEqual(jobs.map(jobId), [
-        'base:opt_follow_retarget_replace_block120#1 cold',
-        'base:opt_follow_retarget_replace_block120#1',
-        'head:opt_follow_retarget_replace_block120#1 cold',
-        'head:opt_follow_retarget_replace_block120#1',
-        'base:opt_follow_retarget_compose_block120#1 cold',
-        'base:opt_follow_retarget_compose_block120#1',
-        'head:opt_follow_retarget_compose_block120#1 cold',
-        'head:opt_follow_retarget_compose_block120#1',
+        'base:opt_retarget_block120#1 cold',
+        'base:opt_retarget_block120#1',
+        'head:opt_retarget_block120#1 cold',
+        'head:opt_retarget_block120#1',
     ])
 })
 

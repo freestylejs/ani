@@ -1,10 +1,12 @@
 // Page side of `waapi_trace.ts`: a depth-0 'position' move on a layout
-// engine, core keyframes on `transform` (`waapiTimeline`, the core native
-// path, proposal A1a), or a `waapiFollow` composition (a flying `transform`
+// engine, core keyframes on `transform` (a value the browser draws, the core
+// native path), or a `waapiFollow` composition (a flying `transform`
 // leg and a `translate` step, core C-11.16), then a 120 ms main-thread block
 // while it runs.
-import { ani, timing, waapiFollow, waapiTimeline } from '@freestylejs/ani-core'
-import { createLayoutGroup } from '@freestylejs/ani-layout'
+
+import { waapiFollow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout/next'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
@@ -24,7 +26,7 @@ export async function run(
     if (engine === 'compose') return runCompose(element)
     const group = createLayoutGroup({
         engine,
-        motion: { duration: 1, timing: timing.linear() },
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
     })
     group.add(element, { layout: 'position' })
     await frame()
@@ -55,14 +57,9 @@ export async function run(
 async function runCore(
     element: HTMLElement
 ): Promise<{ state: string; blockMs: number }> {
-    const line = waapiTimeline(
-        ani({
-            to: { translateX: 400 },
-            duration: 1,
-            timing: timing.spring({ duration: 2, bounce: 0 }),
-        })
-    )
-    void line.play(element, { from: { translateX: 0 } })
+    const value = ani.value({ translateX: 0 }, { engine: ani.browser })
+    value.bind(element)
+    value.to({ translateX: 400 }, ani.spring({ duration: 2, bounce: 0 }))
     await frame()
     await frame()
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -73,7 +70,7 @@ async function runCore(
     }
     const blockMs = performance.now() - start
     await frame()
-    line.dispose()
+    value.dispose()
     element.remove()
     return { state, blockMs }
 }

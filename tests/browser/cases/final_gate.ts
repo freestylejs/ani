@@ -1,5 +1,5 @@
-import { waapiFollow } from '@freestylejs/ani-core'
-import { createLayoutGroup } from '@freestylejs/ani-layout'
+import { ani } from '@freestylejs/ani-core/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout/next'
 import { useWaapiFollow } from '@freestylejs/ani-react'
 import { createElement } from 'react'
 import { flushSync } from 'react-dom'
@@ -14,7 +14,7 @@ function critical(from: number, to: number, velocity: number, t: number) {
 }
 
 // Two actual native effects, on distinct owned properties of one element.
-// Seek before the first scheduled frame so no wall-clock race affects the oracle.
+// Both are paused and seeked, so no wall-clock race affects the oracle.
 export async function NATIVE_COMPOSE(): Promise<string> {
     const element = document.createElement('div')
     element.style.cssText =
@@ -22,23 +22,29 @@ export async function NATIVE_COMPOSE(): Promise<string> {
     document.body.append(element)
     const group = createLayoutGroup({
         engine: 'waapi',
-        motion: { type: 'spring', duration: 0.5, bounce: 0 },
+        transition: ani.spring({ duration: 0.5, bounce: 0 }),
     })
-    const follower = waapiFollow(
+    const value = ani.value(
         { translateX: 0 },
-        { spring: { duration: 0.5, bounce: 0 }, reducedMotion: 'ignore' }
+        {
+            engine: ani.browser,
+            transition: ani.spring({ duration: 0.5, bounce: 0 }),
+            reducedMotion: 'ignore',
+        }
     )
     try {
-        follower.bind(element)
+        value.bind(element)
         group.add(element, { layout: 'position' })
         const origin = element.getBoundingClientRect().left
         group.capture()
         element.style.left = '300px'
         const layout = group.flush()
-        const flight = follower.set(
+        const { finished: flight } = value.to(
             { translateX: 100 },
             { velocity: { translateX: 150 } }
         )
+        // a value hands its run to the browser at the next frame
+        await new Promise((resolve) => requestAnimationFrame(resolve))
         const effects = element.getAnimations()
         expectEqual(effects.length, 2, 'distinct native effects')
         const forProperty = (property: string) => {
@@ -74,7 +80,7 @@ export async function NATIVE_COMPOSE(): Promise<string> {
         expectEqual(
             element.style.transform,
             'translateX(0px)',
-            'follower remains native'
+            'value remains native'
         )
         motion.currentTime = 100
         group.finish()
@@ -82,7 +88,7 @@ export async function NATIVE_COMPOSE(): Promise<string> {
         expectEqual(
             element.getAnimations()[0] === motion,
             true,
-            'follower effect survives'
+            'value effect survives'
         )
         expectClose(
             element.getBoundingClientRect().left,
@@ -90,7 +96,7 @@ export async function NATIVE_COMPOSE(): Promise<string> {
             0.5,
             'layout ends independently'
         )
-        follower.jump({ translateX: 42 })
+        value.set({ translateX: 42 })
         expectEqual(await flight, 'interrupted', 'catch result')
         await layout
         expectEqual(element.getAnimations().length, 0, 'no residual effects')
@@ -102,7 +108,7 @@ export async function NATIVE_COMPOSE(): Promise<string> {
         )
         return `two real native owners; independent seek/finish/catch; max error ${worst.toFixed(4)} px`
     } finally {
-        follower.dispose()
+        value.dispose()
         group.dispose()
         element.remove()
     }
