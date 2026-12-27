@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsup'
+import { ownNames } from '../../scripts/tsup_names'
 import { numbers } from '../../scripts/tsup_numbers'
 
 const entry = {
@@ -26,6 +27,8 @@ export default defineConfig((options) => [
             'Number.POSITIVE_INFINITY': 'Infinity',
         },
         minifySyntax: true,
+        // the names of members nobody else says, in a letter or two
+        esbuildOptions: ownNames('layout'),
         esbuildPlugins: [numbers],
         // drop the never-constructed development modules
         treeshake: true,

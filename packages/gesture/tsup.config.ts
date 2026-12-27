@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsup'
+import { ownNames } from '../../scripts/tsup_names'
 import { numbers } from '../../scripts/tsup_numbers'
 
 const entry = {
@@ -29,6 +30,8 @@ export default defineConfig((options) => [
         // fold the dead `if (false)` branches, so the shipped file itself
         // carries no development text (the release sentinel greps it)
         minifySyntax: true,
+        // the names of members nobody else says, in a letter or two
+        esbuildOptions: ownNames('gesture'),
         esbuildPlugins: [numbers],
     },
     {
