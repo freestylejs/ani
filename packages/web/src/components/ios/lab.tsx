@@ -1,7 +1,7 @@
 'use client'
 
 import { type Clock, createClock } from '@freestylejs/ani-core'
-import { useTimeline } from '@freestylejs/ani-react'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import { type ReactNode, useState } from 'react'
 import {
     IosAppFolder,
@@ -252,7 +252,7 @@ export function IosLab({
     const [compare, setCompare] = useState(false)
     const [reduced, setReduced] = useState(false)
     const [feedback, setFeedback] = useState('')
-    const clock = useTimeline(
+    const clock = useAniEngine(
         () => createClock({ reducedMotion: reduced ? true : 'system' }),
         [reduced]
     )

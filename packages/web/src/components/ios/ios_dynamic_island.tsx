@@ -1,8 +1,8 @@
 'use client'
 
 import type { FailReason } from '@freestylejs/ani-gesture'
-import { useTimeline } from '@freestylejs/ani-react'
 import { useLongPress, useTap } from '@freestylejs/ani-react/gesture'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type CSSProperties,
     type ReactNode,
@@ -355,7 +355,7 @@ export function IosDynamicIsland({
     const shownKeys = useRef(new Set<string>())
     // Leaving layers stay mounted until the engine reports them gone.
     const rendered = useRef(new Map<string, LayerSpec>())
-    const engine = useTimeline(
+    const engine = useAniEngine(
         () =>
             new IslandEngine({
                 clock,

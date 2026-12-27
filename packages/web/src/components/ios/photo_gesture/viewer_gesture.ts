@@ -31,19 +31,19 @@ import type { GestureEvent, PinchEvent, Point } from '@freestylejs/ani-gesture'
 import { type DismissBox, DismissDrag, type DismissFrame } from './dismiss'
 import { IDENTITY, PhotoZoom, type ZoomGeometry, type ZoomPose } from './zoom'
 
-/** The bitmap's zoom as core follower values (`translateX translateY scale`, origin top left). */
+/** The bitmap's zoom as styles (`translateX translateY scale`, origin top left). */
 export type ZoomValues = {
     translateX: number
     translateY: number
     scale: number
 }
 
-/** What the controller needs of the zoom's core follower. */
+/** What the controller needs of the zoom's `ani.value`. */
 export interface ZoomWriter {
     readonly value: Readonly<ZoomValues>
     readonly target: Readonly<ZoomValues>
-    jump(value: Partial<ZoomValues>): void
-    set(target: Partial<ZoomValues>): Promise<unknown>
+    set(value: ZoomValues): void
+    to(target: ZoomValues): { readonly finished: Promise<unknown> }
 }
 
 /** The photo held for a dismiss drag (the layout drive's handle in the bed). */
@@ -273,7 +273,7 @@ export class ViewerGesture {
         this.supersede()
         this.halt()
         this.zoom.jump(IDENTITY)
-        this.surface.zoom.jump(zoomValues(IDENTITY))
+        this.surface.zoom.set(zoomValues(IDENTITY))
         this.surface.zoomed(false)
     }
 
@@ -380,7 +380,7 @@ export class ViewerGesture {
 
     private write(): void {
         const pose = this.zoom.pose
-        this.surface.zoom.jump(zoomValues(pose))
+        this.surface.zoom.set(zoomValues(pose))
         this.surface.zoomed(pose.scale > 1)
     }
 
@@ -388,10 +388,12 @@ export class ViewerGesture {
         this.surface.zoomed(
             target.scale > 1 || this.surface.zoom.value.scale > 1
         )
-        void this.surface.zoom.set(zoomValues(target)).then((result) => {
-            if (!this.disposed && result === 'ended' && target.scale <= 1)
-                this.surface.zoomed(false)
-        })
+        void this.surface.zoom
+            .to(zoomValues(target))
+            .finished.then((result) => {
+                if (!this.disposed && result === 'ended' && target.scale <= 1)
+                    this.surface.zoomed(false)
+            })
     }
 
     /** Stops the momentum where it is drawn: the models freeze, the frame writer leaves the clock. */
@@ -411,7 +413,7 @@ export class ViewerGesture {
             value.translateX !== target.translateX ||
             value.translateY !== target.translateY
         )
-            this.surface.zoom.jump(value)
+            this.surface.zoom.set(value)
     }
 
     private run(): void {

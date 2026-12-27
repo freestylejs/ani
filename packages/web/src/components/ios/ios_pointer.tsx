@@ -1,7 +1,7 @@
 'use client'
 
-import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import { type PointerEvent, useCallback, useId, useRef, useState } from 'react'
 import { PointerEngine } from './pointer/pointer_engine'
 import type {
@@ -106,7 +106,7 @@ export function IosPointer({
     onPress,
     disabled = false,
 }: IosPointerProps) {
-    const engine = useTimeline(() => new PointerEngine({ clock }), [clock])
+    const engine = useAniEngine(() => new PointerEngine({ clock }), [clock])
     const [appearance, setAppearance] = useState<'light' | 'dark'>('light')
     const surface = useRef<HTMLDivElement | null>(null)
     const dot = useRef<HTMLDivElement | null>(null)

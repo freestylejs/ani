@@ -1,10 +1,11 @@
 'use client'
 
+import { ani } from '@freestylejs/ani-core/next'
 import {
     shareElement,
     type ViewTransitionResult,
     viewTransition,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { STORE } from './store/store_geometry'
@@ -127,9 +128,11 @@ export function IosViewAppStore(props: IosAppStoreProps) {
             {
                 share: [`${selection.id}-${id}`],
                 ...(props.clock && { clock: props.clock }),
-                // No `motion`: this is the public CSS-authored timing path. Passing
-                // a timing motion would deliberately invoke Ani's 100–500ms retimer.
-                ...(!classesSupported && { motion: { duration: 0.4 } }),
+                // No `transition`: this is the public CSS-authored timing path. Passing
+                // one would deliberately invoke Ani's 100–500ms retimer.
+                ...(!classesSupported && {
+                    transition: ani.curve({ duration: 0.4, ease: 'out' }),
+                }),
             }
         ).then(
             (state) => {
