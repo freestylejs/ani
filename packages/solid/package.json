@@ -106,6 +106,7 @@
         "@freestylejs/ani-core": "workspace:^",
         "@freestylejs/ani-gesture": "workspace:^",
         "@freestylejs/ani-layout": "workspace:^",
+        "@freestylejs/ani-react": "workspace:^",
         "@solidjs/web": "^2.0.6",
         "solid-js": "^2.0.6"
     }

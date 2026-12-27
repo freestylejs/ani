@@ -171,6 +171,9 @@ importers:
       '@freestylejs/ani-layout':
         specifier: workspace:^
         version: link:../layout
+      '@freestylejs/ani-react':
+        specifier: workspace:^
+        version: link:../react
       '@solidjs/web':
         specifier: ^2.0.6
         version: 2.0.6(solid-js@2.0.6)
