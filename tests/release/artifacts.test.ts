@@ -56,7 +56,7 @@ before(() => {
     consumer = makeConsumer(tarballs)
 })
 
-test('every published package declares the same Node floor in engines', () => {
+test('every published package declares the same Node floor in engines, or that of its framework', () => {
     assert.equal(enginesFloor(), '18')
 })
 

@@ -1,15 +1,9 @@
 import { type JSX, render } from '@solidjs/web'
-import { type Component, createSignal, flush } from 'solid-js'
+import { type Component, createSignal } from 'solid-js'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
+import { act } from './act'
 
-/** What an event does, and all that follows from it in the same task. */
-export async function act(fn: () => unknown = () => undefined): Promise<void> {
-    await fn()
-    for (let i = 0; i < 10; i++) {
-        flush()
-        await Promise.resolve()
-    }
-}
+export { act }
 
 /** The component in a page, and `rerender`: its owner gives it other props. */
 export async function mount<P extends object>(

@@ -1,21 +1,18 @@
 // @vitest-environment jsdom
 
-// The Solid recipe of the docs, run as published (P8 phase E, E-01): the module of the page runs under
-// Solid's own runtime (`createRoot`, `createEffect`, `onCleanup`) in jsdom, on the default clock with a
-// fake frame loop. The hook pages of Solid are JSX components; the repository has no Solid JSX
-// transform (babel-preset-solid), so those fences are type-checked and their behavior is held by the
-// acceptance suites of this package (see the documentation map).
+// The Solid recipe of the docs, run as published: the component of the page, compiled by Solid's compiler,
+// in jsdom, on the default clock with a fake frame loop.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
-import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout'
-import * as solid from 'solid-js'
+import type * as layout from '@freestylejs/ani-layout'
+import { flush } from 'solid-js'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import {
     cardRecipeTests,
+    type LayoutRecorder,
     recordLayoutGroups,
 } from '../../../core/src/__tests__/docs/card_recipe'
 import {
@@ -26,8 +23,15 @@ import {
     type FrameLoop,
     installFrameLoop,
     loadSmokeFence,
-    runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
+import { mountSolidFence } from './docs_harness'
+
+const recorded = vi.hoisted(() => ({}) as { layout: LayoutRecorder })
+// the groups the adapter makes, seen by the scenario
+vi.mock('@freestylejs/ani-layout', async (original) => {
+    recorded.layout = recordLayoutGroups(await original<typeof layout>())
+    return recorded.layout.module
+})
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 
@@ -52,34 +56,28 @@ afterEach(() => {
 
 describe('recipes/solid.mdx: the published Solid recipe', () => {
     let dispose: (() => void) | null = null
-    const recorder = recordLayoutGroups(layout)
     cardRecipeTests({
-        layout: recorder,
+        layout: recorded.layout,
         async mount() {
-            const { mountCard } = runFence(
+            const [app] = await mountSolidFence(
                 loadSmokeFence(
                     ROOT,
                     'packages/web/content/docs/recipes/solid.mdx'
-                ),
-                {
-                    'solid-js': solid,
-                    '@freestylejs/ani-gesture': gesture,
-                    '@freestylejs/ani-layout': recorder.module,
-                }
-            ) as { mountCard: (host: HTMLElement) => () => void }
-            const host = document.createElement('div')
-            document.body.append(host)
-            dispose = mountCard(host)
-            return host.querySelector('.card') as HTMLElement
+                )
+            )
+            dispose = app!.dispose
+            return app!.container.querySelector('.card') as HTMLElement
         },
         async frames(count) {
             for (let i = 0; i < count; i++) {
                 loop.frame(16)
+                flush()
                 await Promise.resolve()
             }
         },
         async unmount() {
             dispose?.()
+            await Promise.resolve()
         },
         now: () => loop.now,
         finger: () =>

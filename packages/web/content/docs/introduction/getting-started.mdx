@@ -124,7 +124,7 @@ Each binding lists its framework as a **peer dependency**, so the framework must
 | :--- | :--- |
 | `@freestylejs/ani-react` | `react` `>=18.0.0` |
 | `@freestylejs/ani-vue` | `vue` `>=3.0.0` |
-| `@freestylejs/ani-solid` | `solid-js` `>=1.8.0` |
+| `@freestylejs/ani-solid` | `solid-js` and `@solidjs/web` `>=2.0.0` |
 | `@freestylejs/ani-svelte` | `svelte` `>=4.0.0` |
 
 </Step>
@@ -195,7 +195,7 @@ export function Box() {
 ## Ownership
 
 -   You create timelines, so you own them. Call `timeline.dispose()` when their owner goes away, or create them with `useTimeline` (`createTimeline`) so the component disposes them. The bindings only **detach** from timelines you pass in.
--   Bindings that create their own state machine (`useAniStates`, `createAniStates`) or follower (`useFollow`, `createFollow`) dispose it automatically.
+-   Bindings that create their own state machine (`useAniStates`) or follower (`useFollow`) dispose it automatically.
 -   Property names such as `translateX`, `rotate`, `scale` and `opacity` map to CSS (see [styles](/en/docs/core-api/advanced/building-bindings)). A name like `x` is not a CSS property: it is written as a style key `x`.
 
 ## Reduced motion

@@ -1,5 +1,5 @@
 /** The links as a binding sees them: nothing of the engine is part of what this package promises. */
-import { type ComponentLink, Link as LinkOfValue } from './link'
+import { type Asked, type ComponentLink, Link as LinkOfValue } from './link'
 import { ListLink as LinkOfList } from './link_list'
 import * as watch from './link_watch'
 import type { Style } from './look'
@@ -22,6 +22,13 @@ export const styleNow: (
     index?: number,
     name?: string
 ) => Style = watch.styleNow as never
+
+/** Where the items of a list go by what the component is about to say. */
+export const askItems: (link: ComponentLink, said: object) => Asked =
+    watch.askItems as never
+
+/** Whether elements of a list came or went since it was asked where its items go. */
+export const behind: (link: ComponentLink) => boolean = watch.behind as never
 
 /** Counts how often what the functions of a component read has changed what they draw. */
 export const watchLooks: (

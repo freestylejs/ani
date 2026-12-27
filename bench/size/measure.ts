@@ -91,9 +91,36 @@ export const SCENARIOS: readonly SizeScenario[] = [
         entry: use('useAni, useTimeline', '@freestylejs/ani-vue'),
     },
     {
-        name: 'adapter-solid',
-        description: 'createAni, createTimeline from @freestylejs/ani-solid',
-        entry: use('createAni, createTimeline', '@freestylejs/ani-solid'),
+        name: 'motion-solid',
+        description: 'useAni from ani-solid',
+        entry: use('useAni', '@freestylejs/ani-solid'),
+    },
+    {
+        name: 'motion-solid-all',
+        description: 'import * from ani-solid and ani-core/ani',
+        entry: [
+            "import * as solid from '@freestylejs/ani-solid'",
+            "import * as ani from '@freestylejs/ani-core/ani'",
+            'globalThis.__size_bench__ = [solid, ani]',
+            '',
+        ].join('\n'),
+    },
+    {
+        name: 'motion-solid-layout',
+        description:
+            'LayoutGroup, useLayout, AnimatePresence, usePresence from ani-solid/layout',
+        entry: use(
+            'LayoutGroup, useLayout, AnimatePresence, usePresence',
+            '@freestylejs/ani-solid/layout'
+        ),
+    },
+    {
+        name: 'solid-gesture',
+        description: 'every hook of @freestylejs/ani-solid/gesture',
+        entry: use(
+            'usePan, useTap, useLongPress, usePinch, useRotation',
+            '@freestylejs/ani-solid/gesture'
+        ),
     },
     {
         name: 'adapter-svelte',
@@ -167,6 +194,7 @@ const PEERS = [
     'vue',
     'solid-js',
     'solid-js/*',
+    '@solidjs/web',
     'svelte',
     'svelte/*',
 ]
@@ -183,13 +211,20 @@ function ownDist(): Plugin {
         name: 'ani-size-own-dist',
         setup(builder) {
             builder.onResolve(
-                { filter: /^@freestylejs\/ani-(vue|solid|svelte)$/ },
-                (args) => ({
-                    path: join(
-                        REPO_ROOT,
-                        `packages/${args.path.slice('@freestylejs/ani-'.length)}/dist/index.js`
-                    ),
-                })
+                {
+                    filter: /^@freestylejs\/ani-(vue|svelte|solid(\/(layout|gesture))?)$/,
+                },
+                (args) => {
+                    const [dir, entry = 'index'] = args.path
+                        .slice('@freestylejs/ani-'.length)
+                        .split('/')
+                    return {
+                        path: join(
+                            REPO_ROOT,
+                            `packages/${dir}/dist/${entry}.js`
+                        ),
+                    }
+                }
             )
             builder.onResolve({ filter: /^@freestylejs\/ani-react$/ }, () => ({
                 path: join(REPO_ROOT, 'packages/react/dist/index.js'),
@@ -298,7 +333,7 @@ export const PURE_ENTRIES: readonly string[] = [
     'packages/vue/dist/index.js',
     'packages/vue/dist/next.js',
     'packages/solid/dist/index.js',
-    'packages/solid/dist/next.js',
+    'packages/solid/dist/gesture.js',
     'packages/svelte/dist/index.js',
     'packages/svelte/dist/next.js',
 ]

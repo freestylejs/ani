@@ -1,4 +1,6 @@
 import { transformAsync } from '@babel/core'
+// @ts-expect-error -- it has no types
+import solid from '@solidjs/babel-plugin'
 
 /**
  * Compiles the JSX of Solid 2 as applications do, with Solid's own compiler.
@@ -19,21 +21,25 @@ export async function compileSolid(
         configFile: false,
         sourceMaps: true,
         parserOpts: { plugins: ['jsx', 'typescript'] },
-        plugins: [['@solidjs/babel-plugin', options]],
+        plugins: [[solid, options]],
     })
     return { code: result!.code!, map: result!.map }
 }
 
-/** For Vite: the `.tsx` files of `packages/solid`. */
+/**
+ * For Vite: the `.tsx` files of `packages/solid`. `?ssr` is one as a server
+ * renders it, `?hydrate` as the page then takes it over.
+ */
 export const solidJsx = () => ({
     name: 'ani:solid-jsx',
     enforce: 'pre' as const,
     async transform(code: string, id: string) {
-        const [file] = id.split('?')
+        const [file, query] = id.split('?')
         if (!/\/packages\/solid\/.*\.tsx$/.test(file!)) return null
+        const ssr = query === 'ssr'
         return compileSolid(code, file!, {
-            generate: file!.endsWith('.ssr.test.tsx') ? 'ssr' : 'dom',
-            hydratable: file!.endsWith('.ssr.test.tsx'),
+            generate: ssr ? 'ssr' : 'dom',
+            hydratable: ssr || query === 'hydrate',
         })
     },
 })

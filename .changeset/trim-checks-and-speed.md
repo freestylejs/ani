@@ -19,7 +19,7 @@ Less code and faster, with the same motion. A program that type-checks draws the
 - One item of a long list costs what one value costs: with 1,000 items, `list.at(i).to()` for each of them takes about 90 % less time, and `list.at(i).value` no longer reads the others.
 - A frame of a color takes about 35 % less in V8, the start of a list of colors about half, the start of a sequence about 30 % less.
 - `useAni`: a render that says nothing new runs no effect of its own and takes about 20 % less time in WebKit; the first render takes about 13 % less.
-- `createAni` of Solid and `useAni` of Vue and Svelte: a value moves as fast as `ani.value` in V8, where a frame took up to twice as long.
+- `useAni` of Vue and Svelte: a value moves as fast as `ani.value` in V8, where a frame took up to twice as long.
 - The numbers the packages name are written in place in the published build, and members no one outside a package can name have short names there: `useAni` is 18.2 KB gzip, `Pan` 5 % smaller, the layout package 2 %. The development build keeps every name.
 - What an application does not use of module scope is dropped by its bundler: `AniError` where it is not imported, and what the development checks of `@freestylejs/ani-layout` read from the page.
 - `Pan`: `onFail` is told once when a press fails while its handler detaches it.

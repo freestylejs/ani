@@ -17,6 +17,8 @@ export {
     styleOf,
 } from './motion/link'
 export {
+    askItems,
+    behind,
     Link,
     ListLink,
     styled,

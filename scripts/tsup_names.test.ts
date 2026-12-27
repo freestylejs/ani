@@ -31,6 +31,24 @@ test('a build leaves every word of the public surface as it is', () => {
         assert.deepEqual([...words].filter(shortens(dir)), [])
 })
 
+test('a build leaves what the adapters of the frameworks share as it is', () => {
+    const layout = shortens('layout')
+    for (const name of ['touch', 'commit', 'capture', 'exitToken'])
+        assert.ok(!layout(name), name)
+    const shared = readdirSync(join(SURFACE, '../packages/binding/src'))
+        .filter((name) => name.endsWith('.ts'))
+        .flatMap(
+            (name) =>
+                readFileSync(
+                    join(SURFACE, '../packages/binding/src', name),
+                    'utf8'
+                ).match(/(?<=\.)[a-z]\w+/g) ?? []
+        )
+    assert.ok(shared.length > 50)
+    for (const dir of ['core', 'gesture', 'layout'])
+        assert.deepEqual(shared.filter(shortens(dir)), [])
+})
+
 test('a build leaves the names of the platform and of its own switches as they are', () => {
     for (const dir of ['core', 'gesture', 'layout'])
         assert.deepEqual(

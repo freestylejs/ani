@@ -963,14 +963,16 @@ when to say it, and how an element arrives and leaves.
    function of the index, only the items it says something else of are sent.
 6. `render` and `parts` are the component's last ones, whether they come, change or go. New ones that draw something
    else are drawn at once, without a motion, and nobody is told: no value changed. `transition` follows the component
-   where it renders again (React) and is read once elsewhere. `engine`, `clock` and `tolerance` are read once.
+   where it says its options again (React, Solid) and is read once elsewhere. `engine`, `clock` and `tolerance` are read once.
 7. Where a framework watches what a function reads (Vue, Svelte, Solid), `to`, `render` and `parts` may read state, and
    a goal may be a proxy that is changed in place: it is read, and kept, each time it is asked.
-8. A value lives as long as its component: it stops, and is disposed, with it. React's StrictMode sees one value.
+8. Solid works out what everything reads before the page changes. There a goal is asked first (`ask`, `askItems`) and
+   handed over with what was said once the page has changed (`say(now, asked)`), so it is asked once.
+9. A value lives as long as its component: it stops, and is disposed, with it. React's StrictMode sees one value.
 
 ### 14.7 Evidence (C-14.7)
 `src/motion/__tests__/agreement.test.ts` runs random motions in two engines at once: `follow` and `rafTimeline`
 against this one (values to 1e-9), a list against its items as values of their own, and the browser's drawing against
 the frame clock's, item by item. `tests/browser/cases/motion.ts` holds and compares real pictures, and
 `motion_bindings.ts` does with every binding and both engines.
-`bench/size` measures `motion`, `motion-browser` and the three `motion-react` entries.
+`bench/size` measures `motion`, `motion-browser` and the three `motion-react` and `motion-solid` entries.

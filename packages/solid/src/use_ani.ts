@@ -1,5 +1,7 @@
 import {
     type Asked,
+    askItems,
+    behind,
     type ComponentLink,
     type Initial,
     Link,
@@ -85,13 +87,14 @@ interface SaidOfAny extends Shown<unknown, string> {
  *
  * `each`: functions may be asked for each item. What they read is watched as
  * it changes, but an item is asked for only once the page has changed: by
- * then the elements that come are there, and those that go are not.
+ * then the elements that come are there, and those that go are not. Whoever
+ * gives a list an element, or takes one, calls what comes back.
  */
 function follow(
     link: ComponentLink,
     options: Said<object>,
     each: boolean
-): void {
+): () => void {
     const [asked, ask] = createSignal(undefined, {
         equals: false,
         ownedWrite: true,
@@ -111,7 +114,7 @@ function follow(
             if (!ready) return { said, goes: null, look: drawn }
             let goes: Asked
             try {
-                goes = link.plan(said)
+                goes = each ? askItems(link, said) : link.ask(to)
                 failed = false
             } catch (error) {
                 // the page changed again before it was asked for: once more after that
@@ -139,7 +142,24 @@ function follow(
             })
     )
     onCleanup(() => link.dispose())
+    if (!each) return ignore
+    const [came, come] = createSignal(undefined, {
+        equals: false,
+        ownedWrite: true,
+    })
+    createEffect(
+        came,
+        () => {
+            if (!behind(link)) return
+            ready = true
+            ask(undefined)
+        },
+        { defer: true }
+    )
+    return () => come(undefined)
 }
+
+const ignore = (): void => undefined
 
 /**
  * Shows an item on the element it is given, until what made the element ends.
@@ -148,18 +168,23 @@ function follow(
 function refOf(
     link: ComponentLink,
     index: ItemIndex,
-    name?: string
+    name?: string,
+    moved = ignore
 ): ElementRef {
     const owner = getOwner()
     let shown: HTMLElement | null = null
     let leave: (() => void) | null = null
     const show = (at: number): void => {
+        if (shown === null) return
         leave?.()
-        leave = shown && link.attach(shown, at, name)
+        leave = link.attach(shown, at, name)
+        moved()
     }
     const left = (): void => {
-        leave?.()
+        if (leave === null) return
+        leave()
         leave = null
+        moved()
     }
     if (owner !== null) onCleanup(left)
     // a row that moves shows another item
@@ -194,9 +219,10 @@ const styleOf = (
 const elementOf = (
     link: ComponentLink,
     index: ItemIndex,
-    name: string
+    name: string,
+    moved?: () => void
 ): AniElement => ({
-    ref: refOf(link, index, name),
+    ref: refOf(link, index, name, moved),
     get style() {
         return styleOf(link, index, name)
     },
@@ -267,12 +293,12 @@ export function useAniList<const I extends Initial, P extends string = never>(
     const said = untrack(() => read(options))
     const made = list(initial, said as Options<ValuesOf<I>>)
     const link = new ListLink(made, said, true)
-    follow(link, options, true)
+    const moved = follow(link, options, true)
     const bound = made as object as {
         -readonly [K in keyof AniItems<string>]: AniItems<string>[K]
     }
-    bound.ref = (index) => refOf(link, index)
+    bound.ref = (index) => refOf(link, index, undefined, moved)
     bound.style = (index) => styleOf(link, index)
-    bound.part = (name, index) => elementOf(link, index, name)
+    bound.part = (name, index) => elementOf(link, index, name, moved)
     return made as unknown as AniList<ValuesOf<I>> & AniItems<P>
 }

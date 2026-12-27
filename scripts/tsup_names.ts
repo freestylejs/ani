@@ -1,19 +1,26 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Options } from 'tsup'
 import ts from 'typescript'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PUBLISHED = [
-    'core',
-    'gesture',
-    'layout',
-    'react',
-    'solid',
-    'svelte',
-    'vue',
-]
+/** What the adapters of the frameworks share: a part of each of them. */
+const SHARED = 'binding'
+/** Of these, none meets another: no name of one is said to one. */
+const ADAPTERS = new Set(['react', 'solid', 'svelte', 'vue'])
+/** Where the types of a framework are: its names stay too. */
+const FRAMEWORK: Record<string, readonly string[]> = {
+    react: ['@types/react', '@types/react-dom'],
+    solid: ['solid-js/types', '@solidjs/signals/dist/types'],
+}
+/** Every package that may say a name of another. */
+const PACKAGES = readdirSync(join(ROOT, 'packages')).filter(
+    (dir) =>
+        dir !== 'web' &&
+        dir !== 'codemod' &&
+        existsSync(join(ROOT, 'packages', dir, 'src'))
+)
 
 const SURFACE = join(ROOT, 'surface')
 /** The classes applications know. */
@@ -97,7 +104,7 @@ function sourcesOf(dir: string, said = nothing()): Said {
 }
 
 const wordsIn = (dir: string, pattern: RegExp): string[] =>
-    readdirSync(dir)
+    readdirSync(dir, { encoding: 'utf8', recursive: true })
         .filter((name) => pattern.test(name))
         .flatMap(
             (name) =>
@@ -113,9 +120,16 @@ const wordsIn = (dir: string, pattern: RegExp): string[] =>
  * platform, or this package as a text.
  */
 export function ownNames(dir: string): NonNullable<Options['esbuildOptions']> {
+    const adapter = ADAPTERS.has(dir)
     const own = sourcesOf(dir)
+    if (adapter) sourcesOf(SHARED, own)
     const others = nothing()
-    for (const other of PUBLISHED) if (other !== dir) sourcesOf(other, others)
+    for (const other of PACKAGES)
+        if (
+            other !== dir &&
+            !(adapter && (other === SHARED || ADAPTERS.has(other)))
+        )
+            sourcesOf(other, others)
     const platform = nothing()
     const lib = join(ROOT, 'node_modules/typescript/lib')
     for (const name of readdirSync(lib))
@@ -123,6 +137,9 @@ export function ownNames(dir: string): NonNullable<Options['esbuildOptions']> {
             read(readFileSync(join(lib, name), 'utf8'), name, platform)
     const kept = new Set([
         ...wordsIn(SURFACE, /\.txt$/),
+        ...(FRAMEWORK[dir] ?? []).flatMap((types) =>
+            wordsIn(join(ROOT, 'node_modules', types), /\.d\.ts$/)
+        ),
         ...others.declared,
         ...others.used,
         ...others.quoted,

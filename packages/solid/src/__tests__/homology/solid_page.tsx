@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import { render } from '@solidjs/web'
 import { createSignal, For, Show } from 'solid-js'
 import { type AniElement, useAni, useAniList, useAniValue } from '../../index'
@@ -8,7 +9,7 @@ import {
     useLayoutGroup,
     usePresence,
 } from '../../layout'
-import { act } from '../helpers'
+import { act } from '../act'
 import {
     FADE,
     GOALS,

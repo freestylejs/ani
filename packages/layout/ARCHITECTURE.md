@@ -138,7 +138,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | P2 | The ownership of one element between layout and an engine is a public statement: layout-owned and engine-owned properties, multiplicative composition, one measured diagnostic, one browser row (X-COMPOSE), no bridge API | §6.1, §7.6 |
 | P3 | `@freestylejs/ani-layout/adapter` carries the adapter-only helpers; the root entry exports an explicit list of values and types (no `export type *`) | §7.1, §7.4 |
 | P4 | Release shape: core, layout, react, vue, svelte and solid move together (one version group, first lockstep release 3.0.0); gesture is independent (1.0.0); peers `^3.0.0` and `^1.0.0`; the declaration snapshot of each entry pins the surface under the one shared release rule of core `ARCHITECTURE.md` C-10.1 | §7.1 |
-| P6 | v1 framework scope: layout has a React adapter only; Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
+| P6 | v1 framework scope: layout has a React adapter only (Ani 3 adds Solid 2, §7.7); Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
 | P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
 ### 2.6 Open items from the optimization review (2026-12)
@@ -1288,7 +1288,8 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
 - **Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and
   Solid have no layout adapter and no layout entry: they use `createLayoutGroup` with `add`,
   `set`, `update` and `take` from their lifecycle hooks, shown by one recipe and checked by one
-  smoke test each (phase E). An adapter for them is additive and is not part of v1.
+  smoke test each (phase E). An adapter for them is additive and is not part of v1. Ani 3 adds one for
+  Solid 2 (§7.7).
 
 ### 7.2 Runtime and diagnostics
 
@@ -1684,6 +1685,14 @@ engine, in one page.
 - The watchdog of §9.6, the retention of §9.5 and the ownership of §6 hold as written. `maxExit` counts from the
   exit's own length, `Infinity` turns it off, and an exit that never ends has 10 seconds.
 - `presence_next.ts` and `transition.ts` are the shell of it, `next.ts` the entry.
+- **Solid 2.** `@freestylejs/ani-solid/layout` has the names of `@freestylejs/ani-react/next/layout`. What both do is
+  one code, the private package `packages/binding` (scopes, participants, the list of presence, exits), built into
+  each adapter. Solid works out everything before it writes the page and in one task: the before-boxes of §4.1 are
+  taken there, where React renders, and the flush is queued once the page is written, where React commits. Nothing
+  renders in Solid, so a group is told what moves its elements (`on`), and a participant that goes is seen as its
+  owner ends, while it is still in the page. `AnimatePresence` makes its children (`when`, `each`), because a child of
+  Solid ends with its owner. `packages/solid/src/__tests__/homology` plays random programs in both adapters and
+  compares the pages after every step.
 
 ## 8. Accessibility contract
 

@@ -3,7 +3,15 @@
 // The tests of React's `useAni`, one by one: what a React component says
 // again as it renders, a Solid component says as a function.
 import { ani } from '@freestylejs/ani-core/next'
-import { createSignal, createStore, For, onSettled, Show } from 'solid-js'
+import { render } from '@solidjs/web'
+import {
+    createSignal,
+    createStore,
+    For,
+    flush,
+    onSettled,
+    Show,
+} from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { useAni, useAniEngine, useAniList, useAniValue } from '../index'
@@ -761,5 +769,37 @@ describe('useAniEngine', () => {
         expect(view.container.textContent).toBe('2')
         await view.unmount()
         expect(disposed).toEqual([1, 2])
+    })
+})
+
+describe('elements of a list that come and go', () => {
+    it('are asked for in the flush they come in', () => {
+        const mc = createManualClock()
+        const [count, setCount] = createSignal(2)
+        let list!: { readonly status: string; readonly count: number }
+        const container = document.createElement('div')
+        const dispose = render(() => {
+            const rows = useAniList(
+                { opacity: 0 },
+                { to: ani.stagger({ opacity: 1 }, 0.02), clock: mc.clock }
+            )
+            list = rows
+            return (
+                <For each={Array.from({ length: count() }, (_, i) => i)}>
+                    {(i) => <p ref={rows.ref(i)} style={rows.style(i)} />}
+                </For>
+            )
+        }, container)
+        flush()
+        mc.frames(100, 16)
+        expect(list.status).toBe('IDLE')
+        flush(() => void setCount(4))
+        expect([list.status, list.count, mc.clock.size]).toEqual([
+            'PLAYING',
+            4,
+            1,
+        ])
+        dispose()
+        expect(mc.clock.size).toBe(0)
     })
 })

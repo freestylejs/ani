@@ -1,0 +1,43 @@
+---
+title: Gestures
+description: Pan, Tap, LongPress, Pinch and Rotation on an element of a Solid component.
+---
+
+`@freestylejs/ani-solid/gesture` has one hook a recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`. Each makes one instance of [`@freestylejs/ani-gesture`](/en/docs/reference/gesture) and gives it back. `ref={pan.attach}` binds it. When the element goes, the press it had ends with `onCancel`.
+
+### Example
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-solid";
+import { usePan } from "@freestylejs/ani-solid/gesture";
+
+export function Draggable() {
+  const card = useAni({ translateX: 0, translateY: 0 });
+  const home = ani.to(
+    { translateX: 0, translateY: 0 },
+    ani.spring({ duration: 0.4, bounce: 0.2 })
+  );
+  const pan = usePan({
+    onChange: ({ translation }) =>
+      card.set({ translateX: translation.x, translateY: translation.y }),
+    onEnd: ({ velocity }) =>
+      void card.to(home, {
+        velocity: { translateX: velocity.x, translateY: velocity.y },
+      }),
+    onCancel: () => void card.to(home),
+  });
+
+  return <div ref={[card.ref, pan.attach]} style={card.style} />;
+}
+```
+
+### Options that change
+
+Say them as a function, and they are given to the recognizer again when what they read changes: `usePan(() => ({ enabled: !isLocked(), axis: "x" }))`. Handlers may read signals as they are: they run when something happens.
+
+### Related
+
+-   [A card dragged into place](/en/docs/recipes/solid) - With layout.
+-   [Input lifecycle](/en/docs/gesture/input-lifecycle).
+-   [Reference](/en/docs/reference/solid-gesture).

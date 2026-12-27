@@ -13,7 +13,7 @@ Ani is a declarative animation library. You describe an animation once as an imm
 | `@freestylejs/ani-gesture` | Pointer-gesture ownership and the release-velocity contract. |
 | `@freestylejs/ani-react` | React hooks (and `@freestylejs/ani-react/layout`, `@freestylejs/ani-react/gesture`). |
 | `@freestylejs/ani-vue` | Vue composables. |
-| `@freestylejs/ani-solid` | Solid primitives. |
+| `@freestylejs/ani-solid` | Solid 2 hooks, with gestures, layout and presence. |
 | `@freestylejs/ani-svelte` | Svelte actions and stores. |
 | `@freestylejs/ani-codemod` | Migrates ANI 1.x code to ANI 2. |
 

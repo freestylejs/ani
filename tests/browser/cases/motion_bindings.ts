@@ -15,14 +15,14 @@ import {
     useLayout,
     usePresence,
 } from '@freestylejs/ani-react/next/layout'
-import { createAni } from '@freestylejs/ani-solid/next'
+import { useAni as useSolidAni } from '@freestylejs/ani-solid'
 import { useAni as useSvelteAni } from '@freestylejs/ani-svelte/next'
 import { useAni as useVueAni } from '@freestylejs/ani-vue/next'
+import { render as renderSolid } from '@solidjs/web'
 import { createElement, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { createSignal } from 'solid-js'
-import { render as renderSolid } from 'solid-js/web'
+import { createSignal, flush } from 'solid-js'
 import { mount, flushSync as settleSvelte, unmount } from 'svelte'
 import { pop, push } from 'svelte/internal/client'
 import { writable } from 'svelte/store'
@@ -103,11 +103,11 @@ const FRAMEWORKS: Record<string, (options: Options) => Mounted> = {
         const [isOpen, setOpen] = createSignal(false)
         let card!: Card
         const dispose = renderSolid(() => {
-            const own = createAni(closed, {
-                to: () => (isOpen() ? open : closed),
+            const own = useSolidAni(closed, () => ({
+                to: isOpen() ? open : closed,
                 transition: soft,
                 ...options,
-            })
+            }))
             card = own
             const element = document.createElement('div')
             Object.assign(element.style, own.style)
@@ -117,7 +117,7 @@ const FRAMEWORKS: Record<string, (options: Options) => Mounted> = {
         return {
             card,
             element: container.firstElementChild as HTMLElement,
-            open: (is) => void setOpen(is),
+            open: (is) => flush(() => void setOpen(is)),
             unmount: dispose,
         }
     },

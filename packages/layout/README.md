@@ -23,9 +23,9 @@ Entries: `@freestylejs/ani-layout` is the product API. `@freestylejs/ani-layout/
 helpers a framework adapter needs (motion merge and validation, presence reconciliation); it is not
 application API and is stable only within one release of the version group.
 
-Layout has one framework adapter in v1, the React one. In Vue, Svelte and Solid use the vanilla API
-(`createLayoutGroup` from the component's lifecycle hook); a recipe and a smoke test per framework
-are part of the documentation.
+Layout has adapters for React and for Solid 2 (`@freestylejs/ani-solid/layout`). In Vue and Svelte use
+the vanilla API (`createLayoutGroup` from the component's lifecycle hook); a recipe and a smoke test
+per framework are part of the documentation.
 
 For React, use `@freestylejs/ani-react/layout` (`useLayout`, `LayoutGroup`, `useLayoutGroup`,
 `useLayoutTrigger`, `AnimatePresence`, `usePresence`, `usePresenceControl`, `useLayoutDrive`). See the

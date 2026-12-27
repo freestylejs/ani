@@ -97,11 +97,14 @@ export function AnimatePresence<T>(
         equals: false,
         ownedWrite: true,
     })
-    /** Where each item is, and those that leave were. */
+    /** The items, and where each is, or was as it left. */
+    const items = new Map<PresenceKey, T>()
     const places = new Map<PresenceKey, number>()
     const list = new PresenceList<T>(
         () => leave(undefined),
-        (key, item) => {
+        (key) => {
+            const item = items.get(key) as T
+            items.delete(key)
             places.delete(key)
             untrack(() => props.onExitComplete)?.(item)
         }
@@ -122,7 +125,10 @@ export function AnimatePresence<T>(
     const rendered = createMemo(() => {
         left()
         const now = pairs()
-        now.forEach(([key], i) => places.set(key, i))
+        now.forEach(([key, item], i) => {
+            items.set(key, item)
+            places.set(key, i)
+        })
         const { mode, initial } = props
         // as React does: a render that changed the entries is rendered again
         for (;;) {

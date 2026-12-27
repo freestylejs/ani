@@ -38,7 +38,6 @@ async function sizes(): Promise<Record<string, Size>> {
 test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted', () => {
     assert.deepEqual(SCENARIOS.map((s) => s.name).sort(), [
         'adapter-react',
-        'adapter-solid',
         'adapter-svelte',
         'adapter-vue',
         'core-raf-minimal',
@@ -53,8 +52,12 @@ test('the real-consumer entries (O4) and the gesture entries (4.A) are budgeted'
         'motion-react',
         'motion-react-all',
         'motion-react-layout',
+        'motion-solid',
+        'motion-solid-all',
+        'motion-solid-layout',
         'react-gesture',
         'react-layout',
+        'solid-gesture',
     ])
     assert.deepEqual(
         Object.keys(budget).sort(),

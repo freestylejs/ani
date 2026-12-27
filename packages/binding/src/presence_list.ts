@@ -41,8 +41,6 @@ export class PresenceList<T> {
     /** The documents its children's elements registered from. */
     readonly documents = new Set<Document>()
     #entries: readonly PresenceEntry<T>[] = []
-    /** What `onExitComplete` is about to be told of. */
-    #leaving: readonly PresenceEntry<T>[] = []
     readonly #willEnter = new Map<PresenceKey, boolean>()
     #initialRender = true
     #committedKeys = new Set<PresenceKey>()
@@ -50,25 +48,18 @@ export class PresenceList<T> {
     constructor(
         /** An exit ended: the entries are now these. */
         update: (entries: readonly PresenceEntry<T>[]) => void,
-        onExitComplete: (key: PresenceKey, item: T) => void
+        onExitComplete: (key: PresenceKey) => void
     ) {
         this.registry = new ExitRegistry<T>({
             entries: () => this.#entries,
             commit: (next) => {
-                this.#leaving = this.#entries.filter(
-                    (entry) => !next.includes(entry)
-                )
                 this.#entries = next
                 update(next)
             },
             forget: (key) => {
                 this.#willEnter.delete(key)
             },
-            onExitComplete: (key) => {
-                const [gone] = this.#leaving
-                this.#leaving = []
-                if (gone) onExitComplete(key, gone.item)
-            },
+            onExitComplete,
         })
     }
 

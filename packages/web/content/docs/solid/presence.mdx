@@ -1,0 +1,96 @@
+---
+title: Presence
+description: Elements of a Solid component that enter, and stay until they have left.
+---
+
+`AnimatePresence` keeps a child that is no longer there until its exit has ended, as it was and alive. `usePresence` says how the child's element enters and leaves.
+
+### Example
+
+```tsx
+import { AnimatePresence, usePresence } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+function Toast() {
+  const toast = usePresence({
+    enter: { opacity: 1, translateY: 0 },
+    exit: { opacity: 0, translateY: 16 },
+  });
+  return (
+    <p ref={toast.ref} style={toast.style}>
+      Saved
+    </p>
+  );
+}
+
+export function App() {
+  const [isShown, show] = createSignal(false);
+  return (
+    <>
+      <button onClick={() => show(!isShown())}>Save</button>
+      <AnimatePresence when={isShown()}>
+        <Toast />
+      </AnimatePresence>
+    </>
+  );
+}
+```
+
+### It makes its children
+
+In React, `AnimatePresence` holds on to the children it was given. In Solid a child ends with whoever makes it: inside `<AnimatePresence><Show>` it would be gone already. So `AnimatePresence` takes the place of `<Show>` and `<For>`:
+
+| Instead of | Write |
+| :--- | :--- |
+| `<Show when={user()}>` | `<AnimatePresence when={user()}>` |
+| `<Show when={tab()} keyed>` | `<AnimatePresence when={tab()} keyed>` (another value is another child) |
+| `<For each={items()}>` | `<AnimatePresence each={items()}>` |
+| `<For each={items()} keyed={(item) => item.id}>` | `<AnimatePresence each={items()} keyed={(item) => item.id}>` |
+
+Children are given what `<Show>` and `<For>` give theirs.
+
+```tsx
+import { AnimatePresence, LayoutGroup, useLayout, usePresence } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+function Row(props: { name: string; onRemove(): void }) {
+  const row = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } });
+  return (
+    <li ref={[row.ref, useLayout()]} style={row.style} onClick={props.onRemove}>
+      {props.name}
+    </li>
+  );
+}
+
+export function List() {
+  const [items, setItems] = createSignal(["a", "b", "c"]);
+  return (
+    <LayoutGroup>
+      <ul>
+        <AnimatePresence each={items()} mode="popLayout">
+          {(item) => (
+            <Row
+              name={item}
+              onRemove={() => setItems(items().filter((other) => other !== item))}
+            />
+          )}
+        </AnimatePresence>
+      </ul>
+    </LayoutGroup>
+  );
+}
+```
+
+### Options
+
+-   **`mode`**: `sync` (default), `popLayout` (a child that leaves takes no room) or `wait` (one leaves before the next comes).
+-   **`initial`**: children of the first render enter too. Default `false`.
+-   **`onExitComplete(item)`** is told of the item whose child has left.
+-   **`custom`** reaches the children as `usePresence().custom`.
+
+`usePresenceControl()` is for an exit of your own: call `safeToRemove()` when it has ended.
+
+### Related
+
+-   [Presence guide](/en/docs/guides/layout-presence), [Layout](/en/docs/solid/layout).
+-   [Reference](/en/docs/reference/solid-layout).
