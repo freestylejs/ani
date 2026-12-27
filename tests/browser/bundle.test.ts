@@ -90,3 +90,12 @@ test('browser runner accepts an explicit production source build mode', () => {
     assert.match(result.stderr, /--build <mode>/)
     assert.match(result.stderr, /development \| production/)
 })
+
+test('pages that a compiler goes over first: Solid, and the showcase by the React Compiler', async () => {
+    const page = (name: string) => join(REPO_ROOT, 'tests/browser/cases', name)
+    for (const [entry, variant] of [
+        [page('solid.ts'), {}],
+        [page('acceptance_rc.ts'), { compiler: true }],
+    ] as const)
+        assert.ok((await bundleForBrowser(entry, variant)).length > 10_000)
+})

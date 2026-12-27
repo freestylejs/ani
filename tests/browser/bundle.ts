@@ -169,7 +169,6 @@ function reactCompiler(react18: boolean): Plugin {
                     babelrc: false,
                     configFile: false,
                     plugins: [
-                        solidPages,
                         [
                             'babel-plugin-react-compiler',
                             {
@@ -220,6 +219,7 @@ async function bundle(
         logLevel: 'silent',
         plugins: [
             ...(consumer ? [packedPlugin(consumer)] : []),
+            solidPages,
             ...(variant.compiler
                 ? [reactCompiler(variant.react18 === true)]
                 : []),
