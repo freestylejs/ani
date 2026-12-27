@@ -18,6 +18,7 @@ function aliases(root: string): Record<string, string> {
         return existsSync(old) ? old : join(root, 'packages', now)
     }
     return {
+        '@freestylejs/ani-binding': src('binding/src/index.ts'),
         '@freestylejs/ani-core/testing': src('core/src/testing/index.ts'),
         '@freestylejs/ani-core/adapter': src('core/src/adapter.ts'),
         '@freestylejs/ani-core/engine': src('core/src/engine/index.ts'),
