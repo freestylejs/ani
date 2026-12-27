@@ -41,6 +41,18 @@ export interface Key {
     readonly text: Codec | null
     /** It is written as one number, not as text or an array. */
     readonly single: boolean
+    /** The text read last, and its numbers: many elements go to the same. */
+    said: string | null
+    meant: readonly number[]
+}
+
+/** The numbers of a text. They are nobody's to change. */
+function numbersOf(key: Key, codec: Codec, text: string): readonly number[] {
+    if (text !== key.said) {
+        key.meant = codec.encode(text)
+        key.said = text
+    }
+    return key.meant
 }
 
 /** The keys of a value. Values that start with the same keys share one. */
@@ -75,7 +87,15 @@ export class Shape {
                         : (value as readonly number[]).length
                     : text.encode((value as Written).value).length
             if (!single) plain = false
-            const key = { name, first: count, size, text, single }
+            const key: Key = {
+                name,
+                first: count,
+                size,
+                text,
+                single,
+                said: null,
+                meant: [],
+            }
             count += size
             return key
         })
@@ -174,13 +194,14 @@ const NO_LANES: readonly Lane[] = []
 export function itemOf(initial: Values): Item {
     const shape = shapeOf(initial)
     const block: number[] = []
-    for (const { name, size, text, single } of shape.keys) {
+    for (const key of shape.keys) {
+        const { name, size, text, single } = key
         const value = initial[name]
         const numbers = single
             ? null
             : text === null
               ? (value as readonly number[])
-              : text.encode((value as Written).value)
+              : numbersOf(key, text, (value as Written).value)
         for (let i = 0; i < size; i++) {
             const x = numbers === null ? (value as number) : numbers[i]!
             if (!Number.isFinite(x))
@@ -297,7 +318,7 @@ export class Item {
             )
         }
         if (typeof value === 'string' && key.text !== null)
-            return key.text.encode(value)
+            return numbersOf(key, key.text, value)
         if (
             Array.isArray(value) &&
             !key.single &&

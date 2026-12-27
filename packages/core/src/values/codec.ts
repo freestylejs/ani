@@ -1,4 +1,5 @@
 import { AniError } from '../error'
+import { decimal } from '../style/decimal'
 
 declare const __ANI_DEV__: boolean
 
@@ -54,7 +55,7 @@ export function formatNumber(value: number): string {
     assertFiniteNumber(value)
     if (Math.abs(value) > Number.MAX_VALUE / 1e4) return `${value}`
     const rounded = Math.round(value * 1e4) / 1e4
-    return rounded === 0 ? '0' : `${rounded}`
+    return rounded === 0 ? '0' : decimal(rounded)
 }
 
 /** Clamps a number into `[0, 1]`. Internal to the codecs. */

@@ -2,7 +2,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { formOf, quantize } from '~/style/create_sheet'
 import { decimal } from '~/style/decimal'
-import type { Key, Shape, Values } from './shape'
+import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -29,7 +29,7 @@ export interface Declaration {
     /** Whether its one number is written as it is. */
     readonly bare: boolean
     /** What turns numbers into text, for a value written as text. */
-    readonly decode: ((numbers: readonly number[]) => string) | null
+    readonly decode: ((values: ArrayLike<number>) => string) | null
 }
 
 /** The declarations of a value whose keys are written as styles: transform functions join into one, written last. */
@@ -46,8 +46,12 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
                 near: Number.NaN,
                 text: '',
             }))
-            const decode = (values: readonly number[]) => text.decode(values)
-            out.push({ name, parts, bare: false, decode })
+            out.push({
+                name,
+                parts,
+                bare: false,
+                decode: decoder(text, first, size),
+            })
             continue
         }
         const { open, close, steps, transform: joins } = formOf(name)
@@ -78,6 +82,24 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     return out
 }
 
+/** Writes the text at `first` of an item's numbers. The last one is kept: many elements move alike. */
+function decoder(codec: Codec, first: number, size: number) {
+    const numbers = new Array<number>(size).fill(Number.NaN)
+    let text = ''
+    let stale = true
+    return (values: ArrayLike<number>): string => {
+        for (let i = 0; i < size; i++) {
+            const x = values[first + i]!
+            if (x === numbers[i]) continue
+            numbers[i] = x
+            stale = true
+        }
+        if (stale) text = codec.decode(numbers)
+        stale = false
+        return text
+    }
+}
+
 /** `near`, on its grid, as one part of a declaration. */
 function partOf(part: Part, near: number): string {
     if (near === part.near) return part.text
@@ -92,8 +114,7 @@ export function textOf(
 ): string | number {
     const { parts } = d
     const first = parts[0]!
-    if (d.decode !== null)
-        return d.decode(parts.map((part) => values[part.lane]!))
+    if (d.decode !== null) return d.decode(values)
     if (d.bare) return values[first.lane]!
     let text = partOf(first, values[first.lane]!)
     for (let i = 1; i < parts.length; i++)

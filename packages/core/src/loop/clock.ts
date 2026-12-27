@@ -370,7 +370,7 @@ class AnimationClock implements Clock {
         const source = this.#armedSource
         const id = this.#frameId
         this.#frameId = null
-        if (id === null || !source?.cancel) return
+        if (id === null || source === null) return
         try {
             cancelSourceFrame(source, id)
         } catch (error) {
