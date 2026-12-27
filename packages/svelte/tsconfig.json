@@ -9,7 +9,8 @@
             "@freestylejs/ani-gesture/testing": [
                 "../gesture/src/testing/index.ts"
             ],
-            "@freestylejs/ani-layout": ["../layout/src/index.ts"]
+            "@freestylejs/ani-layout": ["../layout/src/index.ts"],
+            "@freestylejs/ani-layout/next": ["../layout/src/next.ts"]
         }
     }
 }

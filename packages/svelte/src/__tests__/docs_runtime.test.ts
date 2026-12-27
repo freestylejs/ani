@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // The generic runtime consumer of the published Svelte examples (P8 phase E, E-01): every Svelte usage fence that
-// no page suite mounts (the README, the API reference, the migration guide) is compiled with Svelte's compiler and
+// no page suite mounts (the README, the other examples of a page) is compiled with Svelte's compiler and
 // mounted as published, every element receives the pointer events of a reader between frames, the component is
 // destroyed, and nothing the page's own code throws may escape and no subscriber may outlive it.
 import { dirname, join } from 'node:path'
@@ -27,6 +27,14 @@ vi.mock(
     'svelte',
     async () =>
         await import('../../../../node_modules/svelte/src/index-client.js')
+)
+// and its stores, which know the state of a component
+vi.mock(
+    'svelte/store',
+    async () =>
+        await import(
+            '../../../../node_modules/svelte/src/store/index-client.js'
+        )
 )
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')

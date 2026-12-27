@@ -2,14 +2,17 @@
 // (P8 phase E, E-01). The importing test mocks `svelte` with the client build: the default entry of a node run
 // is the server one, which has no components.
 import * as core from '@freestylejs/ani-core'
+import * as coreNext from '@freestylejs/ani-core/next'
 import * as gesture from '@freestylejs/ani-gesture'
 import * as layout from '@freestylejs/ani-layout'
+import * as layoutNext from '@freestylejs/ani-layout/next'
 import { compile } from 'svelte/compiler'
 import ts from 'typescript'
 import * as client from '../../../../node_modules/svelte/src/internal/client/index.js'
 import * as legacy from '../../../../node_modules/svelte/src/internal/flags/legacy.js'
 import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
 import * as ani from '../index'
+import * as aniNext from '../next/index'
 
 /** Compiles `source` (a `.svelte` file's text) and mounts it in `target`; `extra` replaces public entries. */
 export async function mountSource(
@@ -34,9 +37,12 @@ export async function mountSource(
         'svelte/internal/disclose-version': {},
         'svelte/internal/flags/legacy': legacy,
         '@freestylejs/ani-core': core,
+        '@freestylejs/ani-core/next': coreNext,
         '@freestylejs/ani-svelte': ani,
+        '@freestylejs/ani-svelte/next': aniNext,
         '@freestylejs/ani-gesture': gesture,
         '@freestylejs/ani-layout': layout,
+        '@freestylejs/ani-layout/next': layoutNext,
         ...extra,
     }
     const exports: Record<string, unknown> = {}

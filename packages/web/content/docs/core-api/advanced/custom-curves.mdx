@@ -1,0 +1,100 @@
+---
+title: Custom curves
+description: An ease can be any function of the progress. Write one for a bounce, for steps, or for a curve measured elsewhere.
+---
+
+The `ease` of [`ani.curve`](/en/docs/core-api/transition) may be a function. It gets the progress of the step in time, from 0 to 1, and returns the progress of the movement.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const bounceOut = (progress: number) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (progress < 1 / d) return n * progress ** 2;
+  if (progress < 2 / d) return n * (progress - 1.5 / d) ** 2 + 0.75;
+  if (progress < 2.5 / d) return n * (progress - 2.25 / d) ** 2 + 0.9375;
+  return n * (progress - 2.625 / d) ** 2 + 0.984375;
+};
+
+const drop = ani.curve({ duration: 0.8, ease: bounceOut });
+
+const ball = ani.value({ translateY: -200 });
+ball.bind(element);
+ball.to({ translateY: 0 }, drop);
+```
+
+### The rules of an ease
+
+-   **0 is where the step starts, 1 is where it goes.** Below 0 or above 1 is beyond them, so an ease may overshoot.
+-   **The same progress gives the same answer.** An ease keeps no state: it may be asked in any order, by a `seek` or ahead of time, and its answer is shared by keys that move together.
+-   **The step ends at its goal.** An ease that does not give 1 for 1 jumps there at the end.
+-   **An ease that throws, or gives no finite number,** is reported as an uncaught error, and the step goes straight there.
+
+Four numbers of a `cubic-bezier` need no function: `ease: [0.32, 0.72, 0, 1]`.
+
+### An ease with options
+
+As with any motion, what takes arguments is a function that returns one. Keep the result in a constant.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const steps = (count: number) => (progress: number) =>
+  Math.floor(progress * count) / count;
+
+const typing = ani.curve({ duration: 1.2, ease: steps(12) });
+
+const caret = ani.value({ width: 0 });
+caret.bind(element);
+caret.to({ width: 240 }, typing);
+```
+
+### A curve from data
+
+A curve measured elsewhere is a table to read between:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const sampled = (points: readonly number[]) => (progress: number) => {
+  const at = progress * (points.length - 1);
+  const left = points[Math.floor(at)]!;
+  const right = points[Math.ceil(at)]!;
+  return left + (right - left) * (at % 1);
+};
+
+const recorded = ani.curve({
+  duration: 0.6,
+  ease: sampled([0, 0.12, 0.45, 0.83, 1.04, 1]),
+});
+
+ani.value({ scale: 0 }).to({ scale: 1 }, recorded);
+```
+
+### When it is not an ease
+
+An ease bends the way to one goal. For a path through space, or numbers that depend on each other, move one plain number and work the rest out where it is drawn:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const orbit = ani.value({ turn: 0 });
+
+orbit.bind(element, ({ turn }) => {
+  const angle = turn * 2 * Math.PI;
+  return {
+    transform: `translate(${80 * Math.cos(angle)}px, ${30 * Math.sin(angle)}px)`,
+  };
+});
+
+orbit.to({ turn: 1 }, ani.curve({ duration: 1.5, ease: "inOut" }));
+```
+
+For a physics of your own, with a state that goes from frame to frame, write [an engine](/en/docs/core-api/channels-and-engines).
+
+### Related
+
+-   [`transition`](/en/docs/core-api/transition) - The curves and the spring Ani has.

@@ -137,8 +137,17 @@ describe('P8-E: the concept and recipe map (recipes/index.mdx)', () => {
                 `R${n}`
             ).toBe(true)
         for (const concept of [
-            'Time and the clock',
+            'Motions',
+            'Values',
+            'Lists',
+            'Timelines',
             'Springs',
+            'Drawn by the browser',
+            'Time and the clock',
+            'Components of React',
+            'Components of Vue',
+            'Components of Svelte',
+            'Components of Solid',
             'Channels and engines',
             'Reduced motion',
             'Who writes what',
@@ -149,7 +158,6 @@ describe('P8-E: the concept and recipe map (recipes/index.mdx)', () => {
             'Layout: direct manipulation',
             'Development warnings',
             'Generated reference',
-            'Migration',
         ])
             expect(
                 names.some((c) => c.startsWith(concept)),

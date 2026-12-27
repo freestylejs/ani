@@ -1,63 +1,34 @@
 ---
 title: parallel
-description: A composition node that plays all of its child animations at the same time.
+description: Plays motions at the same time.
 ---
 
-A `parallel` node is a composition that plays all of its child animations at the same time.
+`ani.parallel([...])` starts all its motions together. It takes as long as the longest.
 
 ### Example
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-// 1. Define two animations with different durations.
-const fadeIn = a.ani({ to: { opacity: 1, scale: 1.2 }, duration: 0.5 });
-const move = a.ani({ to: { x: 100, y: 50 }, duration: 0.8 });
+const fade = ani.to({ opacity: 1 }, ani.curve({ duration: 0.3 }));
+const settle = ani.sequence([{ scale: 1.1 }, { scale: 1 }]);
 
-// 2. Create a parallel block. Both animations will start at the same time.
-const popIn = a.parallel([fadeIn, move]);
-
-// 3. Create a timeline. The total duration will be that of the longest child (0.8s).
-const myTimeline = a.rafTimeline(popIn);
-
-// 4. Play the animation.
-myTimeline.play({ from: { opacity: 0, scale: 1, x: 0, y: 0 } });
+const badge = ani.value({ opacity: 0, scale: 0.8 });
+badge.bind(element);
+badge.to(ani.parallel([fade, settle]));
 ```
 
-### Usage & Concepts
+### When to use it
 
-#### Overview
+Keys of one object already move together: `{ opacity: 1, scale: 1 }`. A key may hold a motion of its own, too: `{ opacity: ani.to(1, quick), scale: ani.sequence([1.1, 1]) }`. Use `ani.parallel` for motions that name their own keys, like `fade` and `settle` above, or that take steps in different numbers.
 
-`parallel` is a "branch" composition node that groups animations to run concurrently. This is useful for creating effects where multiple properties change at once, like an element fading in while scaling up. The total duration of a `parallel` block is determined by the duration of its longest child animation.
+### Two motions of one key
 
-#### Type Safety
+The step that **started last** moves the key, from where it is then. Of two that start together, the later written one does. The one that lost its key still counts in how long the whole takes.
 
-Like `sequence`, `parallel` enforces that all children operate on a compatible data shape `G`. This allows you to safely compose animations for different properties.
+An endless [loop](/en/docs/core-api/loop) shares its keys with no one: beside another step for one of them, `to` throws `ANI_UNREACHABLE_NODE`.
 
-#### Animating the same property twice
+### Related
 
-When two children animate the same property, the **later child wins** for the whole overlap, because they start together.
-
--   Record-shaped direct `ani` children are resolved when the node is created: the overridden property is removed from the earlier child.
--   A child left with no properties is **kept as a hold**. It still contributes its duration (and its position in `keyframes` / `durations` overrides), exactly like [`delay`](/en/docs/core-api/delay). A trailing `delay` counts toward the block duration.
--   Array shapes and nested trees follow the timeline's general [overlap rule](/en/docs/core-api/dynamic_timeline): the most recently started segment produces the value, and each segment's `from` is the value at its start. Times within 1e-9 s of each other are **one instant**: sums taken in different orders (a loop's `i * period`, a sequence's durations added one by one) leave the same instant a few ulps apart, and the plan stores one value per instant. A zero-length segment applies at its start time, so a time sampled at that instant shows its value.
-
-#### Best Practices
-
--   **Do** use `parallel` whenever you want two or more animations to happen simultaneously.
--   **Don't** nest `parallel` blocks if a single one will suffice. `parallel([a, parallel([b, c])])` is the same as `parallel([a, b, c])`.
-
-### API Reference
-
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `children` | `AnimationNode[]` | Nodes that all start together. |
-| `options.timing` | `TimingFunction` | (Optional) Inherited by child segments without their own timing. |
-| `options.id` | `string` | (Optional) Identifier of the node. |
-
-The second argument is an options object: `a.parallel(children, { timing, id })`.
-
-### Related Components
-
--   [`sequence`](/en/docs/core-api/sequence) - To run animations in order instead of simultaneously.
--   [`ani`](/en/docs/core-api/ani) - The leaf nodes that are typically placed inside a `parallel` block.
+-   [`sequence`](/en/docs/core-api/sequence) - One after another.
+-   [`stagger`](/en/docs/core-api/stagger) - Each a little after the one before.

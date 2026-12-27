@@ -1,9 +1,10 @@
 // @vitest-environment node
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as vue from '../../index'
+import * as next from '../../next/index'
 
 const vueRoot = join(__dirname, '..', '..', '..')
 const aniDir = join(vueRoot, 'src', 'ani')
@@ -69,46 +70,24 @@ describe('vue package surface', () => {
         }
     })
 
-    it('A6: API.md documents every primitive and drops the events API', () => {
-        const api = readFileSync(join(vueRoot, 'src', 'API.md'), 'utf8')
-        for (const name of [
-            'useTimeline',
-            'useAni',
-            'useAniRef',
-            'useAniGroup',
-            'useAniStates',
-            'useFollow',
-        ]) {
-            expect(api, name).toContain(`\`${name}\``)
-        }
-        expect(api).not.toMatch(/EventManager|AniRefContext|cleanupEvents/)
-    })
-
-    it('A7: the docs folder has a page for each new primitive, listed in meta.json', () => {
+    it('A6: the docs folder has a page for each hook, listed in meta.json, and names no events API', () => {
         const meta = JSON.parse(
             readFileSync(join(docsDir, 'meta.json'), 'utf8')
         ) as { pages: string[] }
-        const files = readdirSync(docsDir)
-        for (const page of [
-            'use-timeline',
-            'use-ani-group',
-            'use-follow',
-            'use-ani',
-            'use-ani-ref',
-            'use-ani-states',
-        ]) {
-            expect(meta.pages, page).toContain(page)
-            expect(
-                existsSync(join(docsDir, `${page}.mdx`)) ||
-                    existsSync(join(docsDir, `${page}.md`)),
-                page
-            ).toBe(true)
-        }
-        for (const file of files.filter((f) => /\.mdx?$/.test(f))) {
-            const text = readFileSync(join(docsDir, file), 'utf8')
-            expect(text, file).not.toMatch(
+        const files = readdirSync(docsDir).filter((f) => /\.mdx?$/.test(f))
+        expect(meta.pages).toEqual(['use-ani', 'use-ani-list'])
+        expect(files.sort()).toEqual(['use-ani-list.mdx', 'use-ani.mdx'])
+        for (const file of files)
+            expect(readFileSync(join(docsDir, file), 'utf8'), file).not.toMatch(
                 /EventManager|AniRefContext|cleanupEvents/
             )
-        }
+    })
+
+    it('A7: the docs document every primitive', () => {
+        const pages = ['use-ani.mdx', 'use-ani-list.mdx']
+            .map((file) => readFileSync(join(docsDir, file), 'utf8'))
+            .join('\n')
+        for (const name of Object.keys(next))
+            expect(pages, name).toContain(`\`${name}(`)
     })
 })

@@ -199,6 +199,19 @@ export function installWaapiDomFake(win: Window, now: () => number) {
         install(target, 'KeyframeEffect', FakeKeyframeEffect)
         install(target, 'Animation', InstalledAnimation)
     }
+    // `ani.browser` asks an element for it
+    install(
+        (win as Window & typeof globalThis).Element.prototype,
+        'animate',
+        function (
+            this: Element,
+            ...given: [Keyframe[], KeyframeAnimationOptions?]
+        ) {
+            const animation = new Animation(new KeyframeEffect(this, ...given))
+            animation.play()
+            return animation
+        }
+    )
     install(win.document, 'timeline', {
         get currentTime() {
             return now()

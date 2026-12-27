@@ -1,35 +1,36 @@
 ---
 title: Retarget a spring with its velocity
-description: Play over a running timeline and the new spring starts at the velocity of the old one.
+description: Send a value somewhere else on its way, and it goes on with the speed it has.
 ---
 
 {/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
 
-`timing.spring` is the physical spring in closed form. Play over a running `rafTimeline` and the new spring starts at the velocity of the old one, so a changed target never restarts from rest. The segment's `duration` is a cap, not a stretch: the spring ends when it settles (the landing is a step of at most the tolerance) or at the cap (the landing is a jump of whatever the spring had left), so choose a `duration` at or above the settle time. A `waapiTimeline` starts a retarget from rest.
+Call `to` again whenever the target changes. The value leaves from where it is, and a spring takes over the speed it has, so nothing stops and starts again. This holds for the [browser's engine](/en/docs/core-api/browser) too.
 
-The example drives a manual clock, so it is deterministic. In an application you pass no clock and the default clock runs the frames.
+The example runs on a manual clock, so its numbers are always the same. In an application, leave `clock` out.
 
 ```ts title="spring-retarget.ts" recipe
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 
 const manual = createManualClock()
-const spring = a.timing.spring({ duration: 0.8, bounce: 0.2 })
-const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 4, timing: spring }), {
-  clock: manual.clock,
-})
+const dot = ani.value(
+  { x: 0 },
+  { transition: ani.spring({ duration: 0.8, bounce: 0.2 }), clock: manual.clock }
+)
 
-void timeline.play({ from: { x: 0 } })
-manual.frames(12, 16) // 0.19 s in: the spring is flying
-const incoming = timeline.velocity?.x ?? 0
+dot.to({ x: 100 })
+manual.frames(12, 16) // 0.19 s in: it is flying
+const incoming = dot.velocity.x
 
-// the target moves on while it flies: play again, and the velocity carries over
-void timeline.play({ from: timeline.value ?? { x: 0 }, keyframes: [{ x: 160 }] })
+dot.to({ x: 160 }) // the target moved on
 manual.frame(16)
-const carried = timeline.velocity?.x ?? 0
+const carried = dot.velocity.x
 
-console.log({ incoming, carried }) // both about 400 units per second: no restart from rest
-timeline.dispose()
+console.log({ incoming, carried }) // 308 and 348 units per second: no restart from rest
+dot.dispose()
 ```
 
-To start the new spring at rest instead, seed the velocity: `play({ ..., velocity: { x: 0 } })`. For the same spring on a value that follows a target, with the same retarget rule, use [`follow`](/en/docs/core-api/follow).
+-   **Another speed.** `dot.to({ x: 160 }, { velocity: { x: 800 } })` leaves with the speed of a finger that lets go, `{ x: 0 }` with none.
+-   **A curve** has a shape of its own: it leaves from where the value is, with the speed that shape starts with.
+-   **The same target**, the same way, changes nothing: the motion under way goes on.

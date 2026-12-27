@@ -1,137 +1,136 @@
 ---
 title: Errors
-description: Every error ANI throws or reports carries a stable code and a link to this page.
+description: Every error Ani throws or reports has a stable code, and a section on this page.
 ---
 
-Every error ANI throws or reports is an ANI error: it has a stable `code`, a `docs` URL that points at the section of this page for that code, and a message that starts with `[CODE] `. A production build keeps the class, `code`, `docs` URL and synchronous timing, but replaces the long human text with the docs URL: the message is `[CODE] <docs url>`. The full text exists only in a development build. Development builds also print the `ANI_DEV_*` warnings below, as `[CODE] message <docs url>`, once per code and subject (the element, handle or object the warning concerns). Production builds print no warning at all.
+Every error of Ani has a `code`, a `docs` link to its section on this page, and a message that starts with `[CODE]`. A development build says what is wrong in words. A production build keeps the code and the link, and leaves the words out.
 
-ANI errors stay native. A wrong type is a `TypeError`, a value out of range is a `RangeError` (`NaN` or a disallowed `Infinity` is a value out of range; a count that differs, such as a `keyframes` list against its nodes, is a `RangeError`, a structure that differs, such as an array against a record, a `TypeError`), so `instanceof TypeError` and `instanceof RangeError` checks keep working. What the types reject (another type, an unknown option, an extra argument) is not checked again at run time. The code is carried on the error object.
+An error is thrown in the call that caused it, and that call changes nothing. What goes wrong later, in a frame, is reported, and everything else goes on moving.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
-import { AniError, isAniError } from "@freestylejs/ani-core";
-
-const timeline = a.rafTimeline(a.ani({ to: { x: 100 }, duration: 1 }));
+```ts
+import { AniError } from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core/next";
 
 try {
-  timeline.play({ from: { x: Number.NaN } });
+  ani.value({ opacity: 0 }).to({ opacity: Number.NaN });
 } catch (error) {
   if (error instanceof AniError) {
-    console.log(error.code); // "ANI_INVALID_CONFIG"
-    console.log(error.docs); // "https://ani.freestylejs.dev/docs/errors#ani_invalid_config"
+    console.log(error.code); // "ANI_INVALID_NODE"
+    console.log(error.docs); // "https://ani.freestylejs.dev/docs/errors#ani_invalid_node"
   }
 }
 ```
 
 | Member | Description |
 | :--- | :--- |
-| `error instanceof AniError` | `true` for every ANI error, including the native `TypeError` / `RangeError` instances ANI throws. |
-| `isAniError(value)` | Type guard: `value is Error & { code: AniErrorCode; docs: string }`. `false` for plain errors, non-errors and look-alikes with an unknown code. |
-| `error.code` | One of the `AniErrorCode` values below. Switch on the code, never on the message. |
-| `error.docs` | `https://ani.freestylejs.dev/docs/errors#<code in lowercase>`. |
+| `error instanceof AniError` | `true` for every error of Ani. |
+| `isAniError(value)` | The same as a type guard, for a value of any type. |
+| `error.code` | One of the codes below. Switch on it, never on the message. |
+| `error.docs` | The link to its section. |
 
-Invalid input throws synchronously and the call changes nothing. A failure inside a frame never throws into the clock; it is reported and the other animations keep running.
+The errors are native ones too. A wrong type is a `TypeError`; a number out of range, `NaN` included, is a `RangeError`. What TypeScript already rejects is not checked again at run time.
 
-Binding authors can make an ANI error of a native class with `createAniError(Kind, code, message)` from `@freestylejs/ani-core/adapter`, where `Kind` is `TypeError`, `RangeError` or `Error`.
+A development build also prints the `ANI_DEV_*` warnings below, once for each thing they are about. A production build prints nothing.
+
+If you write a binding, `createAniError(Kind, code, message)` of `@freestylejs/ani-core/adapter` makes such an error of a native class.
 
 ## ANI_INVALID_NODE
 
-Thrown while building a node: a bad `duration`, `offset` or loop `count`, a `to` with a member that is not a finite number.
+A definition says something that cannot be played: a duration or an offset that is negative or not finite, a `bounce` that is not between -1 and 1, a spring with a duration of 0, a loop count that is not a whole number, a target that is not finite, or a stagger over a list inside another one.
 
-Fix the value the message names. Durations and offsets are finite numbers `>= 0` in seconds; a loop count is a non-negative integer or `Infinity`.
+It is thrown where you write the definition. Correct the value the message names. For a change that takes no time, use `ani.set(...)`.
 
-```typescript throws
-import * as a from "@freestylejs/ani-core";
+```ts throws
+import { ani } from "@freestylejs/ani-core/next";
 
-a.ani({ to: { x: 1 }, duration: -1 }); // RangeError: [ANI_INVALID_NODE] ...
+ani.curve({ duration: -1 }); // RangeError: [ANI_INVALID_NODE] ...
 ```
+
+An ease of your own that gives no finite number is reported with this code while it plays, and the step goes straight.
 
 ## ANI_UNREACHABLE_NODE
 
-Thrown for a node that can never run: a child after an endless loop in a `sequence`, an endless loop that shares a property with another animation, or an endless tree that is not the root of a `waapiTimeline`.
+A step can never run: it stands after an endless loop in a `sequence`, or its key is already moved by an endless loop of the same definition.
 
-Put the endless child last, run it in a `parallel`, animate its properties elsewhere, or give the loop a finite count.
+Put the endless loop last, give it a count, or let the other step move another key.
 
-```typescript throws
-import * as a from "@freestylejs/ani-core";
+```ts throws
+import { ani } from "@freestylejs/ani-core/next";
 
-const node = a.ani({ to: { x: 1 }, duration: 1 });
-const other = a.ani({ to: { x: 2 }, duration: 1 });
-a.sequence([a.loop(node, Infinity), other]); // RangeError: [ANI_UNREACHABLE_NODE] ...
+const pulse = ani.sequence([ani.to({ scale: 1.1 }), ani.to({ scale: 1 })]);
+ani.sequence([ani.loop(pulse), ani.to({ scale: 2 })]); // RangeError: [ANI_UNREACHABLE_NODE] ...
 ```
 
 ## ANI_INVALID_CONFIG
 
-Thrown by `play`, `drive`, `seek` and group `play` when the config or an argument is wrong: a missing or mismatched `from`, a shape that does not match the nodes, a non-finite number, a bad `delay`, `count`, `keyframes`, `durations`, `stagger` or `velocity`, or a `NaN` seek time.
+A value was asked for something it cannot do:
 
-Nothing changes when it is thrown. Correct the config and call again.
+-   a motion, `set` or `velocity` names a key that the value does not have, or `velocity` a key that the motion does not move;
+-   a value starts from something other than finite numbers, `ani.color(...)` or `ani.length(...)`;
+-   `seek` is given a time that is not finite, or `scrub` a motion that never ends;
+-   `ani.keyframes` is given a motion that never ends, or that does not begin with `ani.set(...)` for every key;
+-   the `exit` or `initial` of a presence moves a key that its `enter` does not bring back;
+-   a [channel](/en/docs/core-api/channels-and-engines) is given numbers that no motion can have.
 
-```typescript throws
-import * as a from "@freestylejs/ani-core";
+Nothing changed when it was thrown. Correct the call.
 
-const timeline = a.rafTimeline(a.ani({ to: { x: 1 }, duration: 1 }));
-timeline.play({ from: { x: 0 }, delay: -1 }); // RangeError: [ANI_INVALID_CONFIG] ...
+```ts throws
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ opacity: 0 });
+card.to({ opacity: 1 }).seek(Number.NaN); // RangeError: [ANI_INVALID_CONFIG] ...
 ```
 
 ## ANI_UNKNOWN_STATE
 
-Thrown by `transitionTo` with a name that is not a state, and by `createStates` when `initial` is not one of `states`.
-
-Use one of the state names the message lists.
-
-```typescript throws
-import * as a from "@freestylejs/ani-core";
-
-const node = a.ani({ to: { x: 1 }, duration: 1 });
-const machine = a.createStates({
-  initial: "idle",
-  initialValue: { x: 0 },
-  states: { idle: node },
-});
-// @ts-expect-error intentional invalid state name
-machine.transitionTo("nope"); // RangeError: [ANI_UNKNOWN_STATE] ...
-```
+Reserved. Nothing throws it.
 
 ## ANI_INVALID_OPTIONS
 
-Thrown by factories and bindings for wrong options: `createClock` and `clock.configure` values, `rafTimeline`, `rafGroup`, `follow` and `waapiTimeline` options, a `reducedMotion` policy, a `bind` or `bindAt` target or index, and the arguments of the framework binding primitives. The layout package (`@freestylejs/ani-layout`, `@freestylejs/ani-react/layout`) and the React, Vue and Svelte bindings throw it too: wrong layout, View Transition and runtime options, a `take` the drive cannot serve, an invalid `ref(index)` or factory. The class follows the same rule.
+Something was made or bound with options that cannot be used:
 
-Pass the type and range the message asks for.
+-   a `tolerance` or `{ maxDuration }` that is not above 0, a `count` that is not a whole number, or `list.at(i)` for an item there is not;
+-   an array of numbers bound without a function that turns it into styles;
+-   `engine: ani.browser` bound to something that is no element, or used with `scrub`, which needs the frame engine;
+-   options of [`createClock`](/en/docs/core-api/clock) or `clock.configure` that are out of range;
+-   options of a layout group, a drive, a presence or a view transition that do not fit together, or a spring for a view transition, which takes `ani.curve(...)` only;
+-   in Solid, `engine`, `clock`, `tolerance` or `reducedMotion` among options that wait for data.
 
-```typescript throws
-import * as a from "@freestylejs/ani-core";
+Pass what the message asks for.
 
-a.createClock({ lagThreshold: -1 }); // RangeError: [ANI_INVALID_OPTIONS] ...
+```ts throws
+import { ani } from "@freestylejs/ani-core/next";
+
+const rows = ani.list({ opacity: 0 }, { count: 3 });
+rows.at(3).to({ opacity: 1 }); // RangeError: [ANI_INVALID_OPTIONS] ...
 ```
 
 ## ANI_REMOVED_API
 
-No longer thrown. It named a 1.x call shape at run time (a positional node argument, a clock in place of the options object, `initialFrom`); the types reject every one of them. The [migration guide](/en/docs/guides/migration-v2) lists the forms that replace them.
+Reserved. Nothing throws it.
 
 ## ANI_CODEC_MISMATCH
 
-Thrown by a value codec given input it can not parse or encode: a malformed color or length, or a vector of the wrong length or with a number that is not finite.
+A text or a list of numbers could not be read: a color or a length that is malformed, a length in another unit than the value started with, or a vector of the wrong size. The message shows what it was given.
 
-Pass a value in the format the codec describes. The message shows the offending value.
+```ts throws
+import { ani } from "@freestylejs/ani-core/next";
 
-```typescript throws
-import { color } from "@freestylejs/ani-core/values";
-
-color.encode("not a color"); // AniError: [ANI_CODEC_MISMATCH] ...
+const box = ani.value({ backgroundColor: ani.color("#5b5bd6") });
+box.to({ backgroundColor: "blurple" }); // [ANI_CODEC_MISMATCH] ...
 ```
 
 ## ANI_SUBSCRIBER_QUARANTINED
 
-Reported to the clock's `onError`, never thrown from a call, when a subscriber's `read`, `update` or `commit` throws in three consecutive ticks. The subscriber is unsubscribed. Each error is still reported, followed by this one with the last error as its `cause`.
+Something of your own on a clock, such as an [engine](/en/docs/core-api/channels-and-engines), threw in three frames in a row, and the clock took it off. Each error was reported before, and this one has the last of them as its `cause`. The clock and everything else on it go on. Values of `ani.value` and `ani.list` are never taken off: they report an error of your functions and go on.
 
-Fix the error in `cause`. The clock and its other subscribers are not affected.
+It goes to the `onError` of the clock, or is an uncaught error without one. Correct the error in `cause`.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
-import { isAniError } from "@freestylejs/ani-core";
+```ts
+import { createClock, isAniError } from "@freestylejs/ani-core";
 
-const clock = a.createClock({
-  onError: (error: unknown) => {
+const clock = createClock({
+  onError: (error) => {
     if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn(error.cause);
     }
@@ -149,32 +148,40 @@ Thrown by `@freestylejs/ani-gesture` as a `RangeError` whose `code` is `ANI_GEST
 
 ## ANI_DEV_CONFLICTING_WRITERS
 
-**Development builds only.** Two different bindings (from any timelines, groups, followers or state machines, through `bind` or `bindAt`) wrote the same CSS property of the same element. The write of the frame's last writer wins, so the property may flicker between the two animations. The warning names the property and is emitted once per element and property.
+**Development builds only.** Two values wrote the same CSS property of one element. The last write of a frame wins, so the element may flicker between the two. The warning names the property. All the transform keys of a value (`translateX`, `scale`, `rotate`, ...) are one property, `transform`.
 
-Bind each property of an element from one source, or animate the two sources on different elements.
+Move the keys in one value, or put the second value on an element inside of the first. Two timelines of one value never conflict: each key belongs to one of them.
 
 ## ANI_DEV_DISPOSED_USE
 
-**Development builds only.** A method was called on an object after `dispose()`: `play`, `seek`, `pause`, `resume`, `drive`, `bind`, `bindAt`, `set`, `jump`, `transitionTo` or `onUpdate`. The call is still exactly the no-op it was before (`play` and `set` resolve `'disposed'`); the warning is emitted once per object and method.
+**Development builds only.** A value, a list or an engine was used after its `dispose()`: `to`, `play`, `set` or `bind` was called. The call does nothing, and `finished` of a timeline says `'disposed'`. Printed once per object.
 
-Stop using the object after disposing it, or remove the call. Production builds do not warn.
+Stop using it, or dispose it later. In a component, `useAni`, `useAniList` and `useAniEngine` dispose what they made at the right time.
 
-**Layout warnings.** The warnings below come from `@freestylejs/ani-layout` and `@freestylejs/ani-react/layout`. Like every `ANI_DEV_*` warning they are **development builds only**, printed once per code and subject, and they never change what the engine does: the matching diagnostic (`layoutRuntime.onDiagnostic`) reports the same event in production.
+**Layout warnings.** The warnings below come from `@freestylejs/ani-layout` and the `layout` entries of `@freestylejs/ani-react` and `@freestylejs/ani-solid`. Like every `ANI_DEV_*` warning they are **development builds only**, printed once per code and subject, and they never change what the engine does: the matching diagnostic (`layoutRuntime.onDiagnostic`) reports the same event in production.
 
 ## ANI_DEV_LAYOUT_UNCAPTURED
 
-**Development builds only.** A participant's layout box moved or resized by at least 1 px after a DOM change that no capture covered, so the change did not animate: the element jumped to its new layout. The check is the engine's, the same for vanilla scopes and every adapter: it observes the parents of the participants (child list, text, `class` and `style`), sets aside Ani's own writes (poses, followers, presence, timelines), and then measures the participants' transform-free boxes against the last flush. A change that moves no box, such as a paint-only style, a custom property feeding a transform, or a text that keeps its box, never warns. Held elements are excluded. The message names the element and its offset; it is printed once per element.
+**Development builds only.** A participant's layout box moved or resized by at least 1 px after a DOM change that no capture covered, so the change did not animate: the element jumped to its new layout. The check is the engine's, the same for vanilla scopes and every adapter: it observes the parents of the participants (child list, text, `class` and `style`), sets aside what Ani wrote itself, and then measures the participants' transform-free boxes against the last flush. A change that moves no box, such as a paint-only style, a custom property feeding a transform, or a text that keeps its box, never warns. Held elements are excluded. The message names the element and its offset; it is printed once per element.
 
 - **React:** call `useLayoutTrigger()` in the component that owns the state; or render the `LayoutGroup` inside that component, so its commits render the group; or wrap an imperative change in `useLayoutGroup().update(fn)`.
-- **Vanilla, Vue, Solid, Svelte:** call `group.update(mutate)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
+- **Solid:** pass what moves the elements to `on` of the `LayoutGroup`.
+- **Vue, Svelte and plain TypeScript:** call `group.update(mutate)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
 
 ## ANI_DEV_LAYOUT_OWNED_WRITE
 
-**Development builds only.** Code that is not Ani changed a property layout owns on a participant whose track is live (running or held), in a form layout cannot take in as the author's value. The message names what was measured and what its writer does next: a declaration changed at layout's own `!important` priority (layout's next write replaces it and the settle restores the authored value), an `opacity` presence animates (presence overwrites it every frame of its enter or exit), or the `inert` attribute of a held crossfade follower (the follower cannot be focused or clicked while the attribute is present, and layout restores the authored attribute when it releases ownership). During a run layout owns `translate`, `scale`, the corner radius while `radius` is on, `overflow-anchor` while its scroll fallback writes it, the `opacity` of a crossfade pair, and the `inert` attribute of a crossfade follower it holds; presence owns the `opacity` it animates. The check is measured, never guessed: it compares each `style` or `inert` record's old value with the current one, sets aside Ani's own writes, and verifies what layout last wrote at every capture, flush and observer delivery. A write that leaves no trace when layout looks (one layout overwrites in the same task) is not reported. An author's plain inline replacement of `translate`, `scale` or the corner radius (a re-render of a `style` prop) is not reported either: layout takes it in at the next flush, the run keeps its pose, and the settle leaves the new value. What is reported is a change made at layout's own `!important` priority, a change of an opacity presence animates, and a change of a held follower's `inert`. Printed once per participant.
+**Development builds only.** Code that is not Ani changed a style layout owns, on an element that layout moves or holds, in a form layout cannot take in as the author's value. That is one of three things:
 
-- Animate `transform`, `filter`, `clip-path`, custom properties, or the `opacity` of an element that is neither under presence nor in a crossfade pair: they are an engine's, and layout composes with them (§6.1).
+- a declaration changed at layout's own `!important` priority: layout writes over it, and the end of the motion restores the author's value;
+- an `opacity` that presence animates: presence writes over it on every frame;
+- the `inert` attribute of a held crossfade follower: while it is there the follower cannot be focused, and layout restores the author's one when it lets go.
+
+A plain inline value of `translate`, `scale` or the corner radius, as a new render of a `style` prop gives, is not reported: layout takes it in at the next flush and leaves it at the end. The message says what was measured. Printed once per participant.
+
+- Animate `transform`, `filter`, `clip-path`, custom properties, or the `opacity` of an element that is neither under presence nor in a crossfade pair.
 - To move a participant by hand, `take()` it and `move()` the hold instead of writing `translate`.
-- Leave a held follower's `inert` to layout; it restores the authored attribute when it lets the follower go.
+
+[Who writes what](/en/docs/guides/who-writes-what) has the whole list of owners.
 
 ## ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM
 
@@ -230,7 +237,7 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 ## ANI_DEV_LAYOUT_NESTED_GROUP_OPTION
 
-**Development builds only.** A nested React `LayoutGroup` set a group option (`clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain`, `onSnap` or `engine`). Nested groups join the outermost group's scope, which reads those options from the outermost group only, so the value is ignored. Set it on the outermost `LayoutGroup`. Printed once per nested group.
+**Development builds only.** A nested `LayoutGroup` set a group option (`clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `retain`, `onSnap` or `engine`). Nested groups join the outermost group's scope, which reads those options from the outermost group only, so the value is ignored. Set it on the outermost `LayoutGroup`. Printed once per nested group.
 
 ## ANI_DEV_DRIVE_FOLLOWER_TAKE
 
@@ -250,7 +257,7 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 ## ANI_DEV_PRESENCE_NO_REGISTRANT
 
-**Development builds only.** A child of a React `AnimatePresence` was removed, but nothing in it called `usePresence` (or `usePresenceControl`), so there is no exit to wait for and the child is released at once. Call `usePresence(motion)` in the element that should exit, or render the child outside `AnimatePresence`. Printed once per `AnimatePresence` and key.
+**Development builds only.** A child of an `AnimatePresence` was removed, but nothing in it called `usePresence` (or `usePresenceControl`), so there is no exit to wait for and the child is released at once. Call `usePresence(motion)` in the element that should exit, or render the child outside `AnimatePresence`. Printed once per `AnimatePresence` and key.
 
 ## ANI_DEV_VIEW_TRANSITION_NAME_LIMIT
 
@@ -270,7 +277,7 @@ Stop using the object after disposing it, or remove the call. Production builds 
 
 ## ANI_DEV_GESTURE_TOUCH_ACTION
 
-**Development builds only.** A gesture's element declares a `touch-action` less restrictive than its recognizers need (for example `pan-y` on a free Pan, which needs `none`), or a scroll container between the touched element and the gesture's element allows native panning. The browser decides who owns a touch at its start, using the intersection of `touch-action` up to the nearest scroll container, so it can take the touch with a `pointercancel`. Remove the author value so the library writes the derived one, or set `touch-action: none` on that scroll container and drive its scroll from the gesture (ARCHITECTURE G-7.5). Printed once per page and element.
+**Development builds only.** A gesture's element declares a `touch-action` less restrictive than its recognizers need (for example `pan-y` on a free Pan, which needs `none`), or a scroll container between the touched element and the gesture's element allows native panning. The browser decides who owns a touch at its start, using the intersection of `touch-action` up to the nearest scroll container, so it can take the touch with a `pointercancel`. Remove the author value so the library writes the derived one, or set `touch-action: none` on that scroll container and drive its scroll from the gesture . Printed once per page and element.
 
 ## ANI_DEV_GESTURE_BROWSER_CANCEL
 

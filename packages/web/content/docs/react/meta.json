@@ -1,11 +1,4 @@
 {
     "title": "React",
-    "pages": [
-        "use-timeline",
-        "use-ani",
-        "use-ani-ref",
-        "use-ani-group",
-        "use-ani-states",
-        "use-follow"
-    ]
+    "pages": ["use-ani", "use-ani-list"]
 }

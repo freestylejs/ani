@@ -1,122 +1,106 @@
 ---
 title: FreestyleJS Ani
-description: A type-safe, compositional library for building declarative, reusable, and interactive animations in modern web frameworks.
+description: An animation library for TypeScript. Write a motion once as a plain value, and play it on any element, in any framework, frame by frame or by the browser.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
 import { Card, Cards } from 'fumadocs-ui/components/card';
 import { BlocksIcon, ShieldCheckIcon, ZapIcon, BoxesIcon, RocketIcon, BookOpenIcon } from 'lucide-react';
 
-## Philosophy
-
-**FreestyleJS Ani** is a declarative animation library designed for the modern web.
-
-The core philosophy is to **separate an animation's declarative structure from its imperative execution**.
-
-You define a complex animation *once* as a **static tree**, and then use a timeline to play it many times with different runtime values.
-
-<Callout>
-  Upgrading from ANI 1.x? Run the codemod and read [Migrating from 1.x](/en/docs/guides/migration-v2).
-</Callout>
-
-### What is Animation Tree?
-
-![animation-tree](/ani.png)
-
-Let's start with some animation keyframes. As you can see above this is kind tricky for defining the structure of animation using code. 
-
-But using ani, you can create this animation tree easily.
+**Ani** moves things on a web page. You write a motion as a plain value, and a value on the page plays it.
 
 ```ts
-import * as a from "@freestylejs/ani-core"
+import { ani } from "@freestylejs/ani-core/next";
 
-const animationTree = a.loop(
-  a.stagger(
-    [
-      // 1. First Group: Parallel execution of Translate X, Rotate, and Skew
-      a.parallel([
-          a.ani({ to: { translateX: 100 }, duration: 1.5 }),  // Translate X
-          a.sequence([
-            a.delay(0.75),                                    // Delay 0.75s
-            a.ani({ to: { rotate: 180 }, duration: 0.75 }),   // Rotate
-          ]),
-          a.sequence([
-            a.delay(0.75),                                    // Delay 0.75s
-            a.ani({ to: { skewX: 20 }, duration: 1.5 }),      // Skew
-          ]),
-      ]),
-      
-      // 2. Second Group: Parallel execution of Translate X and Translate Y
-      a.parallel([
-          a.ani({ to: { translateX: 0 }, duration: 1 }),      // Translate X
-          a.sequence([
-            a.delay(0.5),                                     // Delay 0.5s
-            a.ani({ to: { translateY: 50 }, duration: 1 }),   // Translate Y
-          ]),
-      ]),
-    ],
-    { offset: 0.75 }, // Offset: the second group starts 0.75s after the first one started
-  ),
-  3 // Loop: Repeat the entire sequence 3 times
-)
+const card = ani.value({ opacity: 0, translateY: 24 });
+card.bind(document.createElement("div"));
 
-// The tree describes the motion. A timeline plays it.
-// `waapiTimeline` compiles the tree to native browser keyframes.
-const timeline = a.waapiTimeline(animationTree)
-const targetElement = document.createElement("div")
-
-timeline.play(targetElement, {
-  from: {
-    translateX: 0,
-    translateY: 0,
-    rotate: 0,
-    skewX: 0,
-  }, // start values: every animated property needs one
-})
+card.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.5, bounce: 0.2 }));
 ```
 
-The tree holds no state, so one tree can drive many timelines. Use [`waapiTimeline`](/en/docs/core-api/timeline) for native playback and [`rafTimeline`](/en/docs/core-api/dynamic_timeline) when you need the value on every frame.
+Send it somewhere else at any moment: it goes on from where it is, with the speed it has.
 
-## Pay Only for What You Import
+## A motion is a value
 
-The packages are tree-shakeable (`sideEffects: false`), and every published entry has a gzip and brotli size budget that CI enforces on real consumer bundles (`bench/size/budget.json` in the repository). A budget only moves down, or up through a changeset that names the reason.
+A motion with many parts is made of small ones. This is one, drawn on paper:
 
-## Built for Scale
+![A loop around a stagger of two groups: the first moves, rotates and skews, the second moves along two axes](/ani.png)
 
-Thousands of animated elements, many mounts and unmounts, server rendering and long-running apps are first-class use cases. Read [Large-scale usage](/en/docs/guides/performance).
+And this is the same one in code:
 
-## Core Features
+```ts live
+import { ani } from "@freestylejs/ani-core/next";
+
+const start = { translateX: 0, translateY: 0, rotate: 0, skewX: 0 };
+
+const dance = ani.loop(
+  ani.sequence([
+    ani.set(start), // where each turn starts
+    ani.stagger(
+      [
+        ani.parallel([
+          ani.to({ translateX: 100 }, ani.curve({ duration: 1.5 })),
+          ani.delay(0.75, ani.to({ rotate: 180 }, ani.curve({ duration: 0.75 }))),
+          ani.delay(0.75, ani.to({ skewX: 20 }, ani.curve({ duration: 1.5 }))),
+        ]),
+        ani.parallel([
+          ani.to({ translateX: 0 }, ani.curve({ duration: 1 })),
+          ani.delay(0.5, ani.to({ translateY: 50 }, ani.curve({ duration: 1 }))),
+        ]),
+      ],
+      2.5
+    ),
+  ]),
+  3
+);
+
+const box = ani.value(start);
+box.bind(document.createElement("div"));
+
+const timeline = box.timeline(dance);
+console.log(timeline.duration); // 12 seconds, known before it plays
+timeline.play();
+```
+
+`dance` knows no element and no clock. Play it on one element or on a hundred, frame by frame or with [`ani.browser`](/en/docs/core-api/browser).
+
+## What you get
 
 <Cards>
   <Card
     icon={<BlocksIcon />}
-    title="Declarative & Compositional"
-    description="Build complex animations by combining simple, reusable nodes. Describe what you want to happen, not how, leading to more readable and maintainable code."
-    href="/en/docs/introduction/core-concepts"
-  />
-  <Card
-    icon={<ShieldCheckIcon />}
-    title="End-to-End Type Safety"
-    description="Leverage TypeScript to catch errors at compile time. Refactor animations with confidence, knowing your data structures are consistent from definition to execution."
+    title="Small parts that fit"
+    description="A step, a sequence, a stagger, a loop: each takes motions and is a motion. Reuse is an ordinary constant or function."
     href="/en/docs/introduction/core-concepts"
   />
   <Card
     icon={<ZapIcon />}
-    title="High Performance"
-    description="Animate styles directly on the DOM, bypassing framework render cycles. One shared frame loop and per-frame cost that does not grow with the size of the animation tree."
-    href="/en/docs/react/use-ani-ref"
+    title="Springs that keep their speed"
+    description="Turn a motion around at any moment, or give it the speed of a finger. Springs and curves mix in one definition."
+    href="/en/docs/core-api/transition"
+  />
+  <Card
+    icon={<ShieldCheckIcon />}
+    title="Types that know your values"
+    description="A key a value does not have, or a motion of another shape, is an error in your editor."
+    href="/en/docs/core-api/value"
   />
   <Card
     icon={<BoxesIcon />}
-    title="Framework Agnostic"
-    description="The core engine is pure TypeScript. Use our dedicated bindings for React, Solid, Svelte, and Vue, or integrate it into any project."
+    title="One API in every framework"
+    description="React, Vue, Svelte, Solid or none. Components do not render while they move."
     href="/en/docs/introduction/getting-started"
   />
 </Cards>
 
-## What is Next?
+Beside values, Ani has [layout animation and presence](/en/docs/guides/layout) and [gestures](/en/docs/gesture/input-lifecycle).
+
+## Pay for what you import
+
+A bundler keeps only the parts you use. Every published entry has a gzip and brotli budget that CI checks on real bundles. See [Large-scale usage](/en/docs/guides/performance).
+
+## Start here
 
 <Cards>
-  <Card icon={<RocketIcon />} title="Get Started in 2 Minutes" href="/en/docs/introduction/getting-started" />
-  <Card icon={<BookOpenIcon />} title="Explore the Core API" href="/en/docs/core-api/dynamic_timeline" />
+  <Card icon={<RocketIcon />} title="Get started" href="/en/docs/introduction/getting-started" />
+  <Card icon={<BookOpenIcon />} title="Core concepts" href="/en/docs/introduction/core-concepts" />
 </Cards>

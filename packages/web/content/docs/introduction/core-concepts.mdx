@@ -1,96 +1,147 @@
 ---
 title: Core Concepts
-description: Understand the foundational ideas behind FreestyleJS Ani.
+description: Definitions, values and timelines, and the few rules that hold for all of them.
 ---
 
-import { File, Folder, Files } from "fumadocs-ui/components/files";
+Ani has three nouns. Everything else follows from them.
 
-**The core philosophy is to separate an animation's declarative structure from its imperative execution.**
-
-This separation is what makes animations in FreestyleJS Ani reusable, type-safe, and easy to reason about. You define a complex animation *once* as a static tree, and then use a timeline to play it many times with different runtime values.
-
-Ani has three layers:
-
-| Layer | What it is | Where it lives |
+| Noun | What it is | Made by |
 | :--- | :--- | :--- |
-| **Description** | Immutable node trees and timing functions. No state, no time, no DOM. | [`ani`](/en/docs/core-api/ani), [`sequence`](/en/docs/core-api/sequence), [`timing`](/en/docs/core-api/timing) |
-| **Time** | One clock runs the frame loop and hands every subscriber a delta in seconds. | [`clock`](/en/docs/core-api/clock) |
-| **Realization** | Engines and bindings turn a tree into values and DOM writes. | [`rafTimeline`](/en/docs/core-api/dynamic_timeline), [`waapiTimeline`](/en/docs/core-api/timeline), the framework bindings |
+| **Definition** | A motion, written down. It knows no element, no clock and no playing. | `ani.to`, `ani.sequence`, `ani.stagger`, ... |
+| **Value** | Numbers, their speeds, and what draws them. | [`ani.value`](/en/docs/core-api/value), [`ani.list`](/en/docs/core-api/list) |
+| **Timeline** | One passage of a definition through a value. | [`to`, `timeline` and `scrub`](/en/docs/core-api/timeline) of a value |
 
-### The Animation Tree: A Declarative Blueprint
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-Every animation is a tree of **Animation Nodes**. This tree is a declarative blueprint that describes the animation's behavior and timing, but holds no state itself.
+// a definition
+const enter = ani.sequence([
+  ani.to({ opacity: 1 }, ani.curve({ duration: 0.2 })),
+  ani.to({ translateY: 0 }, ani.spring({ duration: 0.4, bounce: 0.2 })),
+]);
 
-There are two kinds of nodes:
+// a value, drawn on an element
+const card = ani.value({ opacity: 0, translateY: 24 });
+card.bind(document.createElement("div"));
 
--   **Leaf Nodes:** These are the simplest units. The most important is [`ani`](/en/docs/core-api/ani), which defines a single tween from a start value to an end value.
--   **Branch Nodes:** These are **composition** nodes that group other nodes together. They allow you to build complex animations from simple parts. Examples include [`sequence`](/en/docs/core-api/sequence), [`parallel`](/en/docs/core-api/parallel), [`stagger`](/en/docs/core-api/stagger) and [`loop`](/en/docs/core-api/loop).
+// a timeline
+const timeline = card.to(enter);
+await timeline.finished; // "ended"
+```
 
-You build an animation by nesting these nodes. For example, the following tree describes an animation that fades in, then moves and rotates at the same time, and finally fades out.
+`ani` is the one name to import. A bundler keeps only the parts of it that you use.
 
-<Files>
-  <Folder name="sequence" defaultOpen>
-    <File name="ani (fade in)" />
-    <Folder name="parallel" defaultOpen>
-      <File name="ani (move x)" />
-      <File name="ani (rotate)" />
-    </Folder>
-    <File name="ani (fade out)" />
-  </Folder>
-</Files>
+### Definitions
 
-### The Timeline: The Execution Engine
+A definition is a plain value, like a number or a string. It is checked and copied where you write it, and never changes after that. Write it once, outside of your components, and give it to as many values as you like.
 
-A **timeline** is the engine that brings the animation tree to life. It takes the root node of your tree and provides a controller to manage its playback. Ani has two engines with one shared semantics:
+Definitions nest. [`ani.sequence`](/en/docs/core-api/sequence), [`ani.parallel`](/en/docs/core-api/parallel), [`ani.stagger`](/en/docs/core-api/stagger) and [`ani.loop`](/en/docs/core-api/loop) take motions and are motions. A definition with a parameter is an ordinary function:
 
-| Engine | Runs | Use for |
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const pop = (scale: number) =>
+  ani.sequence([ani.to({ scale }, ani.curve({ duration: 0.1 })), ani.to({ scale: 1 })]);
+
+const badge = ani.value({ scale: 1 });
+badge.to(ani.loop(pop(1.2), 2));
+```
+
+### Values stand for a motion
+
+Wherever a motion is expected, you can write the values to go to: `{ opacity: 1 }` is `ani.to({ opacity: 1 })`. So a state is an object with a name, and going there is one call:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const POSES = {
+  closed: { opacity: 0, translateY: 24 },
+  open: { opacity: 1, translateY: 0 },
+};
+
+const sheet = ani.value(POSES.closed, { transition: ani.spring({ duration: 0.4 }) });
+sheet.to(POSES.open);
+```
+
+### Values
+
+A value starts from the numbers you give it. It can be sent somewhere else at any moment. `to` starts from where the value is, with the speed it has, so an interrupted motion turns around without a jump.
+
+A key is the style of its name: `opacity`, `borderRadius`, or a transform function such as `translateX`, `scale` and `rotate`. For anything else, bind with a function that returns CSS:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const door = ani.value({ open: 0 });
+door.bind(document.createElement("div"), ({ open }) => ({
+  transform: `perspective(600px) rotateY(${-90 * open}deg)`,
+}));
+door.to({ open: 1 });
+```
+
+### Timelines
+
+`value.to(motion)` plays at once and returns its timeline. `value.timeline(motion)` returns one that does not play yet. A timeline has a time of its own, which starts at 0. `pause`, `seek`, `scrub` and `finish` work on that time, and the same time always shows the same picture.
+
+**Ownership.** A key belongs to one timeline: the last that took it. The timeline that lost a key is `'interrupted'`, and its other keys go on to their end.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ opacity: 0, translateY: 24 });
+
+const entrance = card.to({ opacity: 1, translateY: 0 }, ani.curve({ duration: 1 }));
+card.to({ translateY: 80 }); // takes translateY, opacity goes on
+
+await entrance.finished; // "interrupted"
+```
+
+`finished` never rejects. It says `'ended'`, `'interrupted'` or `'disposed'`.
+
+### Who draws
+
+A value is drawn frame by frame unless you say otherwise. With `engine: ani.browser` the browser draws the same motion with the Web Animations API.
+
+| | Frames (default) | [`ani.browser`](/en/docs/core-api/browser) |
 | :--- | :--- | :--- |
-| [`rafTimeline`](/en/docs/core-api/dynamic_timeline) | In JavaScript, frame by frame. | Any numeric property, per-frame values, springs that keep their velocity. |
-| [`waapiTimeline`](/en/docs/core-api/timeline) | In the browser, with the Web Animations API. | CSS properties, simple transitions and endless loops. |
+| **Runs** | On a frame loop, in JavaScript | In the browser, from keyframes worked out when a motion starts |
+| **While the page is busy** | Waits for the next frame | Goes on; transforms and opacity can run off the main thread |
+| **`onUpdate`** | Every frame | At the start, on `set`, and when everything stopped |
+| **`scrub`** | Yes | No |
 
--   `rafTimeline` calculates the animation's state for each frame from a [clock](/en/docs/core-api/clock).
--   A timeline never changes the animation tree: many timelines can share one tree.
--   It exposes imperative controls like `play()`, `pause()`, `seek()` and `dispose()`.
--   `play()` returns a promise that never rejects and resolves once per run: `'ended'`, `'interrupted'`, `'skipped'`, `'reset'` or `'disposed'`.
--   It reports its lifecycle through `status`: `IDLE`, `PLAYING`, `PAUSED` or `ENDED`.
+`value`, `velocity`, `status` and `finished` say the same with either.
 
-You create a timeline once for a given animation structure, and you can play it multiple times with different starting values or dynamic `keyframes`. To animate a list, use a [`rafGroup`](/en/docs/core-api/group): one tree drives N targets through one clock subscription.
+### The clock
 
-### The Clock: One Frame Loop
-
-Playing timelines subscribe to a **clock**. By default all timelines share one process-wide clock with a single `requestAnimationFrame` loop. Each frame runs three phases over all subscribers: **read**, **update** (compute only) and **commit** (write the DOM and notify listeners). Every timeline on a clock sees the same frame time. See [clock](/en/docs/core-api/clock).
+All values that draw by frames share one [clock](/en/docs/core-api/clock), `ani.clock`, with one `requestAnimationFrame` loop. It runs while something moves and stops with the last motion. Pass `clock` to a value to run it on another one, as [tests](/en/docs/guides/testing) do.
 
 ### Time is in seconds
 
-Every duration, delay and offset in the API is in **seconds**, including the `delay` of `play()`.
+Every duration, delay and offset is in seconds, and a speed is in units per second.
 
-### Reduced Motion
+### Reduced motion
 
-Animations honor the `prefers-reduced-motion` setting by default: a timeline jumps to its end state. Opt out per timeline for essential motion. See [Reduced motion](/en/docs/guides/reduced-motion).
+When the user asks for reduced motion, a value goes to the end of its motion at once. Change this per value with `reducedMotion`. See [Reduced motion](/en/docs/guides/reduced-motion).
 
-### Ownership
+### Types
 
-Whoever creates a timeline or state machine owns it and releases it with `dispose()`. Playing timelines stay on the clock until they end or are disposed. See [Large-scale usage](/en/docs/guides/performance).
-
-### End-to-End Type Safety
-
-A key feature of the library is its **strong generic type system**. When you create the first `ani` node in a tree with a specific data shape (e.g., `{ x: number, opacity: number }`), the TypeScript compiler enforces that all subsequent nodes in that same tree operate on a compatible shape.
+The numbers you start from decide what a value accepts. A key it does not have, or a motion of another shape, is a type error.
 
 ```ts
-import * as a from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core/next";
 
-// The shape { x: number } is inferred from the first `ani` node.
-const myAnimation = a.sequence([
-    a.ani({ to: { x: 100 }, duration: 1 }),
-    // This would cause a TypeScript error because `y` is not in the shape.
-    // a.ani({ to: { y: 50 }, duration: 1 }),
-]);
+const card = ani.value({ opacity: 0 });
+card.to({ opacity: 1 });
+
+const slide = ani.to({ translateX: 100 });
+// @ts-expect-error card has no translateX
+const play = () => card.to(slide);
 ```
 
-This catches a large class of runtime errors at compile time, making your animations more robust and easier to refactor with confidence. Input that the types cannot check, such as a negative duration or a missing `from` key, throws synchronously with a clear message, never later inside a frame.
+What the types cannot see, such as a negative duration, throws where you write it, with a [code](/en/docs/errors) and a message. A call that throws changes nothing.
 
-### Best Practices
+### Related
 
--   **Define Once, Play Many Times:** Treat animation trees as static, reusable definitions. Create them once (e.g., as a module constant) and use a timeline to play them with different `from` values.
--   **Embrace Composition:** Build complex effects by combining simple, single-purpose nodes. A fade and a move should be two separate `ani` nodes inside a `parallel` block, not one giant `ani` node.
--   **Separate Concerns:** Keep your animation definitions separate from your component logic. This makes both easier to read, test, and maintain.
+-   [Getting started](/en/docs/introduction/getting-started) - Install Ani and move something.
+-   [Motion](/en/docs/core-api/motion) - Definitions and how to reuse them.
+-   [Value](/en/docs/core-api/value) - Everything a value can do.

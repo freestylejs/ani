@@ -40,6 +40,26 @@ export function loadSmokeFence(repoRoot: string, page: string): ExtractedFence {
     return found[0] as ExtractedFence
 }
 
+/** The one other example of a page with `contains` in it: a suite asserts what the generic one only plays. */
+export function loadUsageFence(
+    repoRoot: string,
+    page: string,
+    contains: string
+): ExtractedFence {
+    const found = extractFences(
+        repoRoot,
+        page,
+        readFileSync(join(repoRoot, page), 'utf8')
+    ).filter(
+        (fence) => fence.execution === null && fence.source.includes(contains)
+    )
+    if (found.length !== 1)
+        throw new Error(
+            `${page}: expected one example with "${contains}", found ${found.length}`
+        )
+    return found[0] as ExtractedFence
+}
+
 export type Modules = Record<string, unknown>
 
 /**

@@ -1,174 +1,67 @@
 ---
-title: One tree. Every target. Either engine.
-description: A live 36-tile kinetic field — one immutable tree, two realizers, zero rewrites.
+title: One motion, every element, either engine
+description: 36 tiles move by one definition, drawn frame by frame or by the browser.
 ---
 
 import { GroupShowcase } from '@/components/showcase/group_showcase'
 
-<Callout type="info" title="TL;DR">
-    **One description. Thirty-six targets. Two engines.** Toggle **RAF GROUP**
-    and **WAAPI**: the tree, the stagger and the per-target `from` stay
-    identical. Only the realizer changes. No rewrite, no second choreography,
-    no engine-shaped API.
-</Callout>
+One definition moves 36 tiles. **FRAMES** draws them frame by frame, **BROWSER** hands the same motion to the browser. The definition, the stagger and the places the tiles come from stay the same.
 
 <GroupShowcase />
 
-## What the toggle actually proves
+### Try it
 
-The same `tree` is handed to two different execution substrates:
+-   **Replay** scatters the tiles to new places and sends them back.
+-   **Switch the engine.** A new run starts from the same places.
+-   **Pause and resume** with either engine. Both keep the same time.
 
-| | `rafGroup` | `waapiTimeline` |
-| :--- | :--- | :--- |
-| **Runs in** | JavaScript frame loop | browser compositor |
-| **Time** | one shared clock | native timeline |
-| **Targets** | one plan, N style writers | N native animations |
-| **Same tree** | yes | yes |
-| **Same `from` / `stagger`** | yes | yes |
-| **Switch cost** | dispose + bind | compile + play |
+### How it is written
 
-That is the V2 claim in miniature: **the description is the unit of work, not
-the element and not the engine.** The toggle is deliberately boring to watch;
-the tiles land in the same places because the semantics are the same.
+`gather` says how a tile comes home, and when each one starts. `list.set` puts the tiles somewhere else, and `list.to` plays the motion from there. The engine is one option.
 
-## The shape of the win
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-The old shape is element-first: one element, one timeline, one subscription.
-The V2 shape is description-first:
+const COLUMNS = 12;
+const tiles = Array.from({ length: 36 }, () => document.createElement("div"));
 
-```diff
-- const timelines = tiles.map((tile) => {
--     const timeline = a.rafTimeline(tree)
--     timeline.bind(tile)
--     void timeline.play({ from })
--     return timeline
-- })
-+ const group = a.rafGroup(tree, { stagger })
-+ group.bind(tiles)
-+ void group.play({ from: (i) => scatter(i) })
+const HOME = { opacity: 1, scale: 1, translateX: 0, translateY: 0, rotate: 0 };
+
+const gather = ani.stagger(
+  ani.sequence([
+    ani.to({ ...HOME, scale: 1.06 }, ani.curve({ duration: 0.8, ease: "out" })),
+    ani.to(HOME, ani.curve({ duration: 0.45, ease: "inOut" })),
+  ]),
+  (index) => (index % COLUMNS) * 0.022 + Math.floor(index / COLUMNS) * 0.05
+);
+
+const somewhere = () => ({
+  opacity: 0,
+  scale: 0.4,
+  translateX: Math.random() * 200 - 100,
+  translateY: Math.random() * 120 - 60,
+  rotate: Math.random() * 80 - 40,
+});
+
+function play(engine?: typeof ani.browser) {
+  const list = ani.list(HOME, { engine });
+  list.bind(tiles);
+  list.set(somewhere);
+  return { list, timeline: list.to(gather) };
+}
+
+const byFrames = play();
+byFrames.timeline.pause(); // and .play() to go on
+byFrames.list.dispose();
+
+const byTheBrowser = play(ani.browser);
 ```
 
-<Callout type="info" title="Measured, not vibes">
-    In a representative project browser benchmark at N=5,000
-    (`transform` + `opacity`): one `rafGroup` measured **4.1 ms** p95 versus
-    **11.0 ms** for one `rafTimeline` per element. The structural difference is
-    the point: one plan and one clock subscription instead of 5,000. Absolute
-    timings depend on the browser and hardware; run
-    [`pnpm bench:check`](/en/docs/guides/performance) to measure your target
-    environment.
-</Callout>
+A list does for all of its tiles what a value does for one: it has one place on the clock, and one timeline to pause. See [Large-scale usage](/en/docs/guides/performance) for what that costs.
 
-## Read it in three layers
+### Related
 
-- **Description.** `tree` is an immutable `sequence` of two `ani` nodes. It
-  contains no DOM, no values and no time. It can be replayed forever, on any
-  number of targets.
-- **Time.** The RAF realizer subscribes to the shared clock once and evaluates
-  each target at its own local time. WAAPI compiles the same tree to native
-  keyframes; the browser's timeline drives them.
-- **Realization.** `group.bind(tiles)` creates one writer per tile and commits
-  only changed declarations. `waapi.play(tiles, …)` receives the same target
-  list and the same stagger. Same `from` in, same end state out.
-
-The important part is what does **not** change: `tree`, `stagger`, and
-`from(index)` are shared by both engines. The realizer is a deployment target.
-
-## Try it
-
-1. **Replay** seeds a fresh `from(index)` scatter. The tree is not rebuilt.
-2. **Switch engines** mid-run. The new realizer starts a new run from the same
-   tree and the same scatter; the playhead resets, the choreography does not.
-3. **Pause / resume** on either engine. Transport semantics are part of the
-   timeline contract, not the engine.
-
-## The point
-
-Most animation code makes the element the unit of work. Ani makes the
-**description** the unit of work and lets realization fan out. The same tree
-can drive one element, 36 tiles, or 5,000 rows; the cost model is properties
-and distinct target states, not the number of segments in the tree.
-
-This is not a benchmark and not a promise that every target is one evaluation:
-with a stagger, each distinct `(offset, from)` pair gets its own local time.
-What is shared is the plan, the clock subscription, the binding machinery, and
-the semantics. That is enough to stop writing the same choreography once per
-element.
-
-```typescript
-import * as a from '@freestylejs/ani-core'
-
-type Tile = {
-    opacity: number
-    scale: number
-    translateX: number
-    translateY: number
-    rotate: number
-}
-
-const COLS = 12
-const TILE_COUNT = 36
-
-const tree = a.sequence([
-    a.ani({
-        to: { opacity: 1, scale: 1.06, translateX: 0, translateY: 0, rotate: 0 },
-        duration: 0.8,
-        timing: a.timing.easeOut(),
-    }),
-    a.ani({
-        to: { opacity: 1, scale: 1, translateX: 0, translateY: 0, rotate: 0 },
-        duration: 0.45,
-        timing: a.timing.easeInOut(),
-    }),
-])
-
-const stagger = (index: number) =>
-    (index % COLS) * 0.022 + Math.floor(index / COLS) * 0.05
-
-const TAU = Math.PI * 2
-const noise = (index: number, seed: number): number => {
-    const value = Math.sin(index * 12.9898 + seed * 78.233) * 43758.5453
-    return value - Math.floor(value)
-}
-
-const fromFor = (index: number, seed: number): Tile => {
-    const col = index % COLS
-    const row = Math.floor(index / COLS)
-    const angle = noise(index, seed) * TAU
-    const radius = 24 + noise(index + 101, seed) * 92
-    return {
-        opacity: 0,
-        scale: 0.35 + noise(index + 211, seed) * 0.3,
-        translateX: (col - (COLS - 1) / 2) * 6 + Math.cos(angle) * radius,
-        translateY: (row - 1) * 8 + Math.sin(angle) * radius * 0.7,
-        rotate: (noise(index + 307, seed) - 0.5) * 84,
-    }
-}
-
-const tiles = Array.from({ length: TILE_COUNT }, () =>
-    document.createElement('div')
-)
-
-// One tree, realized by the shared RAF clock.
-const group = a.rafGroup(tree, { stagger })
-const unbind = group.bind(tiles)
-void group.play({ from: (index) => fromFor(index, 1) })
-
-// ...or hand the same tree to the browser's timeline instead.
-unbind()
-group.dispose()
-
-const waapi = a.waapiTimeline(tree)
-void waapi.play(tiles, {
-    from: (index) => fromFor(index, 1),
-    stagger,
-    effect: { fill: 'both' }, // hold `from` during the stagger delay
-})
-waapi.dispose()
-```
-
-> **The engine is not the architecture. The tree is.**
-
-- [rafGroup](/en/docs/core-api/group) — one plan, N targets
-- [timeline](/en/docs/core-api/timeline) — the shared timeline representation
-- [clock](/en/docs/core-api/clock) — one frame loop, read → update → commit
-- [timing](/en/docs/core-api/timing) — the easing used above
+-   [List](/en/docs/core-api/list) - Many items by one definition.
+-   [Stagger](/en/docs/core-api/stagger) - Each a little after the one before.
+-   [The browser's engine](/en/docs/core-api/browser) - What `ani.browser` hands over.
+-   [Layout showcase](/en/docs/showcase/layout) - Elements that change size and place.

@@ -1,69 +1,139 @@
 ---
 title: useAni
-description: A reactive composable that updates a Vue ref on each animation frame.
+description: A value of a Vue component that moves without rendering.
 ---
 
-This composable subscribes to a `timeline`'s state and updates a Vue `ref` on each animation frame. It's ideal when animated values need to be read within your component's template or other reactive computations.
+`useAni(initial, options)` makes an [`ani.value`](/en/docs/core-api/value), owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. The component does not render while it moves.
 
 ### Example
 
 ```vue smoke
-<script setup>
-import * as a from "@freestylejs/ani-core";
-import { useAni, useTimeline } from "@freestylejs/ani-vue";
+<script setup lang="ts">
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-vue/next";
+import { ref } from "vue";
 
-// 1. Define the animation structure; the component owns the timeline and disposes it on unmount.
-const myTimeline = useTimeline(() =>
-  a.rafTimeline(a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() }))
-);
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
 
-// 2. Use the composable to get the reactive ref and controller.
-const [value, controller] = useAni(myTimeline, { count: 0 });
-
-// 3. Play the animation.
-function handlePlay() {
-  controller.play({ from: { count: 0 } });
-}
+const isOpen = ref(false);
+const card = useAni(closed, {
+  to: () => (isOpen.value ? open : closed),
+  transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+});
 </script>
 
 <template>
-  <div>
-    <!-- 4. The ref's value is automatically unwrapped in the template. -->
-    <h1>Counter: {{ Math.round(value.count) }}</h1>
-    <button @click="handlePlay">Start</button>
+  <button :ref="card.ref" :style="card.style" @click="isOpen = !isOpen">
+    Card
+  </button>
+</template>
+```
+
+### Say where it goes
+
+`to` is the goal of the component as it is now: values, or any [motion](/en/docs/core-api/motion). Give it as a getter or a ref, and it is asked again whenever what it reads changes. When it says another goal, the value goes there from wherever it is, with the speed it has. The same goal said again does nothing.
+
+`to`, `render` and `parts` follow the state they read. `initial` and the other options are read once. For a goal with a way of its own, write it there: `to: () => (isOpen.value ? ani.to(open, slow) : closed)`.
+
+### What it gives
+
+-   **`card.ref`** shows the value on one element, or on the root element of a component. An element that comes later shows the value as it is then.
+-   **`card.style`** is how the element looks as the component renders, on the server too. Add styles of your own with an array: `:style="[card.style, { color }]"`.
+-   **`card.part(name)`** has a `ref` and a `style` for one of several elements: `v-bind="card.part('shadow')"`.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.timeline(motion)`, `card.stop()`, `card.value`.
+
+### From an event
+
+`card.to(goal)` goes on until `to` says something else. This dot chases the pointer: each move is a new goal, and the spring keeps its speed.
+
+```vue
+<script setup lang="ts">
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-vue/next";
+
+const dot = useAni(
+  { translateX: 0, translateY: 0 },
+  { transition: ani.spring({ duration: 0.4 }) }
+);
+
+const chase = (event: PointerEvent) =>
+  dot.to({ translateX: event.clientX, translateY: event.clientY });
+</script>
+
+<template>
+  <div class="stage" @pointermove="chase">
+    <i :ref="dot.ref" :style="dot.style" class="dot" />
+  </div>
+</template>
+
+<style scoped>
+.stage { height: 400px; }
+.dot { position: fixed; left: 0; top: 0; }
+</style>
+```
+
+### Several elements, one value
+
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may read state: when it changes, they are drawn at once.
+
+```vue
+<script setup lang="ts">
+import { useAni } from "@freestylejs/ani-vue/next";
+
+const card = useAni(
+  { lift: 0 },
+  {
+    render: ({ lift }) => ({ transform: `translateY(${-8 * lift}px)` }),
+    parts: { shadow: ({ lift }) => ({ opacity: lift }) },
+  }
+);
+</script>
+
+<template>
+  <div
+    :ref="card.ref"
+    :style="card.style"
+    @pointerenter="card.to({ lift: 1 })"
+    @pointerleave="card.to({ lift: 0 })"
+  >
+    <i v-bind="card.part('shadow')" />
   </div>
 </template>
 ```
 
-### Usage & Concepts
+### A value as content
 
-#### Overview
+`useAniValue(value, select?)` is a computed ref of what a value says now. Whoever reads it renders when that changes, so select as little as is shown. To move an element, use `ref`.
 
-The `useAni` composable acts as a bridge between the `@freestylejs/ani-core` engine and Vue's reactivity system. It takes a `timeline` instance and an `initialValue`, returning a reactive Vue `ref` that is updated with the latest animation value, alongside the timeline's controller. Vue's reactivity system automatically tracks this `ref` and updates the component whenever its value changes.
+```vue
+<script setup lang="ts">
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni, useAniValue } from "@freestylejs/ani-vue/next";
 
-#### Behavior
+const count = useAni(
+  { n: 0 },
+  { transition: ani.curve({ duration: 5, ease: "linear" }) }
+);
+const shown = useAniValue(count, (v) => Math.round(v.n));
+</script>
 
--   `timeline` may be a timeline or a `Ref` of one; swaps are followed.
--   The value is a `shallowRef`: each frame replaces it as a whole, nothing is deeply proxied. Do not mutate it.
--   The composable subscribes on mount and unsubscribes before unmount, so server rendering retains nothing. See [SSR](/en/docs/guides/ssr).
--   The returned controller follows timeline swaps. The timeline you pass is never disposed.
+<template>
+  <button @click="count.to({ n: 100 })">{{ shown }}</button>
+</template>
+```
 
-#### When to Use
+### An engine of your own
 
--   **Do** use `useAni` when you need the animated values to be part of Vue's reactive system.
--   **Do** use it for animations that affect text content, attributes, or props.
--   **Don't** use `useAni` for high-frequency style updates on a single element. For that, `useAniRef` is a better choice.
+`useAniEngine(create)` owns anything with a `dispose()`, like a [`FrameEngine`](/en/docs/core-api/channels-and-engines) or a clock: it is made once, at setup, and disposed with the component.
 
-### API Reference
+### How long it lives
 
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `timeline` | `RafTimeline<G> \| Ref<RafTimeline<G>>` | The timeline to read. |
-| `initialValue` | `AniGroup<G>` | Value before the timeline has one. |
+A value ends with the component, or with the `effectScope` it was made in: it stops, and a promise of it says `"disposed"`. Outside of both, call `card.dispose()` yourself. On the server nothing moves.
 
-Returns `readonly [value, controller]`: a `Ref<AniGroup<G>>` and the timeline controller.
+### Related
 
-### Related Components
-
--   [`useAniRef`](/en/docs/vue/use-ani-ref) - For performance-critical animations that write directly to the DOM.
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - The core controller that this composable subscribes to.
+-   [`useAniList`](/en/docs/vue/use-ani-list) - The same for the elements of a list.
+-   [Gesture and layout in Vue](/en/docs/recipes/vue) - A card dragged into place.
+-   [Server rendering](/en/docs/guides/ssr), [Testing](/en/docs/guides/testing).
+-   [Reference](/en/docs/reference/vue) - Every name and signature.

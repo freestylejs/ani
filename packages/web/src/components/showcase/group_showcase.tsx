@@ -100,14 +100,14 @@ const FIELD_MASK: CSSProperties = {
 const ENGINES = [
     {
         id: 'raf',
-        label: 'RAF GROUP',
-        aria: 'Use the RAF group engine',
+        label: 'FRAMES',
+        aria: 'Draw every frame on the clock',
         icon: Cpu,
     },
     {
         id: 'waapi',
-        label: 'WAAPI',
-        aria: 'Use the Web Animations API engine',
+        label: 'BROWSER',
+        aria: 'Let the browser draw',
         icon: Zap,
     },
 ] as const
@@ -314,7 +314,7 @@ export function GroupShowcase() {
                             className="h-3 w-px bg-white/15"
                         />
                         <span className="text-cyan-200/90">
-                            {engine === 'raf' ? 'RAF GROUP' : 'WAAPI'}
+                            {engine === 'raf' ? 'FRAMES' : 'BROWSER'}
                         </span>
                     </div>
                 </div>
@@ -435,7 +435,7 @@ export function GroupShowcase() {
                 </div>
 
                 <p className="sr-only" aria-live="polite">
-                    {engine === 'raf' ? 'RAF group' : 'WAAPI'} engine, {phase}
+                    {engine === 'raf' ? 'Frame' : 'Browser'} engine, {phase}
                 </p>
             </div>
 

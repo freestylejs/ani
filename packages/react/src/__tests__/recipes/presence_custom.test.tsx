@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
-// Recipe A8, `AnimatePresence custom` (API.md, guide Presence): `custom` is
+// Recipe A8, `AnimatePresence custom` (guide Presence): `custom` is
 // data, not an exit-variant resolver. Every child reads it through
 // `usePresence().custom`, including a departing child, whose own props are
 // frozen at the render that removed it: the use case is an exit direction that
 // depends on a prop changed in the same render that removed the child.
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
-import { AnimatePresence, usePresence } from '../../layout'
+import { AnimatePresence, usePresence } from '../../next/layout'
 import { act, mount } from '../helpers'
 
 afterEach(() => {
@@ -16,12 +16,8 @@ afterEach(() => {
 })
 
 const fade = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 interface Seen {
@@ -113,12 +109,11 @@ describe('A8 AnimatePresence custom', () => {
     it('the exit motion is the one the child mounted with: custom changes what the child renders, not how the exit runs', async () => {
         const mc = createManualClock()
         const exitTo = (value: number) => ({
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: value },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: value },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         })
         function Row({ target }: { target: number }) {
             // a new motion object every render, with a different exit target

@@ -9,7 +9,7 @@
  * Executable documentation is held to the same rule: a code fence of a `.md` or
  * `.mdx` page under `packages` (the docs content, the package READMEs, the API
  * notes) that follows a pointer is a second, private gesture path that a reader
- * will copy (N-006: the `follow` page once taught one). Prose that names an event
+ * will copy (N-006: a page once taught one). Prose that names an event
  * in backticks is not executable and is not scanned.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -215,7 +215,7 @@ describe('one gesture structure (G-11.1)', () => {
         expect(result.removed).toEqual([])
     })
 
-    it('scans what it says it scans: the docs content, the package READMEs and the follow page', () => {
+    it('scans what it says it scans: the docs content, the package READMEs and the page that teaches a drag', () => {
         const docs = [...files.keys()].filter(
             (p) => isDoc(p) && !isChangelog(p)
         )
@@ -223,7 +223,7 @@ describe('one gesture structure (G-11.1)', () => {
             docs.some((p) => p.startsWith('packages/web/content/docs/'))
         ).toBe(true)
         expect(docs).toContain('packages/gesture/README.md')
-        expect(docs).toContain('packages/web/content/docs/core-api/follow.mdx')
+        expect(docs).toContain('packages/web/content/docs/core-api/value.mdx')
         // every exclusion names a file that exists, with a reason
         for (const [path, reason] of Object.entries(DOC_EXCLUSIONS)) {
             expect(files.has(path), path).toBe(true)
@@ -328,7 +328,7 @@ describe('one gesture structure (G-11.1)', () => {
     })
 })
 
-/** The `follow` page's drag example as published before N-006: private drag state and its own velocity. */
+/** A drag example as a page published it before N-006: private drag state and its own velocity. */
 const OLD_FOLLOW_EXAMPLE = [
     '---',
     'title: follow',
@@ -358,11 +358,11 @@ const OLD_FOLLOW_EXAMPLE = [
 ].join('\n')
 
 describe('executable documentation is gated like source (N-006)', () => {
-    const PAGE = 'packages/web/content/docs/core-api/follow.mdx'
+    const PAGE = 'packages/web/content/docs/core-api/value.mdx'
     const scanOne = (path: string, text: string) =>
         scanFiles(new Map([[path, text]]))
 
-    it('named mutation: the old follow example, a private drag with its own velocity, fails the gate', () => {
+    it('named mutation: that example, a private drag with its own velocity, fails the gate', () => {
         const result = scanOne(PAGE, OLD_FOLLOW_EXAMPLE)
         expect(result.following).toEqual([
             `${PAGE}: element.addEventListener("pointerup", () => {`,
@@ -387,7 +387,7 @@ describe('executable documentation is gated like source (N-006)', () => {
         for (const path of [
             'packages/react/README.md',
             'packages/gesture/README.md',
-            'packages/react/src/API.md',
+            'packages/solid/src/API.md',
         ])
             expect(scanOne(path, fenced).following, path).toHaveLength(1)
         const prose =

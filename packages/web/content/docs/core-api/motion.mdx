@@ -1,0 +1,172 @@
+---
+title: motion
+description: A motion is a plain value that says where numbers go, how and in what order. Write it once, put it together with others, use it anywhere.
+---
+
+A **motion** says where some numbers go, how they get there and in what order. It knows no element, no clock and no playing. A [value](/en/docs/core-api/value) or a [list](/en/docs/core-api/list) plays it.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const enter = ani.sequence([
+  ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4, bounce: 0.2 })),
+  ani.delay(0.1),
+  ani.to({ scale: 1.1 }, ani.curve({ duration: 0.2, ease: "out" })),
+]);
+
+const card = ani.value({ opacity: 0, translateY: 24, scale: 1 });
+card.bind(element);
+card.to(enter);
+```
+
+### Values stand for a motion
+
+`{ opacity: 1 }` is `ani.to({ opacity: 1 })`. Write the values alone where the step needs no way of its own.
+
+A key may hold a motion too, so each key can go its own way:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ opacity: 0, translateY: 24, zIndex: 0 });
+
+card.to({
+  opacity: ani.to(1, ani.curve({ duration: 0.2 })),
+  translateY: 0,
+  zIndex: ani.set(1),
+});
+```
+
+### Put motions together
+
+Every builder takes motions and gives a motion, so any of them fits in any other. All times are in seconds.
+
+| Builder | What it says |
+| :--- | :--- |
+| `ani.to(values, transition?)` | Go there. |
+| `ani.set(values)` | Be there, at once. |
+| [`ani.delay(seconds, motion?)`](/en/docs/core-api/delay) | Wait. |
+| [`ani.sequence([...])`](/en/docs/core-api/sequence) | One after another. |
+| [`ani.parallel([...])`](/en/docs/core-api/parallel) | All at once. |
+| [`ani.stagger(motion, seconds)`](/en/docs/core-api/stagger) | Each a little after the one before. |
+| [`ani.loop(motion, times?)`](/en/docs/core-api/loop) | Again and again. |
+
+### How a step moves
+
+A step moves by the first of these that is written:
+
+1. its own [transition](/en/docs/core-api/transition), as in `ani.to(1, ani.spring())`;
+2. the one of the closest `ani.to(motion, transition)` around it;
+3. the one given to `card.to(motion, transition)`;
+4. the `transition` of the value;
+5. `ani.spring()`.
+
+So `ani.to` around a group sets the way of every step in it that names none:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const quick = ani.curve({ duration: 0.15, ease: "out" });
+
+const nudge = ani.to(
+  ani.sequence([{ translateX: 8 }, { translateX: -8 }, { translateX: 0 }]),
+  quick
+);
+
+ani.value({ translateX: 0 }).to(nudge);
+```
+
+### Reuse
+
+A motion never changes and holds nothing of who plays it. Keep it in a constant, and let any number of values play it.
+
+**A motion that takes arguments is a function.** This is how one motion serves many distances, colors or sizes:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const overshoot = (past: number, end: number) =>
+  ani.sequence([
+    ani.to({ translateY: past }, ani.curve({ duration: 0.3, ease: "out" })),
+    { translateY: end },
+  ]);
+
+const sheet = ani.value({ translateY: 200 });
+sheet.to(overshoot(-30, 0));
+```
+
+**A motion of bare numbers fits any key.** It names no key, so the key it is written under says what moves:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const pop = (peak: number) =>
+  ani.sequence([ani.to(peak, ani.curve({ duration: 0.1 })), 1]);
+
+const badge = ani.value({ scale: 1, opacity: 0.6 });
+badge.to({ scale: pop(1.2), opacity: ani.delay(0.1, pop(0.8)) });
+```
+
+**Small motions of different keys spread into one:** `{ ...fade, ...rise }`.
+
+### States
+
+A state is a named object of values, and to change state is to go there. The value keeps its speed, so a state may change halfway to another.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const POSES = {
+  rest: { scale: 1, opacity: 0.7 },
+  hover: { scale: 1.05, opacity: 1 },
+  pressed: { scale: 0.96, opacity: 1 },
+};
+
+const button = ani.value(POSES.rest);
+const go = (state: keyof typeof POSES) => button.to(POSES[state]);
+
+go("hover");
+go("pressed");
+```
+
+Where a state needs more than one step, let its entry be a motion: `{ open: ani.sequence([...]) }`. Which state it is in is the application's to keep, beside the rest of its state.
+
+### Where it starts
+
+A motion starts from wherever the value is. To start from a fixed place each time, begin with `ani.set`:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const flash = ani.sequence([
+  ani.set({ opacity: 0 }),
+  ani.to({ opacity: 1 }, ani.curve({ duration: 0.3 })),
+]);
+
+ani.value({ opacity: 1 }).to(flash);
+```
+
+### What is checked
+
+-   A motion is checked and copied where it is written: a bad number throws there, and a later change of the object you gave changes nothing.
+-   A key the value does not have, or a text where it holds a number, throws when a value is given the motion, before anything moves.
+-   A key that is `undefined` names nothing.
+-   TypeScript knows the keys a motion moves. `Motion<{ opacity: number }>` fits every value that has at least `opacity`.
+
+### API
+
+| Name | Type | Description |
+| :--- | :--- | :--- |
+| `ani.to(target, transition?)` | `Motion` | `target`: a number, a text, an array of numbers, an object of them, or a motion. |
+| `ani.set(values)` | `Motion` | The same targets, but no motion. |
+| `Motion<V>` | type | A motion of the values `V`. |
+| `EachMotion<V>` | type | A motion for the items of a list: what holds an `ani.stagger(motion, seconds)`. |
+| `Goal<G>` | type | What `to` takes: some keys of `G`, each a value or a motion, or a motion of `G`. |
+
+### Related
+
+-   [`value`](/en/docs/core-api/value) - Plays a motion.
+-   [`transition`](/en/docs/core-api/transition) - `ani.spring` and `ani.curve`.
+-   [`keyframes`](/en/docs/core-api/keyframes) - A motion as frames for the browser.

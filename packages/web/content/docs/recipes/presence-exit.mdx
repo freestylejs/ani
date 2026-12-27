@@ -1,26 +1,34 @@
 ---
-title: A presence exit on the group clock
-description: A hand-written exit is released by its watchdog on the clock of the layout group, not by wall time.
+title: An exit of your own
+description: Keep an element until an exit you run yourself has ended, with a limit on the group's clock.
 ---
 
 {/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
 
-A hand-written exit reports through `usePresenceControl`; its watchdog is `maxExit` seconds of the group's clock, so a stuck exit cannot pin the DOM. It follows the clock's `timeScale` and pause like every other motion of the group; wall time never releases it.
+For most exits, [`usePresence`](/en/docs/guides/layout-presence) moves the element. When something else does, such as a CSS transition, use `usePresenceControl`: `isPresent` says that the element should leave, and `safeToRemove()` says that it has.
+
+An exit that never says so cannot stay for ever: `maxExit` seconds after it began, the element goes. Those seconds are the clock's of the `LayoutGroup`: they pass at half pace when it runs at half speed, and stand still while it is paused.
 
 ```tsx title="presence-exit.tsx" recipe
-import { AnimatePresence, LayoutGroup, usePresenceControl } from '@freestylejs/ani-react/layout'
+import {
+  AnimatePresence,
+  LayoutGroup,
+  usePresenceControl,
+} from '@freestylejs/ani-react/next/layout'
 
 function Dialog() {
   const { isPresent, safeToRemove } = usePresenceControl({ maxExit: 0.5 })
-  // animate your own exit while `isPresent` is false, then call `safeToRemove()`
+  // your CSS fades `[data-leaving="true"]`
   return <div data-dialog data-leaving={!isPresent} onTransitionEnd={safeToRemove} />
 }
 
 export function Screen({ open }: { open: boolean }) {
   return (
     <LayoutGroup>
-      <AnimatePresence initial={false}>{open ? <Dialog key="dialog" /> : null}</AnimatePresence>
+      <AnimatePresence>{open ? <Dialog key="dialog" /> : null}</AnimatePresence>
     </LayoutGroup>
   )
 }
 ```
+
+Without `maxExit` the limit is 10 seconds; `Infinity` takes it away.

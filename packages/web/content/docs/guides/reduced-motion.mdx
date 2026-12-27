@@ -1,132 +1,117 @@
 ---
 title: Reduced motion
-description: Ani honors prefers-reduced-motion by default. Pick a policy per timeline and test it deterministically.
+description: Ani follows prefers-reduced-motion by default. Choose per value what happens then, and test it.
 ---
 
-Some people get sick from large movement. They turn on **reduce motion** in their operating system, and browsers report it as `prefers-reduced-motion: reduce`. Ani honors it by default for every timeline type: `rafTimeline`, `waapiTimeline`, `rafGroup`, `follow` and the timelines that `createStates` creates. Only `drive()` does not read the preference: the user controls a driven run directly.
+Some people get sick from large movement. They turn on **reduce motion** in their system, and browsers report it as `prefers-reduced-motion: reduce`. Every value follows it by default.
 
 ### The default
 
-When the preference is on, animations **jump** by default: `play()` or `set()` validates as usual, then the run completes at its final values.
+A motion that starts while the preference is on is at its end at once. The element is drawn there, listeners are told once, and `finished` says `'ended'`. An endless loop stops at the end of its first turn.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-const timeline = a.rafTimeline(
-  a.ani({ to: { opacity: 1 }, duration: 1 }),
-);
+const card = ani.value({ opacity: 0, translateY: 24 });
+card.bind(document.createElement("div"));
 
-const result = await timeline.play({ from: { opacity: 0 } });
-// result === 'ended', timeline.status === 'ENDED', value is { opacity: 1 }
+// with reduced motion: there at once
+card.to({ opacity: 1, translateY: 0 });
 ```
 
-Bound targets are written, `onUpdate` listeners are notified once, and the clock is never subscribed (or unsubscribed immediately). With `repeat`, the value is the end of the last run; with `repeat: Infinity`, the end of one run.
+The preference is read when a motion starts, so a change counts from the next one.
 
-The preference comes from the clock: by default it follows `matchMedia('(prefers-reduced-motion: reduce)')` live (and is `false` where `matchMedia` does not exist, such as on the server). It is read **once when the run starts** (`play()`, `set()`, `transitionTo()`), so a change affects the next run and never one that is already running.
+A value that follows an input with `scrub` is not affected: the user moves it.
 
-### Timeline types and options
+### Choose per value
 
-Set a policy with the `reducedMotion` option on each timeline type:
-
--   **`rafTimeline(node, { reducedMotion? })`**:
-    -   `'jump'` (default): completes at once in its end state and resolves `'ended'`. Endless runs pause at the end of their first iteration.
-    -   `{ maxDuration }`: a run longer than `maxDuration` seconds plays faster so it takes `maxDuration`.
-    -   `'ignore'`: animates normally.
--   **`waapiTimeline(node, { reducedMotion? })`**:
-    -   `'jump'` (default): finishes immediately.
-    -   `{ maxDuration }`: raises `playbackRate` to `duration / maxDuration`.
-    -   `'ignore'`: animates normally.
--   **`rafGroup(node, { reducedMotion? })`**:
-    -   `'jump'` (default): finishes every target (stagger included) in one frame at its final values and resolves `'ended'`. Endless runs pause at the end of their first iteration.
-    -   `{ maxDuration }`: compresses the whole group run, stagger included, to at most `maxDuration` seconds.
-    -   `'ignore'`: animates normally.
--   **`follow(initial, { reducedMotion? })`**:
-    -   `'jump'` (default): while reduced motion is on, `set()` reaches the target on the next frame with zero velocity, notifies once, and resolves `'ended'`.
-    -   `'ignore'`: springs toward the target normally.
-    -   `{ maxDuration }` is rejected (`TypeError`, a spring has no duration).
--   **`createStates({ states, ..., reducedMotion? })`**:
-    -   Forwarded to every state's timeline (`'jump'` default, `{ maxDuration }`, `'ignore'`).
-
-### Policies
-
-| Policy | Behavior |
+| `reducedMotion` | What happens |
 | :--- | :--- |
-| `'jump'` (default) | Every run completes at once in its end state (on the next frame for `follow`). |
-| `{ maxDuration }` | A run longer than `maxDuration` seconds plays faster so it takes `maxDuration`. Shorter runs are untouched. |
-| `'ignore'` | Unchanged behavior. |
+| `'jump'` (default) | A motion is at its end at once. |
+| `{ maxDuration }` | A motion that is written longer than `maxDuration` seconds plays faster, so that its steps fit. A shorter one, and an endless one, play as they are. |
+| `'ignore'` | Nothing changes. |
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-const node = a.ani({ to: { opacity: 1 }, duration: 1 });
-
-// Keep a short, gentle transition instead of an instant change.
-const panel = a.rafTimeline(node, { reducedMotion: { maxDuration: 0.2 } });
-
-// A 1 s run plays 5x faster. `panel.duration` still reports 1.
+// a short fade in place of a jump
+const panel = ani.value({ opacity: 0 }, { reducedMotion: { maxDuration: 0.2 } });
+panel.to({ opacity: 1 }, ani.curve({ duration: 1 })); // takes 0.2 s
 ```
 
-`maxDuration` must be finite and greater than 0: another number makes the constructor throw a `RangeError`, a value that is not a number a `TypeError`.
+A spring takes up the `duration` it says and settles a little later. `{ maxDuration }` counts the first, so a spring still settles after it. `timeline.duration` keeps saying the length as it is written.
 
-On `waapiTimeline` the same options apply, and `clock` only provides the preference (it defaults to the shared clock):
+`useAni` and `useAniList` take the same option.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+### Give it another motion
 
-const node = a.ani({ to: { opacity: 1 }, duration: 1 });
-const line = a.waapiTimeline(node, { reducedMotion: "jump" });
+Often the best answer is a motion without movement. `ani.clock.reducedMotion` says what the preference is now:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const slide = ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4 }));
+const fade = ani.sequence([
+  ani.set({ translateY: 0 }),
+  ani.to({ opacity: 1 }, ani.curve({ duration: 0.2 })),
+]);
+
+const card = ani.value({ opacity: 0, translateY: 24 }, { reducedMotion: "ignore" });
+card.to(ani.clock.reducedMotion ? fade : slide);
 ```
-
-`'jump'` creates the animations and finishes them immediately. `{ maxDuration }` raises each animation's `playbackRate` to `duration / maxDuration`.
 
 ### When to use `'ignore'`
 
-Reduced motion is about decorative movement. Keep `'ignore'` for motion that carries information: a progress indicator, a loading spinner that proves the app is alive, a timer, a drag that follows the pointer.
+Keep motion that says something: a spinner that shows the app is alive, a progress bar, a timer.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts live
+import { ani } from "@freestylejs/ani-core/next";
 
-const spinner = a.rafTimeline(
-  a.ani({ to: { rotate: 360 }, duration: 1 }),
-  { reducedMotion: "ignore" }
-);
+const turn = ani.sequence([
+  ani.set({ rotate: 0 }),
+  ani.to({ rotate: 360 }, ani.curve({ duration: 1, ease: "linear" })),
+]);
+
+const spinner = ani.value({ rotate: 0 }, { reducedMotion: "ignore" });
+spinner.to(ani.loop(turn));
 ```
 
-### Choosing the preference source
+### Where the preference comes from
 
-Pass `reducedMotion` to `createClock` to override the system value. Timelines and machines that use that clock (`{ clock }`) follow it:
+The [clock](/en/docs/core-api/clock) of a value says it. The shared one follows the system, live. A clock of your own can say something else, such as a setting in your app:
 
-```typescript
+```ts
 import { createClock } from "@freestylejs/ani-core";
 
-createClock({ reducedMotion: "system" }); // default
-createClock({ reducedMotion: true }); // force on, e.g. an in-app setting
-createClock({ reducedMotion: false }); // never reduce, whatever the system says
-createClock({ reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)") });
+createClock({ reducedMotion: "system" }); // the default
+createClock({ reducedMotion: true }); // always on
+createClock({ reducedMotion: false }); // always off
+createClock({ reducedMotion: { matches: true } }); // any object with `matches`, read live
 ```
 
-An object with a boolean `matches` is read live. `clock.reducedMotion` returns the current effective value. A custom clock that has no `reducedMotion` member reports `false`.
+Where there is no `matchMedia`, as on a server, the preference is off.
 
-### Testing
+### Test it
 
-`createManualClock` takes `reducedMotion` (default `false`) and exposes `setReducedMotion`:
+`createManualClock` starts with the preference off. `setReducedMotion` turns it on.
 
-```typescript
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 import { createManualClock } from "@freestylejs/ani-core/testing";
 import { expect, it } from "vitest";
 
-it("jumps when reduced motion is on", async () => {
-  const node = a.ani({ to: { opacity: 1 }, duration: 1 });
-  const manual = createManualClock();
-  const timeline = a.rafTimeline(node, { clock: manual.clock });
+it("jumps when reduced motion is on", () => {
+  const manual = createManualClock({ reducedMotion: true });
+  const card = ani.value({ opacity: 0 }, { clock: manual.clock });
 
-  manual.setReducedMotion(true);
+  card.to({ opacity: 1 });
 
-  await expect(timeline.play({ from: { opacity: 0 } })).resolves.toBe("ended");
-  expect(timeline.value).toEqual({ opacity: 1 });
-  expect(manual.clock.size).toBe(0);
+  expect(card.value).toEqual({ opacity: 1 });
+  expect(card.status).toBe("IDLE");
 });
 ```
 
-Flip the preference between plays to test both paths with the same timeline. See [Testing](/en/docs/guides/testing) for the rest of the manual clock.
+### Related
+
+-   [Testing](/en/docs/guides/testing) - The rest of the manual clock.
+-   [Layout](/en/docs/guides/layout) - Layout groups have a `reducedMotion` option too.

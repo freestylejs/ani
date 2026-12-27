@@ -121,7 +121,7 @@ describe('P8-E: every published fence has a consumer', () => {
                 consumerOf(fence),
                 (count.get(consumerOf(fence)) ?? 0) + 1
             )
-        expect(fences.length).toBeGreaterThan(200)
+        expect(fences.length).toBeGreaterThan(150)
         // no usage fence is left to the type checker alone
         for (const kind of [
             'react',

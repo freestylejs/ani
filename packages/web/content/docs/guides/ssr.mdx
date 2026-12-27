@@ -1,59 +1,70 @@
 ---
 title: Server rendering (SSR)
-description: What runs on the server, what does not, and how the initial style reaches the first paint.
+description: What the server sends, and how a value takes over in the browser.
 ---
 
-Ani can be imported and rendered on the server without a DOM. Nothing animates there, and nothing leaks.
+Every package can be imported and rendered without a DOM. The server sends each element with the style its value starts with, so the first paint is already right.
 
-### What is safe on the server
+### In a component
 
--   **Importing** any package. No module touches `window` or `document` at import time.
--   **Creating** animation trees, timelines, `createStates` machines and clocks.
--   **Calling `play()` and `transitionTo()`.** The shared clock finds no frame source (`requestAnimationFrame`) and `subscribe` becomes a **silent no-op**: it does not throw and does **not retain** the timeline. The timeline holds its starting value but never advances.
--   **Rendering with the bindings.** `useAni`, `useAniRef`, `useAniGroup`, `useAniStates` and `useFollow` (and the Vue and Svelte equivalents, and `useAni` and `useAniList` of Solid) render with their initial values. They subscribe to timelines only after mount, so a server-rendered tree retains no subscriptions.
--   **Reduced motion.** Without `matchMedia` the preference is off on the server. See [Reduced motion](/en/docs/guides/reduced-motion).
-
-### What needs the browser
-
--   [`waapiTimeline`](/en/docs/core-api/timeline) (`play` needs `KeyframeEffect` and `document.timeline`). Call it in a client-only effect.
--   `bind(element)` on a timeline, group or follower. The bindings call it on mount.
-
-### Initial styles and hydration
-
-The element bindings (`useAniRef`, `useAniGroup`, `useAniStates`, `useFollow` and their equivalents) return a `style` built from the initial value (`initialValue`, or `initial` for `useFollow`). **Render it on the element**, and the server HTML already contains the starting style, so the first paint shows the initial value instead of an unstyled element.
+Render the `style` that `useAni` gives. It is on the element in the HTML of the server, and the value takes over from there.
 
 ```tsx
-import * as a from "@freestylejs/ani-core";
-import { useAniRef, useTimeline } from "@freestylejs/ani-react";
+import { useAni } from "@freestylejs/ani-react/next";
+
+const below = { opacity: 0, translateY: 20 };
+const there = { opacity: 1, translateY: 0 };
 
 export function Card() {
-  const timeline = useTimeline(() =>
-    a.rafTimeline(
-      a.ani({ to: { opacity: 1, translateY: 0 }, duration: 0.4 })
-    )
-  );
-  const { ref, style } = useAniRef(timeline, {
-    initialValue: { opacity: 0, translateY: 20 },
-  });
+  // the server sends opacity 0 and translateY(20px); the browser moves it to `there`
+  const card = useAni(below, { to: there });
 
-  // `style` is rendered on the server: opacity 0 and translateY(20px)
-  return <div ref={ref} style={style} />;
+  return <article ref={card.ref} style={card.style} />;
 }
 ```
 
-After mount, `ref` binds the element to the timeline, and the core writes every frame. The client renders the same `style`, so hydration does not mismatch, and re-rendering never resets an animated style.
+`style` stays as it was first given, so hydration finds what it expects and a later render does not undo a motion. `useAniList` has `style(i)`, and a part has a style of its own.
 
--   **Vue:** `:style="style"`. **Solid:** `style={card.style}` of [`useAni`](/en/docs/solid/use-ani). **Svelte:** `{style}`, a CSS declaration string.
--   Without `initialValue`, `style` is `undefined` and the server renders no animated style.
--   Without a binding, build the same object with `createStyleSheet(values, resolver?)` from `@freestylejs/ani-core/adapter`. See [Styles & Building Bindings](/en/docs/core-api/advanced/building-bindings).
+| | How to write it |
+| :--- | :--- |
+| React, Vue | `style={card.style}`, `:style="card.style"` |
+| Svelte | `style={card.style}`, a text |
+| Solid | `style={card.style}` |
 
-### Rules for your own code
+An element that should not enter starts where it goes:
 
--   Do not call `play()` during render. Start animations in an effect, `onMounted` or `onMount`.
--   Do not rely on animation callbacks (`onUpdate`) firing on the server.
--   Test your components in a `node` environment to catch accidental DOM access. See [Testing](/en/docs/guides/testing).
+```tsx
+import { useAni } from "@freestylejs/ani-react/next";
 
-### Related Components
+const closed = { opacity: 0, translateY: 20 };
+const open = { opacity: 1, translateY: 0 };
 
--   [`clock`](/en/docs/core-api/clock) - Why `subscribe` is a no-op without a frame source.
--   [Testing](/en/docs/guides/testing) - Run the same components deterministically.
+export function Panel({ isOpen }: { isOpen: boolean }) {
+  // the first render says both, so nothing moves until `isOpen` changes
+  const panel = useAni(isOpen ? open : closed, { to: isOpen ? open : closed });
+
+  return <section ref={panel.ref} style={panel.style} />;
+}
+```
+
+### What runs on the server
+
+-   **Definitions and values.** `ani.to(...)`, `ani.value(...)` and `ani.list(...)` need no DOM.
+-   **`to` of a component.** The bindings send a value only once it is mounted. On the server it stays at its start.
+-   **The clock.** Without `requestAnimationFrame` it runs no frame and keeps nothing: `clock.size` stays 0.
+-   **Reduced motion.** Without `matchMedia` the preference is off. The browser looks again when a motion starts.
+
+### What needs the browser
+
+-   `bind`. The `ref` of a component calls it.
+-   A motion with `engine: ani.browser`. Creating such a value is fine.
+-   Your own calls of `card.to(...)`. Make them in an event handler, an effect, `onMounted` or `onMount`, not while a component renders. A value on the server does not move by frames, so its `finished` would never come.
+
+### Without a framework
+
+`ani.keyframes(motion)` works on a server too. It gives the styles of a motion, frame by frame, to write into a page. See [Keyframes](/en/docs/core-api/keyframes).
+
+### Related
+
+-   [Testing](/en/docs/guides/testing) - Render components in a `node` environment to find a call that needs the DOM.
+-   [Reduced motion](/en/docs/guides/reduced-motion) - What the browser does then.

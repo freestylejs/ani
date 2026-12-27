@@ -1,67 +1,131 @@
 ---
 title: useAni
-description: A reactive hook that syncs an animation's state with a component's render cycle.
+description: A value of a React component that moves without rendering.
 ---
 
-This hook subscribes to a `timeline`'s state and triggers a component re-render on each animation frame, making it ideal for animations that drive UI content.
+`useAni(initial, options)` makes an [`ani.value`](/en/docs/core-api/value), owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. The component does not render while it moves.
 
 ### Example
 
 ```tsx smoke
-import * as a from "@freestylejs/ani-core";
-import { useAni, useTimeline } from "@freestylejs/ani-react";
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-react/next";
+import { useState } from "react";
 
-const Counter = () => {
-  // 1. Own a timeline for the lifetime of the component.
-  const myTimeline = useTimeline(() =>
-    a.rafTimeline(a.ani({ to: { count: 100 }, duration: 5 }))
-  );
+const closed = { opacity: 0.4, translateY: 24 };
+const open = { opacity: 1, translateY: 0 };
+const soft = ani.spring({ duration: 0.4, bounce: 0.2 });
 
-  // 2. Use the hook to get the reactive value and the controller.
-  const [value, controller] = useAni(myTimeline, { count: 0 });
+export function Card() {
+  const [isOpen, setOpen] = useState(false);
+  const card = useAni(closed, { to: isOpen ? open : closed, transition: soft });
 
-  // 3. The component re-renders on each frame, updating the display.
   return (
-    <div>
-      <h1>Counter: {Math.round(value.count)}</h1>
-      <button onClick={() => controller.play({ from: { count: 0 } })}>
-        Start
-      </button>
-    </div>
+    <button ref={card.ref} style={card.style} onClick={() => setOpen(!isOpen)}>
+      Card
+    </button>
   );
-};
+}
 ```
 
-### Usage & Concepts
+### Say where it goes
 
-#### Overview
+`to` is the goal of the component as it is now: values, or any [motion](/en/docs/core-api/motion). When a render says another goal, the value goes there from wherever it is, with the speed it has. The same goal said again does nothing. Goals are compared by content, so write them in line if you like.
 
-The `useAni` hook acts as a bridge between the `@freestylejs/ani-core` engine and React's render cycle. It uses React's `useSyncExternalStore` internally to efficiently subscribe to the external animation state. On each frame, it provides the updated animation value, triggering a re-render.
+`to`, `transition`, `render` and `parts` follow every render. `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
 
-#### Behavior
+### What it gives
 
--   `initialValue` is read on the **first render only**. It is the value shown until the timeline produces one, and the value rendered on the server.
--   The hook follows `timeline` identity changes: it unsubscribes from the old timeline and shows the new timeline's current value.
--   The returned controller is stable per `timeline`.
--   It subscribes after mount, so server rendering retains nothing. See [SSR](/en/docs/guides/ssr).
--   It never disposes the timeline you pass.
+-   **`card.ref`** shows the value on one element. An element that comes later shows the value as it is then.
+-   **`card.style`** is how the element looks before anything moves, on the server too. Spread it to add styles of your own.
+-   **`card.part(name)`** has a `ref` and a `style` for one of several elements.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.timeline(motion)`, `card.stop()`, `card.value`.
 
-#### When to Use
+### From an event
 
--   **Do** use `useAni` when the animated values need to be part of React's state and render flow.
--   **Do** use it for animations that affect text content, attributes, or props of other components.
--   **Don't** use `useAni` for high-frequency style updates (like `transform` or `opacity`). Use `useAniRef` for those cases to avoid performance overhead.
+Call `card.to(goal)` in an event or an effect, never while rendering. It goes on until a render says another `to`. This dot chases the pointer: each move is a new goal, and the spring keeps its speed.
 
-### API Reference
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni } from "@freestylejs/ani-react/next";
 
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `timeline` | `RafTimeline<G>` | The timeline to read. |
-| `initialValue` | `AniGroup<G>` | Value before the timeline has one (first render only). |
+export function Chaser() {
+  const dot = useAni(
+    { translateX: 0, translateY: 0 },
+    { transition: ani.spring({ duration: 0.4 }) }
+  );
 
-Returns `readonly [value, controller]`: the current `AniGroup<G>` and a stable `RafTimeline<G>` controller.
+  return (
+    <div
+      style={{ height: 400 }}
+      onPointerMove={(event) =>
+        dot.to({ translateX: event.clientX, translateY: event.clientY })
+      }
+    >
+      <i ref={dot.ref} style={{ position: "fixed", left: 0, top: 0, ...dot.style }} />
+    </div>
+  );
+}
+```
 
-### Related Components
+### Several elements, one value
 
--   [`useAniRef`](/en/docs/react/use-ani-ref) - For performance-critical animations that write directly to the DOM.
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - The core controller that this hook subscribes to.
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may use what the component knows: when a render says something else, it is drawn at once.
+
+```tsx
+import { useAni } from "@freestylejs/ani-react/next";
+
+export function Lifted() {
+  const card = useAni(
+    { lift: 0 },
+    {
+      render: ({ lift }) => ({ transform: `translateY(${-8 * lift}px)` }),
+      parts: { shadow: ({ lift }) => ({ opacity: lift }) },
+    }
+  );
+
+  return (
+    <div
+      ref={card.ref}
+      style={card.style}
+      onPointerEnter={() => card.to({ lift: 1 })}
+      onPointerLeave={() => card.to({ lift: 0 })}
+    >
+      <i {...card.part("shadow")} />
+    </div>
+  );
+}
+```
+
+### A value as content
+
+`useAniValue(value, select?)` is what a value says now. The component renders when that changes, so select as little as is shown. To move an element, use `ref`.
+
+```tsx
+import { ani } from "@freestylejs/ani-core/next";
+import { useAni, useAniValue } from "@freestylejs/ani-react/next";
+
+const steady = ani.curve({ duration: 5, ease: "linear" });
+
+export function Counter() {
+  const count = useAni({ n: 0 }, { transition: steady });
+  const shown = useAniValue(count, (v) => Math.round(v.n));
+
+  return <button onClick={() => count.to({ n: 100 })}>{shown}</button>;
+}
+```
+
+### An engine of your own
+
+`useAniEngine(create, deps?)` owns anything with a `dispose()`, like a [`FrameEngine`](/en/docs/core-api/channels-and-engines) or a clock: it is made once, and again when `deps` change. React may throw a render away and never tell, so `create` only makes the object. Start it in an event, an effect or a `ref`.
+
+### How long it lives
+
+The value is made with the first render and disposed right after the component unmounts: a promise of it then says `"disposed"`. `StrictMode` sees one value. A component that React hides for a while (`<Activity>`, a Suspense fallback) comes back with a new value: it starts as `initial` and goes where `to` says.
+
+### Related
+
+-   [`useAniList`](/en/docs/react/use-ani-list) - The same for the elements of a list.
+-   [Layout](/en/docs/guides/layout), [Presence](/en/docs/guides/layout-presence), [Gestures](/en/docs/gesture/input-lifecycle).
+-   [Server rendering](/en/docs/guides/ssr), [Testing](/en/docs/guides/testing).
+-   [Reference](/en/docs/reference/react) - Every name and signature.

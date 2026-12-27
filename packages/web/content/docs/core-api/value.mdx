@@ -1,0 +1,165 @@
+---
+title: value
+description: ani.value holds numbers that move, their speeds, and what draws them. Send it somewhere new at any time and it goes on from where it is.
+---
+
+`ani.value(initial, options?)` is a set of numbers that move. It knows where they are, how fast they go, and which elements show them. `to` sends it to other values.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value(
+  { opacity: 0, translateY: 24 },
+  { transition: ani.spring({ duration: 0.4, bounce: 0.2 }) }
+);
+
+card.bind(element);
+card.to({ opacity: 1, translateY: 0 });
+
+// when the element goes away
+// card.dispose();
+```
+
+### Going somewhere
+
+`card.to(goal)` starts from where the value is **and how fast it moves**, so a new goal halfway never shows a jump or a stop. The goal is some values, or any [motion](/en/docs/core-api/motion).
+
+-   **Each key goes by itself.** A `to` that names `opacity` leaves a `translateY` on its way alone.
+-   **The same goal again** does nothing while the value is going there.
+-   **The second argument** is a [transition](/en/docs/core-api/transition), or `{ transition, velocity }`.
+-   **It gives a [timeline](/en/docs/core-api/timeline)**: `await card.to(goal).finished`.
+
+`target` is where the value is going. Add to it, and quick presses add up:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const list = document.querySelector<HTMLElement>(".list")!;
+const page = ani.value({ translateY: 0 });
+page.bind(list);
+
+window.addEventListener("keydown", (event) => {
+  // three quick presses end 300px away, with no slowdown in between
+  if (event.key === "ArrowDown") {
+    page.to({ translateY: page.target.translateY - 100 });
+  }
+});
+```
+
+### Under a finger
+
+`set` puts the value in place, at rest. `velocity`, in units per second, is the speed it leaves with, in place of the one it has. Together they are a drag and its release:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+import { Pan } from "@freestylejs/ani-gesture";
+
+const element = document.querySelector<HTMLElement>(".card")!;
+const card = ani.value({ translateX: 0 });
+card.bind(element);
+
+const pan = new Pan({
+  onChange: (event) => card.set({ translateX: event.translation.x }),
+  onEnd: (event) =>
+    void card.to({ translateX: 0 }, { velocity: { translateX: event.velocity.x } }),
+  onCancel: () => void card.to({ translateX: 0 }),
+});
+pan.attach(element);
+```
+
+A release goes on from the instant of the last `set`, so the first frame after it neither stalls nor jumps. A curve has no use for a velocity: it always leaves from rest.
+
+### Drawing
+
+`card.bind(element)` draws the value now and on every frame it changes, and returns a function that undoes it. The element keeps the styles it has then.
+
+**Without a function, each key is the style of its name:**
+
+| Key | Written as |
+| :--- | :--- |
+| `translate`, `translateX`, `translateY`, `translateZ` | pixels, in `transform` |
+| `scale`, `scaleX`, `scaleY`, `scaleZ` | a number, in `transform` |
+| `rotate`, `rotateX`, `rotateY`, `rotateZ`, `skew`, `skewX`, `skewY` | degrees, in `transform` |
+| `width`, `height`, `top`, `right`, `bottom`, `left`, `margin`, `padding` and their sides, `borderWidth`, `borderRadius` | pixels |
+| any other, like `opacity`, `zIndex` or `--progress` | the number as it is |
+
+Transform functions are joined in the order of the keys. A style with another unit, or a color, starts from [`ani.length` or `ani.color`](/en/docs/core-api/text).
+
+**With a function, you say the styles.** It gets the values and returns CSS as you would write it on `element.style`, units included. A key can then be any number you like, and one value can draw several elements:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const knob = document.createElement("div");
+const track = document.createElement("div");
+
+const slider = ani.value({ at: 0 });
+
+slider.bind(knob, ({ at }) => ({ transform: `translateX(${at * 200}px)` }));
+slider.bind(track, ({ at }) => ({ "--progress": at, opacity: 0.4 + 0.6 * at }));
+
+slider.to({ at: 1 });
+```
+
+A style the function no longer returns goes back to the page. When something it reads elsewhere changed, like a width after a resize, call `slider.redraw()`.
+
+**Anything that is not a style** is drawn from `onUpdate`: text, an SVG attribute, a canvas.
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const count = ani.value({ n: 0 });
+const output = document.createElement("output");
+
+const off = count.onUpdate(({ value }) => {
+  output.textContent = String(Math.round(value.n));
+});
+
+await count.to({ n: 100 }).finished;
+off();
+```
+
+A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked out, and writes only the styles that changed by something the eye could see (0.001px, 0.0001 of an opacity).
+
+### Options
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `transition` | `Transition` | `ani.spring()` | How it moves where a motion does not say. |
+| `engine` | `Engine` | every frame of the clock | `ani.browser` lets [the browser draw](/en/docs/core-api/browser). |
+| `reducedMotion` | `'jump' \| 'ignore' \| { maxDuration }` | `'jump'` | What a motion does while the user [prefers reduced motion](/en/docs/guides/reduced-motion). |
+| `tolerance` | `{ position?, speed? }`, or one a key | `0.001` each | When a spring counts as settled, in the key's units. |
+| `clock` | `Clock` | `ani.clock` | What moves time on. See [clock](/en/docs/core-api/clock). |
+
+`initial` fixes the keys. Each is a number, an array of numbers (which needs a function to draw it), `ani.color(...)` or `ani.length(...)`.
+
+### Members
+
+| Member | Description |
+| :--- | :--- |
+| `to(goal, how?)` | Goes there. The same as `timeline(goal, how).play()`. |
+| `timeline(motion, how?)` | The same motion as a [timeline](/en/docs/core-api/timeline) that does not play yet. |
+| `scrub(motion, progress)` | [Follows an input](/en/docs/core-api/timeline#follow-an-input) from 0 to 1 in place of the clock. |
+| `set(values)` | Is there, at once and at rest. |
+| `stop()` | Everything stays where it is. |
+| `value`, `velocity` | The numbers now, and their speeds per second. |
+| `target` | Where each key ends up. |
+| `status` | `'PLAYING'` while anything moves, otherwise `'IDLE'`. |
+| `bind(element, render?)` | Draws an element. Returns what undoes it. |
+| `redraw()` | Draws once more. |
+| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. |
+| `dispose()`, `disposed` | Stops for good and lets go of elements and listeners. |
+
+### Errors and lifetime
+
+-   A call that is wrong throws at once and changes nothing: a key that is not there, a number that is not finite. See [Errors](/en/docs/errors).
+-   A function of yours that throws, like a `render` or a listener, is reported as an uncaught error. The motion and everything else go on.
+-   Whoever makes a value disposes it. A value at rest costs nothing: it is not on the clock. The framework bindings, like [`useAni`](/en/docs/react/use-ani), dispose theirs with the component.
+
+### Related
+
+-   [`motion`](/en/docs/core-api/motion) - What a value plays.
+-   [`list`](/en/docs/core-api/list) - Many values that move by one motion.
+-   [Drag and handoff](/en/docs/recipes/drag-and-handoff) - The drag above, in full.

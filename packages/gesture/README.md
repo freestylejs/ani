@@ -3,13 +3,14 @@
 Touch, pen and mouse input for Ani, built for iOS-native feel (see "Evidence" under the defaults):
 one pointer tracker per document, UIKit-equivalent recognizers (`Pan`, `Tap`, `LongPress`, `Pinch`, `Rotation`), one arena that decides who owns each
 finger, `touch-action` ownership that never overrides your CSS, and the kinematics of a release
-(velocity, projection, deceleration, snapping). It moves nothing: feed its numbers to a layout
-drive (`take`, `move`, `release`) or to a core follower.
+(velocity, projection, deceleration, snapping). It moves nothing: give its numbers to an
+element held by layout (`take`, `move`, `release`) or to a value (`ani.value`: `set`, then `to` with a
+`velocity`).
 
 Framework-free and dependency-free: it imports neither `@freestylejs/ani-core` nor
 `@freestylejs/ani-layout`. React uses it through `@freestylejs/ani-react/gesture` (`usePan`,
-`useTap`, `useLongPress`, `usePinch`, `useRotation`); Vue, Svelte and Solid use it directly (see "Other
-frameworks"). The authority for every rule below is [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+`useTap`, `useLongPress`, `usePinch`, `useRotation`), Solid 2 through `@freestylejs/ani-solid/gesture` with
+the same hooks; Vue and Svelte use it directly (see "Other frameworks"). The authority for every rule below is [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 Units: option durations are **seconds** (like core and layout); timestamps (`event.time`,
 `PointerSample.time`) are milliseconds, as the platform's; velocities are per second.
@@ -30,7 +31,7 @@ const group = createLayoutGroup()
 const remove = group.add(card, { layout: true }) // a drive takes registered participants only
 let drive: ReturnType<typeof group.take> | null = null
 
-const follow = (event: { translation: { x: number; y: number } }) => {
+const move = (event: { translation: { x: number; y: number } }) => {
     // the card was taken at `onPress`, so it stays under the finger from the first pixel:
     // `translation` (press-relative, slop included), in client px; convert here if an
     // ancestor of the card is scaled
@@ -45,8 +46,8 @@ const pan = new Pan({
     onPress() {
         drive = group.take(card) // at touch-down: a moving card is caught where it is
     },
-    onBegin: follow,
-    onChange: follow,
+    onBegin: move,
+    onChange: move,
     onEnd(event) {
         void drive?.release(event.velocity) // px/s, the value release() takes
         drive = null
@@ -70,15 +71,24 @@ it is `{ x: 0, y: 0 }` at `onBegin` and the finger's displacement since the Pan 
 the object never steps by the slop.
 
 ```ts
+import { ani } from '@freestylejs/ani-core/next'
 import { Pan } from '@freestylejs/ani-gesture'
 
-let start = 0 // the thumb's position at onBegin
-const slider = new Pan({
+const row = document.querySelector<HTMLElement>('#row')!
+const pose = ani.value({ translateX: 0 }, { transition: ani.spring({ bounce: 0.1 }) })
+pose.bind(row)
+const home = () => pose.to({ translateX: 0 })
+
+let start = 0 // where the row is at onBegin
+const swipe = new Pan({
     axis: 'x',
-    onBegin: () => (start = thumb.x),
-    onChange: (event) => (thumb.x = start + event.travel.x),
-    onEnd: (event) => settle(thumb.x, event.velocity.x), // px/s, the value a spring release takes
+    onBegin: () => (start = pose.value.translateX),
+    onChange: (event) => pose.set({ translateX: start + event.travel.x }),
+    onEnd: (event) => pose.to({ translateX: 0 }, { velocity: { translateX: event.velocity.x } }), // px/s
+    onCancel: home,
+    onFail: home,
 })
+swipe.attach(row)
 ```
 
 ## Recognizers
@@ -266,9 +276,9 @@ const pan = new Pan({
 })
 ```
 
-Ani's own release paths already apply the clock's reduced-motion policy (`'jump'` by default): a
-layout drive's `release(velocity)` and a core `follow().set(target, { velocity })` land at once, so
-hand them the velocity as usual.
+Ani's own releases already go by the clock's reduced-motion policy (`'jump'` by default): the
+`release(velocity)` of a layout hold and `value.to(target, { velocity })` land at once, so hand them the
+velocity as usual.
 
 ## Recipes
 
@@ -313,27 +323,17 @@ under `prefers-reduced-motion: reduce`.
   Non-drag alternative: the keyboard and assistive technology activate the control with its
   ordinary `click`, which is never touched.
   Reduced motion: none to apply; the cancelled click runs no motion.
-- **Sheet plus list (G-7.5)**: the list stays a real `overflow: auto` element whose `touch-action:
-  none` is author CSS on the scroller itself, and one `new Pan()` without an axis sits on the sheet
-  (never a Pan with an `axis` on the scroller). Each `onChange` increment goes to two `ScrollModel`s
-  in the G-7.2 order (finger up: the sheet to its top, then the list; finger down: the list to 0,
-  then the sheet), the last one with `drag(rest, { overscroll: true })`. After the lift the model
-  that took the last part gets `release(velocity, time)`, the other `stop()`, and a frame loop
-  steps it and writes `scrollTop` at most once per frame, clamped to `[0, scrollHeight −
-  clientHeight]`; the overscroll is a transform on the list's one content wrapper. A `scroll` more
-  than 1 px from the last write, a `wheel`, or an arrow, Page, Home, End or Space `keydown` on the
-  list stops the motion (`set(scrollTop)`, or `stop()` for wheel and keys), so native scrolling always wins. The
-  package exports no scroller helper; the reference binding is
-  `packages/web/src/components/ios/scroll_binding`.
-  A sheet with detents never rests between them (G-7.2, D-G50): at the lift it springs to
-  `snapTarget(offset, v, detents)` with its own velocity (0 when the list took the last part),
-  and a press that ends without a drag lets it continue to the detent it was heading to.
+- **Sheet plus list (G-7.5)**: the list stays a real `overflow: auto` element with `touch-action: none` in
+  your CSS, and one `new Pan()` without an axis sits on the sheet. Two `ScrollModel`s share each step of the
+  finger. Up: the sheet rises to its top, then the list scrolls. Down: the list scrolls to 0, then the sheet
+  sinks. At the lift the one that took the last part gets the velocity: the list coasts, the sheet springs to
+  `snapTarget(offset, v, detents)`. The whole script, as the tests run it, is
+  [a sheet over a list](https://freestyle-ani.vercel.app/en/docs/recipes/sheet-and-list).
   Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
   when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
   the sheet's grabber is a button that moves the sheet between its positions.
   Reduced motion: the finger still drives the sheet and the list directly; on the lift skip the
-  momentum (`release(0, time)`) and land a rubber band on its bound at once, as the reference
-  binding does when `matchMedia('(prefers-reduced-motion: reduce)')` matches.
+  momentum (`release(0, time)`).
 
 ## Testing
 
@@ -363,12 +363,11 @@ restore()
 
 ## Other frameworks
 
-There is no Vue, Svelte or Solid gesture adapter; none is needed. `attach` takes an element or `null`
+Solid 2 has hooks: `@freestylejs/ani-solid/gesture`. Vue and Svelte need no adapter. `attach` takes an element or `null`
 and detaches on a microtask, so a re-attach to the same element keeps a live gesture:
 
 - Vue: `<div :ref="(el) => pan.attach(el as Element | null)" />`.
 - Svelte: `use:attach` with `const attach = (node: Element) => { pan.attach(node); return { destroy: () => pan.attach(null) } }`.
-- Solid: `<div ref={(el) => { pan.attach(el); onCleanup(() => pan.attach(null)) }} />`.
 
 ## Does not do
 

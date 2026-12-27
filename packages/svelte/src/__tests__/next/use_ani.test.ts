@@ -15,7 +15,6 @@ vi.mock(
 vi.mock(
     'svelte/store',
     async () =>
-        // @ts-expect-error -- the runtime itself, which has no types
         import('../../../../../node_modules/svelte/src/store/index-client.js')
 )
 

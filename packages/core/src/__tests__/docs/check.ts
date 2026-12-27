@@ -96,6 +96,18 @@ export function typecheckFences(
             '@freestylejs/ani-layout/next': [
                 resolve(repoRoot, 'packages/layout/src/next.ts'),
             ],
+            '@freestylejs/ani-react/next': [
+                resolve(repoRoot, 'packages/react/src/next/index.ts'),
+            ],
+            '@freestylejs/ani-react/next/layout': [
+                resolve(repoRoot, 'packages/react/src/next/layout/index.ts'),
+            ],
+            '@freestylejs/ani-vue/next': [
+                resolve(repoRoot, 'packages/vue/src/next/index.ts'),
+            ],
+            '@freestylejs/ani-svelte/next': [
+                resolve(repoRoot, 'packages/svelte/src/next/index.ts'),
+            ],
             '@freestylejs/ani-svelte': [
                 resolve(repoRoot, 'packages/svelte/src/index.ts'),
             ],

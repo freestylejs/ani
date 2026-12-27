@@ -1,73 +1,131 @@
 ---
 title: useAni
-description: A Svelte utility that creates a reactive store to track the state of an animation timeline.
+description: A value of a Svelte component that moves without rendering.
 ---
 
-This primitive subscribes to a `timeline`'s state and exposes it as a readable Svelte store. It's ideal when animated values need to be used within your component's markup or other reactive computations.
+`useAni(initial, options)` makes an [`ani.value`](/en/docs/core-api/value), owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. Svelte updates nothing while it moves.
 
 ### Example
 
 ```svelte smoke
 <script>
-  import { onMount } from 'svelte';
-  import * as a from "@freestylejs/ani-core";
-  import { rafTimeline } from "@freestylejs/ani-core";
-  import { useAni, useTimeline } from '@freestylejs/ani-svelte';
+  import { ani } from '@freestylejs/ani-core/next';
+  import { useAni } from '@freestylejs/ani-svelte/next';
 
-  // 1. Create the timeline. The component owns it.
-  const myTimeline = useTimeline(() =>
-    rafTimeline(
-      a.ani({ to: { count: 100 }, duration: 5, timing: a.timing.linear() })
-    )
-  );
+  const closed = { opacity: 0.4, translateY: 24 };
+  const open = { opacity: 1, translateY: 0 };
 
-  // 2. Get the readable store (and the timeline back).
-  const [value] = useAni(myTimeline, { count: 0 });
-
-  // 3. Play the animation on component mount.
-  onMount(() => {
-      myTimeline.play({ from: { count: 0 } });
-  })
+  let isOpen = $state(false);
+  const card = useAni(closed, {
+    to: () => (isOpen ? open : closed),
+    transition: ani.spring({ duration: 0.4, bounce: 0.2 }),
+  });
 </script>
 
-<div>
-  <!-- 4. The animated value is read from the store via auto-subscription. -->
-  <h1>Counter: {Math.round($value.count)}</h1>
-  <button on:click={() => myTimeline.play({ from: { count: 0 } })}>
-    Start
-  </button>
+<button use:card.ref style={card.style} onclick={() => (isOpen = !isOpen)}>
+  Card
+</button>
+```
+
+### Say where it goes
+
+`to` is the goal of the component as it is now: values, or any [motion](/en/docs/core-api/motion). Give it as a function or a store. A function is asked again whenever the state it reads changes. When it says another goal, the value goes there from wherever it is, with the speed it has. The same goal said again does nothing.
+
+`to`, `render` and `parts` follow the state they read. `initial` and the other options are read once. For a goal with a way of its own, write it there: `to: () => (isOpen ? ani.to(open, slow) : closed)`.
+
+Svelte 4 has no `$state` a function could be asked again for: give `to` a store there.
+
+### What it gives
+
+-   **`card.ref`** is an action that shows the value on one element. An element that comes later shows the value as it is then.
+-   **`card.style`** is how the element looks as Svelte writes it, on the server too: a string, so add to it as to one, `style="{card.style}; color: {color}"`.
+-   **`card.part(name)`** has a `ref` and a `style` for one of several elements.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.timeline(motion)`, `card.stop()`, `card.value`.
+
+### From an event
+
+`card.to(goal)` goes on until `to` says something else. This dot chases the pointer: each move is a new goal, and the spring keeps its speed.
+
+```svelte
+<script>
+  import { ani } from '@freestylejs/ani-core/next';
+  import { useAni } from '@freestylejs/ani-svelte/next';
+
+  const dot = useAni(
+    { translateX: 0, translateY: 0 },
+    { transition: ani.spring({ duration: 0.4 }) }
+  );
+</script>
+
+<svelte:window
+  onpointermove={(event) =>
+    dot.to({ translateX: event.clientX, translateY: event.clientY })}
+/>
+<i use:dot.ref style={dot.style} class="dot"></i>
+
+<style>
+  .dot { position: fixed; left: 0; top: 0; }
+</style>
+```
+
+### Several elements, one value
+
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may read state: when it changes, they are drawn at once.
+
+```svelte
+<script>
+  import { useAni } from '@freestylejs/ani-svelte/next';
+
+  const card = useAni(
+    { lift: 0 },
+    {
+      render: ({ lift }) => ({ transform: `translateY(${-8 * lift}px)` }),
+      parts: { shadow: ({ lift }) => ({ opacity: lift }) },
+    }
+  );
+  const shadow = card.part('shadow');
+</script>
+
+<div
+  use:card.ref
+  style={card.style}
+  onpointerenter={() => card.to({ lift: 1 })}
+  onpointerleave={() => card.to({ lift: 0 })}
+>
+  <i use:shadow.ref style={shadow.style}></i>
 </div>
 ```
 
-### Usage & Concepts
+### A value as content
 
-#### Overview
+`useAniValue(value, select?)` is a store of what a value says now. Whoever reads it updates when that changes, so select as little as is shown. To move an element, use `ref`.
 
-The `useAni` primitive acts as a bridge between the `@freestylejs/ani-core` engine and Svelte's reactivity model. It takes a `timeline` instance and an `initialValue`, returning a readable Svelte store that updates on every animation frame, along with the timeline. You can auto-subscribe to the store's value using the `$` prefix.
+```svelte
+<script>
+  import { ani } from '@freestylejs/ani-core/next';
+  import { useAni, useAniValue } from '@freestylejs/ani-svelte/next';
 
-#### Behavior
+  const count = useAni(
+    { n: 0 },
+    { transition: ani.curve({ duration: 5, ease: 'linear' }) }
+  );
+  const shown = useAniValue(count, (v) => Math.round(v.n));
+</script>
 
--   `timeline` may be a timeline or a `Readable` of one. Swaps are followed while the store has subscribers.
--   The store subscribes to the timeline only while it has subscribers, so nothing is retained otherwise (also on the server).
--   The returned timeline is the one you passed (the current one, for a store). The timeline you pass is never disposed; create it with [`useTimeline`](/en/docs/svelte/use-timeline) if the component owns it.
+<button onclick={() => count.to({ n: 100 })}>{$shown}</button>
+```
 
-#### When to Use
+### An engine of your own
 
--   **Do** use `useAni` when you need the animated values to be part of Svelte's reactive system.
--   **Do** use it for animations that affect text content, attributes, or props.
--   **Don't** use `useAni` for high-frequency style updates on a single element. For that, `useAniRef` is a better choice.
+`useAniEngine(create)` owns anything with a `dispose()`, like a [`FrameEngine`](/en/docs/core-api/channels-and-engines) or a clock: it is made at once, and disposed with the component.
 
-### API Reference
+### How long it lives
 
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `timeline` | `RafTimeline<G> \| Readable<RafTimeline<G>>` | The timeline to read. |
-| `initialValue` | `AniGroup<G>` | Value before the timeline has one. |
+Call these functions as the component is set up. A value ends with its component: it stops, and a promise of it says `"disposed"`. On the server nothing moves.
 
-Returns `readonly [store, timeline]`: a `Readable<AniGroup<G>>` and the timeline.
+### Related
 
-### Related Components
-
--   [`useTimeline`](/en/docs/svelte/use-timeline) - Creates and disposes the timeline.
--   [`useAniRef`](/en/docs/svelte/use-ani-ref) - For performance-critical animations that write directly to the DOM.
--   [`rafTimeline`](/en/docs/core-api/dynamic_timeline) - The core timeline that this primitive subscribes to.
+-   [`useAniList`](/en/docs/svelte/use-ani-list) - The same for the elements of a list.
+-   [Gesture and layout in Svelte](/en/docs/recipes/svelte) - A card dragged into place.
+-   [Server rendering](/en/docs/guides/ssr), [Testing](/en/docs/guides/testing).
+-   [Reference](/en/docs/reference/svelte) - Every name and signature.

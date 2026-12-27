@@ -1,0 +1,62 @@
+---
+title: useAniList
+description: One value for each element of a list, in Svelte.
+---
+
+`useAniList(initial, options)` makes an [`ani.list`](/en/docs/core-api/list), owned by the component. It has an item for each element that is given its `ref`.
+
+### Example
+
+```svelte smoke
+<script>
+  import { ani } from '@freestylejs/ani-core/next';
+  import { useAniList } from '@freestylejs/ani-svelte/next';
+
+  const hidden = { opacity: 0, translateY: 12 };
+  const shown = { opacity: 1, translateY: 0 };
+
+  const items = $state(['a', 'b', 'c']);
+  const rows = useAniList(hidden, { to: ani.stagger(shown, 0.05) });
+</script>
+
+<button onclick={() => items.push(String(items.length))}>Add</button>
+<ul>
+  {#each items as item, i (item)}
+    <li use:rows.ref={i} style={rows.style(i)}>{item}</li>
+  {/each}
+</ul>
+```
+
+### How it goes
+
+-   **By index.** `ref`, `style` and `part` take the index of an item. An item is a place in the list, not a key: a row that moves to another place shows the item of that place.
+-   **Late rows** go where the others were sent, by the same way, each in its turn among those that came with it.
+-   **A goal an item.** `to` may say a function of the index. Only the items it says something else of are sent. A function is always asked for the goal, so return that one from it: `to: () => (i) => ...`.
+-   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element.
+-   **A start an item.** `initial` may be a function of the index too.
+
+```svelte
+<script>
+  import { useAniList } from '@freestylejs/ani-svelte/next';
+
+  let picked = $state(0);
+  const tabs = useAniList(
+    { opacity: 0.5 },
+    { to: () => (i) => ({ opacity: i === picked ? 1 : 0.5 }) }
+  );
+</script>
+
+{#each ['one', 'two', 'three'] as name, i (name)}
+  <button use:tabs.ref={i} style={tabs.style(i)} onclick={() => (picked = i)}>
+    {name}
+  </button>
+{/each}
+```
+
+Everything of `ani.list` is there: `rows.to(motion)` sends all of them from an event, `rows.at(2).to(goal)` one. A part takes the index the same way: `const dot = rows.part('dot')`, then `<b use:dot.ref={i} style={dot.style(i)}></b>`.
+
+### Related
+
+-   [`useAni`](/en/docs/svelte/use-ani) - One value.
+-   [`stagger`](/en/docs/core-api/stagger) - Each a little after the one before.
+-   [Reference](/en/docs/reference/svelte) - Every name and signature.

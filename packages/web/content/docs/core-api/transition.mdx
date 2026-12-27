@@ -1,0 +1,99 @@
+---
+title: transition (spring and curve)
+description: A transition is how a step moves. ani.spring keeps speed and settles, ani.curve arrives after an exact time.
+---
+
+import { PointerFollowingBalls, pointerFollowingCode } from "../../../src/app/[lang]/(home)/components/pointer_following_balls"
+import { CodeBlock } from "../../../src/components/ui/codeblock"
+
+A **transition** says how a step gets where it goes. There are two: `ani.spring` and `ani.curve`. Each is a plain value. Name it once and use it in motions, in the options of a value, and in [layout](/en/docs/guides/layout).
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const snappy = ani.spring({ duration: 0.35, bounce: 0.15 });
+const fade = ani.curve({ duration: 0.2, ease: "out" });
+
+const card = ani.value({ translateY: 24, opacity: 0 }, { transition: snappy });
+card.to({ translateY: 0, opacity: ani.to(1, fade) });
+```
+
+A step with no transition of its own takes the closest one around it. See [how a step moves](/en/docs/core-api/motion#how-a-step-moves).
+
+### Which one
+
+-   **`ani.spring`** for what a person moves, and for what may be sent elsewhere halfway. It leaves with the speed the key has, so a change of goal never shows. This is the default.
+-   **`ani.curve`** for what must take an exact time, and for what has no momentum, like a color or an opacity. It leaves from rest, whatever the speed was.
+
+### `ani.spring({ duration, bounce })`
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `duration` | `number` | `0.5` | How long the motion feels, in seconds, above 0. |
+| `bounce` | `number` | `0` | Between -1 and 1, both excluded. `0` never overshoots, more overshoots further, less is slower at the end. |
+
+A spring **feels** done after `duration`, and settles a little later, when what is left can no longer be seen. `finished` and the `duration` of a [timeline](/en/docs/core-api/timeline) wait for that. In a [sequence](/en/docs/core-api/sequence), the next step starts after `duration`.
+
+It settles once it is within `0.001` of its goal and slower than `0.001` a second, in the units of the key. The `tolerance` option of a [value](/en/docs/core-api/value#options) changes that.
+
+A spring is worked out exactly for any time. It does not depend on the frame rate, and seeking back shows the same picture.
+
+#### Let go with the speed of a finger
+
+`velocity` is the speed the keys leave with, per second. A thrown card springs back further the harder it was thrown:
+
+```ts
+import { ani } from "@freestylejs/ani-core/next";
+
+const card = ani.value({ translateX: 120, translateY: 40 });
+card.bind(element);
+
+card.to(
+  { translateX: 0, translateY: 0 },
+  {
+    velocity: { translateX: 900, translateY: -300 },
+    transition: ani.spring({ duration: 0.45, bounce: 0.3 }),
+  }
+);
+```
+
+#### Chase a pointer
+
+Send the value to the pointer on every move. Each call only says where to go now, and the spring keeps its speed.
+
+<PointerFollowingBalls ballCount={1} className="relative max-h-20 h-20" />
+
+<br />
+
+<CodeBlock code={pointerFollowingCode} lang="tsx">
+</CodeBlock>
+
+#### From SwiftUI
+
+| SwiftUI | Ani |
+| :-- | :-- |
+| `.spring(duration: d, bounce: b)` | `{ duration: d, bounce: b }` |
+| `.spring(response: r, dampingFraction: ζ)` | `duration = r`, `bounce = 1 − ζ` for `ζ ≤ 1`, `bounce = 1/ζ − 1` for `ζ > 1` |
+| `.smooth`, `.snappy`, `.bouncy` | `bounce` `0`, `0.15`, `0.3` (the duration is `0.5` unless you set it) |
+
+### `ani.curve({ duration, ease })`
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `duration` | `number` | `0.5` | Exactly how long it takes, in seconds, `0` or more. |
+| `ease` | `Ease` | `'ease'` | The shape of the movement. |
+
+| `ease` | Shape |
+| :--- | :--- |
+| `'linear'` | The same speed all the way. |
+| `'ease'`, `'in'`, `'out'`, `'inOut'` | The curves of CSS: `ease`, `ease-in`, `ease-out`, `ease-in-out`. |
+| `[x1, y1, x2, y2]` | A `cubic-bezier` of your own. |
+| `(progress) => number` | [A function of your own](/en/docs/core-api/advanced/custom-curves). |
+
+### Related
+
+-   [`motion`](/en/docs/core-api/motion) - Where a transition is written.
+-   [Custom curves](/en/docs/core-api/advanced/custom-curves) - An ease as a function.
+-   [Retarget a spring](/en/docs/recipes/spring-retarget) - What keeping the speed looks like.

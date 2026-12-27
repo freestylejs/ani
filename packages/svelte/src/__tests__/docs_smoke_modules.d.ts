@@ -4,6 +4,10 @@ declare module '*/svelte/src/index-client.js' {
     const module: typeof import('svelte')
     export = module
 }
+declare module '*/svelte/src/store/index-client.js' {
+    const module: typeof import('svelte/store')
+    export = module
+}
 declare module '*/svelte/src/internal/client/index.js' {
     const module: typeof import('svelte/internal/client')
     export = module

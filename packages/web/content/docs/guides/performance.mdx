@@ -1,101 +1,120 @@
 ---
 title: Large-scale usage
-description: Run thousands of animated elements, many mounts and unmounts, and long-lived apps without leaks or per-frame overhead.
+description: Move thousands of elements, mount and unmount all day, and know what each choice costs.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+A value costs what moves. This page says what that means, and which choice fits which job.
 
-Ani is built to drive many animations at once. This guide lists the choices that keep cost flat and memory bounded.
+### Do not render to move
 
-### Write styles, do not re-render
+A value writes the style of its element itself, so no component runs while it moves.
 
-Every frame, a playing timeline computes new values. What happens next decides the cost.
+| What moves | Use |
+| :--- | :--- |
+| The styles of one element | `useAni`, or `ani.value` and `bind` |
+| Several elements that show one value | `parts` of `useAni`, or several `bind`s |
+| The elements of a list | `useAniList`, or `ani.list` |
+| Text or a prop | `useAniValue(value, select)`: renders when what you select changes |
 
-| Approach | Per frame work | Use for |
-| :--- | :--- | :--- |
-| `useAniRef` of React, Vue and Svelte, `useAni` of Solid | Computes values and writes `element.style` directly in the commit phase. No framework render. | Styles of one element |
-| `useAniGroup` of React, Vue and Svelte, `useAniList` of Solid | One plan and one clock subscription for the whole list, written per element. No framework render. | Styles of many elements |
-| `useAni` of React, Vue and Svelte, `useAniValue` of Solid | Updates framework state, which re-renders what reads it. | Text, attributes or props driven by an animation |
-| [`waapiTimeline`](/en/docs/core-api/timeline) | None in JavaScript. The browser animates natively. | Simple transitions and endless loops |
+Select as little as you show: `useAniValue(count, (v) => Math.round(v.n))` renders once per whole number, not once per frame.
 
--   **Do** use the `*Ref` and `*Group` bindings for style animation, even for thousands of elements.
--   **Don't** use `useAni` for transforms: one re-render per element per frame does not scale.
+### Definitions outside, values inside
 
-### Share nodes, not timelines
-
-An animation tree is immutable and holds no values. Build it once and use it for every element.
+A definition holds no state. Write it once, outside of the component, and every element can play it: what is read out of it is kept with it.
 
 ```tsx
-import * as a from "@freestylejs/ani-core";
-import { useAniRef, useTimeline } from "@freestylejs/ani-react";
+import { ani } from "@freestylejs/ani-core/next";
+import { useAniList } from "@freestylejs/ani-react/next";
 
-// module scope: created once
-const fadeIn = a.sequence([
-  a.ani({ to: { opacity: 1 }, duration: 0.3 }),
-  a.ani({ to: { translateY: 0 }, duration: 0.4 }),
-]);
+const hidden = { opacity: 0, translateY: 12 };
+const shown = { opacity: 1, translateY: 0 };
+const wave = ani.stagger(shown, 0.02);
 
-// one timeline per element, all sharing the same tree
-function Item() {
-  const timeline = useTimeline(() => a.rafTimeline(fadeIn));
-  const { ref, style } = useAniRef(timeline, {
-    initialValue: { opacity: 0, translateY: 20 },
-  });
-  return <li ref={ref} style={style} />;
+export function Names({ names }: { names: string[] }) {
+  const rows = useAniList(hidden, { to: wave });
+
+  return (
+    <ul>
+      {names.map((name, i) => (
+        <li key={name} ref={rows.ref(i)} style={rows.style(i)}>
+          {name}
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
--   One **timeline per element** when animations are independent. A timeline has one set of values, so elements bound to the same timeline always look identical.
--   For a list that plays one tree on every item, use one [`rafGroup`](/en/docs/core-api/group): a single clock subscription and a single plan compilation, with a per-item offset.
--   The WAAPI compilation cache is keyed by the shared root node, so many elements with the same `from` compile once.
--   Reuse the same `resolver` object to keep cache hits.
+One list is lighter than one value per element: it is one subscription to the clock, and items that move alike are worked out once and drawn from one result.
 
-### One clock
+### What a frame costs
 
-All timelines use the shared [`defaultClock`](/en/docs/core-api/clock) by default: **one** `requestAnimationFrame` loop for any number of timelines, stopped automatically when the last timeline leaves. Do not create a clock per component. Create your own clock only for isolation (tests, a separate engine).
+-   **Only what moves is read.** A key that has settled is not read again. A row of a stagger that waits for its turn is not read until it starts.
+-   **The length of a motion costs nothing.** A frame reads each moving key once, whether its motion has 2 steps or 1,000, and however often it loops.
+-   **Only what changed is written.** Numbers are rounded to a grid finer than a screen shows, 0.001 px for a length. A number that did not move on its grid writes nothing.
+-   **`render` functions are called once** for all elements that show the same numbers. One that names a second parameter, the index, is called for each element.
+-   **Nothing moves, nothing runs.** The clock has no frame loop while every value rests. A component that only mounted starts none.
 
-### Cost model
+### What a call costs
 
--   **Per frame**, a timeline costs time proportional to the number of animated **properties**. It does not grow with the number of segments in the tree or with how many already finished.
--   Subscribers of one timeline share **one** state object per frame (read-only), so extra listeners do not allocate extra state.
--   `loop(child, n)` is represented once in the plan, so its cost does not depend on `n`. Use `loop(child, Infinity)` or `repeat: Infinity` for endless animation.
--   `play()` validates and compiles the tree (once per call). Avoid calling it every frame.
--   A [`rafGroup`](/en/docs/core-api/group) evaluates targets with the same offset and `from` values once, so N identical targets cost one evaluation plus N writes.
+-   Sending a value again to where it already goes, the same way, starts nothing.
+-   `list.at(i).to(...)` costs what one value costs, however long the list is.
+-   Ways of moving that are written alike are one object. `ani.spring({ duration: 0.4 })` in a render is as good as one outside of it.
 
-On the project benchmark (Node, no DOM writes): the per-frame cost of a 1000-segment timeline late in the animation is 1.3x the cost early on, and 1000 timelines of 20 segments cost about 0.6 ms per frame. Compiling a 1000-segment tree to WAAPI keyframes takes about 2 ms.
+### Let the browser draw
 
-### Production and development builds
+With `engine: ani.browser`, a motion is worked out in the frame after it starts and handed to the browser. After that it needs no JavaScript per frame, and it goes on while the page is busy.
 
-`@freestylejs/ani-core` ships two variants of every entry (`@freestylejs/ani-layout`, `@freestylejs/ani-react`, `@freestylejs/ani-vue`, `@freestylejs/ani-svelte` and `@freestylejs/ani-gesture` ship the same pair). A bundler that supports the `development` export condition (Vite, webpack 5, Next.js in dev mode) loads the development variant, which keeps the long error messages and the `ANI_DEV_*` warnings. The production variant folds the `DEV` flag to `false`: `DEV ? ... : ''` branches are removed, so long message and warning text costs no bundle size, error messages become `[CODE] <docs url>`, and dev warnings never run: a production build prints nothing to the console. Error classes, `code`, `docs` and synchronous throw timing are identical in both. Choose the variant with your bundler's mode (for example Vite's `mode` / `build.minify` pipeline) instead of a runtime `NODE_ENV` check.
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-### Ownership and disposal
+const turn = ani.sequence([
+  ani.set({ rotate: 0 }),
+  ani.to({ rotate: 360 }, ani.curve({ duration: 1, ease: "linear" })),
+]);
 
-Whoever creates a timeline or state machine owns it and must release it.
+const spinner = ani.value({ rotate: 0 }, { engine: ani.browser });
+spinner.bind(document.createElement("div"));
+spinner.to(ani.loop(turn));
+```
 
-| Created by | Owner | Released by |
-| :--- | :--- | :--- |
-| `useTimeline` / `createTimeline` | The binding | Automatically on unmount / owner cleanup |
-| `useAniStates`, `useFollow`, `useAni` of Solid | The binding | Automatically on unmount / owner cleanup |
-| Timeline or group you pass to `useAniRef`, `useAni`, `useAniGroup`, ... | You | You: call `dispose()` (the binding only **detaches**), or create it with `useTimeline` |
-| `createStates(...)`, `follow(...)`, `rafGroup(...)` in plain code | You | `dispose()` |
-| `rafTimeline(...)` in plain code | You | `timeline.dispose()` |
-| `bind(...)` | You | The returned unbind function |
-| `onUpdate` callback | You | The returned unsubscribe function |
+| Good for `ani.browser` | Better by frames |
+| :--- | :--- |
+| Entrances, hovers, endless loops | Values that follow a finger or a scroll |
+| Motion while a page loads or renders | Values sent somewhere else many times a second |
+| `translateX`, `scale`, `rotate`, `opacity` | Anything that listens to `onUpdate` each frame |
 
--   A **playing** timeline stays on the clock until it ends, pauses, resets or is disposed. An endless animation (`repeat: Infinity`) runs forever if its owner forgets it.
--   The bindings never dispose a timeline you gave them, because you may still use it elsewhere.
--   Svelte: `useTimeline`, `useAniStates` and `useFollow` dispose what they create in `onDestroy`.
+What a `render` function draws, colors, lengths and custom properties are sampled 120 times a second, so they make longer keyframe lists than plain numbers do. See [the browser's engine](/en/docs/core-api/browser).
 
-### Keep the loop healthy
+### Size
 
--   An error in one `onUpdate` callback or timeline does not stop the loop. It is reported asynchronously (use the clock's `onError` to route it to your logger).
--   Under jank (frames up to 0.5 s) animations stay on the wall clock; after a suspension (hidden tab) they resume instead of jumping. See [lag smoothing](/en/docs/core-api/clock).
--   During development, assert in a test that nothing leaks: `defaultClock.size` must return to `0` after your views unmount. See [Testing](/en/docs/guides/testing).
+`ani` is one name, but a bundler keeps only what you use of it. The gzip sizes measured in the repository (`bench/size/budget.json`):
 
-### Checklist
+| What you use | gzip |
+| :--- | :--- |
+| `ani.value` | 16 KB |
+| `ani.value` and `ani.browser` | 20 KB |
+| `useAni` of React, core included | 18.2 KB |
 
--   Build trees at module scope or memoize them.
--   Use `*Ref` bindings for styles, one timeline per independent element, one `rafGroup` for lists, shared trees.
--   Dispose what you create; let the bindings dispose what they create.
--   Prefer `waapiTimeline` for simple transitions that need no per-frame JavaScript.
--   Test mount/unmount churn and check `clock.size`.
+Every entry has a budget that CI checks. A budget goes down by itself, and up only with a stated reason.
+
+### Development and production builds
+
+Every package ships two builds. Your bundler picks one by its mode: Vite, webpack 5 and Next.js load the development build in dev mode. It has the long error messages and the `ANI_DEV_*` warnings. The production build prints nothing, and its errors carry a [code and a link](/en/docs/errors).
+
+### Dispose what you make
+
+| Made by | Ends by |
+| :--- | :--- |
+| `useAni`, `useAniList`, `useAniEngine` | Themselves, with the component |
+| `ani.value`, `ani.list` | You: `value.dispose()` |
+| `value.bind(element)` | You: call the function it returned. `dispose()` ends every binding too |
+| `value.onUpdate(listener)` | You: call the function it returned. `dispose()` ends it too |
+
+A value that rests holds nothing outside of itself, so one you forgot is collected like any object. One that moves for ever stays on the clock until you stop it. In a test, `defaultClock.size` says how many are on it. See [Testing](/en/docs/guides/testing).
+
+### Related
+
+-   [Core concepts](/en/docs/introduction/core-concepts) - Definitions, values and timelines.
+-   [Clock](/en/docs/core-api/clock) - The one frame loop.
+-   [List](/en/docs/core-api/list) - Many items by one definition.

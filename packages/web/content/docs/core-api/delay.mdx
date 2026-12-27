@@ -1,50 +1,45 @@
 ---
 title: delay
-description: A node that introduces a pause in an animation sequence.
+description: Waits, alone between two steps or in front of a motion.
 ---
 
-The `delay` function is a simple utility node that creates a pause in an animation. It is a declarative and readable way to create a delay within a `sequence`.
+`ani.delay(seconds)` waits. `ani.delay(seconds, motion)` waits and then plays the motion.
 
 ### Example
 
-```typescript live
-import * as a from "@freestylejs/ani-core";
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-// 1. Define an animation that fades in, waits, and then moves.
-const myAnimation = a.sequence([
-  a.ani({ to: { opacity: 1, x: 0 }, duration: 0.5 }),
-  a.delay(1), // 2. Wait for 1 second.
-  a.ani({ to: { opacity: 1, x: 100 }, duration: 1 }),
-]);
+const toast = ani.value({ opacity: 0, translateY: 16 });
+toast.bind(element);
 
-// 3. Create and play the timeline.
-const myTimeline = a.rafTimeline(myAnimation);
-myTimeline.play({ from: { opacity: 0, x: 0 } });
+toast.to(
+  ani.sequence([
+    ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.3 })),
+    ani.delay(1),
+    ani.to({ opacity: 0 }, ani.curve({ duration: 0.2 })),
+  ])
+);
 ```
 
-### Usage & Concepts
+### One branch later than another
 
-#### Overview
+In front of a motion, a delay moves only that motion back:
 
-`delay` is a simple utility node that does nothing for a specified `duration`. Its primary purpose is to insert pauses within a `sequence` composition. It is a "leaf" node, similar to `ani`, but it does not affect any values.
+```ts
+import { ani } from "@freestylejs/ani-core/next";
 
-A `delay` **holds every property** for its duration, in record and array timelines alike. The values stay where the previous segment left them.
+const card = ani.value({ opacity: 0, translateY: 24 });
+card.to({ opacity: 1, translateY: ani.delay(0.1, 0) });
+```
 
-`duration` must be a finite number `>= 0` (seconds).
+### What a wait does
 
-#### Best Practices
+-   A key that is still moving goes on moving while its motion waits. It is taken when its first step starts.
+-   A wait counts in how long a motion takes, also at its end.
+-   `seconds` is a finite number, `0` or more.
 
--   **Do** use `delay` inside a `sequence` to create a pause between two animations.
--   **Do** use `delay` at the start of a branch of a `parallel` block to offset that branch.
--   **Don't** expect `delay` inside a `parallel` block to pause the *other* branches. It only extends the total duration of the block when it is the longest item. A trailing `delay` counts toward the duration.
+### Related
 
-### API Reference
-
-| Name | Type | Description |
-| :--- | :--- | :--- |
-| `duration` | `number` | Seconds, finite and `>= 0`. |
-| `options.id` | `string` | (Optional) Identifier of the node: `a.delay(seconds, { id })`. |
-
-### Related Components
-
--   [`sequence`](/en/docs/core-api/sequence) - The primary composition where `delay` is used.
+-   [`sequence`](/en/docs/core-api/sequence) - Where a delay mostly stands.
+-   [`stagger`](/en/docs/core-api/stagger) - A wait for each item of a list.

@@ -1,15 +1,17 @@
 ---
-title: A scroller over ScrollModel
-description: Drive a real overflow element from a Pan with a pure-number scroll model, and let native scrolling always win.
+title: A scroller of your own
+description: Scroll a real overflow element with a Pan and a ScrollModel, and let the browser's own scrolling always win.
 ---
 
 {/* Tested source: the fence below is the file the recipe suite runs (packages/react/src/__tests__/recipes/published.test.tsx). */}
 
-The package exports no scroll binding: a scroller is a recipe over public seams. The list stays a real `overflow: auto` element whose `touch-action: none` is author CSS on the scroller itself. A `Pan` without an axis feeds each increment of the finger to a `ScrollModel` (one axis as pure numbers: `drag`, `release`, `step`), and a frame on the default clock steps the model and writes `scrollTop` at most once per frame. Past a bound, the overscroll is a `transform` on the list's one content wrapper (an engine's property; the list is no layout participant). A press starts from the list's own `scrollTop` (`ScrollModel.set`), a touch that is cancelled or never became a drag releases at zero velocity so that any overscroll settles, and a `scroll` more than 1 px from the last write, a `wheel` or a navigation key stops the motion, so native scrolling always wins. The sheet that hands its drag to this list is [the next recipe](/en/docs/recipes/sheet-and-list).
+The list stays a real `overflow: auto` element. Give it `touch-action: none` in your CSS, so that touches come to you.
 
-Call `dispose()` when removing the binding.
+-   **The finger moves the list.** A `Pan` hands each step of the finger to a `ScrollModel`: one axis of scrolling as plain numbers, with `drag`, `release` and `step`.
+-   **One write a frame.** While the list coasts, a subscriber of the default clock steps the model and writes `scrollTop`. What lies past a bound is drawn as a `transform` on the list's one content element.
+-   **The browser wins.** A `wheel`, a key that scrolls, or a scroll of more than 1 px that the binding did not write stops the motion. The next press starts from the `scrollTop` it finds.
 
-Non-drag alternative: the list scrolls natively by keyboard, wheel, scrollbar and assistive technology, none of which the binding intercepts. Reduced motion: the finger still drives the list; on the lift skip the momentum (`release(0, time)`).
+A tap and a touch the browser took release with no velocity, so a list pulled past its bound springs back.
 
 ```ts title="scroller.ts" recipe
 import { defaultClock } from '@freestylejs/ani-core'
@@ -58,8 +60,7 @@ const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObs
 resize?.observe(list)
 resize?.observe(content)
 
-
-const pan = new Pan({ // no axis: the scroller's author CSS owns touch-action
+const pan = new Pan({ // no axis: your CSS sets touch-action
   onPress: () => {
     defaultClock.unsubscribe(loop)
     if (externalScroll()) takeNativeScroll() // starts from the native position, including a pre-scrolled list
@@ -111,3 +112,11 @@ function dispose() {
   takeNativeScroll()
 }
 ```
+
+Call `dispose()` when the list goes.
+
+**Without a drag.** The keyboard, the wheel, the scrollbar and assistive technology scroll the list as ever: the binding takes none of them.
+
+**Reduced motion.** The finger still moves the list. It does not coast once the finger lifts.
+
+A sheet that shares its drag with this list is [the next recipe](/en/docs/recipes/sheet-and-list).
