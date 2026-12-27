@@ -29,8 +29,11 @@ export async function mount<P extends object>(
     }
 }
 
-/** Fails a test in which Solid, or Ani, has something to say of how it is used. */
-export function hearsNothing(): void {
+/**
+ * Fails a test in which Solid, or Ani, has something to say of how it is used.
+ * One that means to hear it takes what was said.
+ */
+export function hearsNothing(): () => string[] {
     let said: string[] = []
     beforeEach(() => {
         said = []
@@ -44,6 +47,7 @@ export function hearsNothing(): void {
         document.body.innerHTML = ''
         expect(said).toEqual([])
     })
+    return () => said.splice(0)
 }
 
 export type Element = JSX.Element
