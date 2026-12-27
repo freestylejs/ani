@@ -6,7 +6,7 @@ interface SsrModule {
 }
 
 /**
- * Renders the B1 component of `framework` to a string in Node. Any warning
+ * Renders the card of `framework` to a string in Node. Any warning
  * or error the renderer logs fails the render.
  */
 export async function renderToMarkup(

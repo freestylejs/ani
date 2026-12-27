@@ -5,7 +5,7 @@
  * is one shuffle; the §11.5 cost shapes live in `cost.ts`.
  */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -14,7 +14,7 @@ import {
     createLayoutGroup,
     type LayoutGroup,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {

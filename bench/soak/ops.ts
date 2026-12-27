@@ -1,7 +1,4 @@
-import type { Values } from './core_api.ts'
-import type { SubjectSpec } from './spec.ts'
-
-export type Keyframes = Array<Values | 'keep'>
+import type { MotionSpec, SubjectSpec, Values } from './spec.ts'
 
 /**
  * One step of a run. Ops are plain data and never consult the RNG when they
@@ -10,39 +7,27 @@ export type Keyframes = Array<Values | 'keep'>
  */
 export type Op =
     | { k: 'create'; id: number; watched: boolean; spec: SubjectSpec }
+    // `stagger`: a list's items one after another; `at`: one item of a list
     | {
-          k: 'play'
+          k: 'to'
           s: number
-          from: Values
-          // group only: target `i` starts at `from + step * i`
-          step: Values | null
-          keyframes: Keyframes | null
-          repeat: number
-          interrupt: boolean
-          // milliseconds
-          delay: number
+          motion: MotionSpec
+          velocity: Values | null
+          stagger: number | null
+          at: number | null
+          line: number
       }
-    | {
-          k: 'transition'
-          s: number
-          to: number
-          from: Values | null
-          keyframes: Keyframes | null
-          repeat: number
-          interrupt: boolean
-          delay: number
-      }
-    | { k: 'set'; s: number; to: Values; velocity: Values | null }
-    | { k: 'add'; s: number; delta: Values; velocity: Values | null }
-    | { k: 'jump'; s: number; to: Values }
-    | { k: 'pause' | 'resume' | 'reset' | 'dispose'; s: number }
-    | { k: 'seek'; s: number; time: number }
-    // `at`: group `bindAt(at)`; `many`: group `bind` of that many targets
+    | { k: 'set'; s: number; to: Values; at: number | null }
+    | { k: 'stop' | 'dispose'; s: number }
+    | { k: 'pause' | 'play' | 'finish'; s: number; line: number }
+    | { k: 'seek'; s: number; line: number; time: number }
+    | { k: 'resize'; s: number; count: number }
+    // `many`: a list's `bind` of that many targets from the first
     | {
           k: 'bind'
           s: number
           b: number
-          at: number | null
+          at: number
           many: number | null
       }
     | { k: 'unbind'; s: number; b: number }
@@ -57,16 +42,15 @@ export type OpKind = Op['k']
 
 export const OP_KINDS: readonly OpKind[] = [
     'create',
-    'play',
-    'transition',
+    'to',
     'set',
-    'add',
-    'jump',
+    'stop',
     'pause',
-    'resume',
-    'reset',
-    'dispose',
+    'play',
+    'finish',
     'seek',
+    'resize',
+    'dispose',
     'bind',
     'unbind',
     'sub',

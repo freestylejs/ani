@@ -1,6 +1,6 @@
 /** S-SEG — the iOS segmented control calibration scene (§11.6, scene spec 2.3). */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -10,7 +10,7 @@ import {
     type LayoutGroup,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {

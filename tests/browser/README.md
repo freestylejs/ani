@@ -1,8 +1,8 @@
 # Real-browser tests
 
-Runs the core, each binding (React, Vue, Solid, Svelte) and the layout engine
+Runs the core (`core`, `motion`), the bindings (`motion_bindings`, `react`, `vue`, `solid`) and the layout engine
 (`layout*`, `react_layout*`, `acceptance*`, `showcase`, `regressions`,
-`ios_quality`, `ios_beds`, `ios_touch_beds`, `ios_native`, `fp_corpus`, `waapi`, `waapi_compose`, `gesture`, `scroll_binding`, `qualification`) in a real headless browser and checks
+`ios_quality`, `ios_beds`, `ios_touch_beds`, `ios_native`, `fp_corpus`, `waapi`, `gesture`, `scroll_binding`, `qualification`) in a real headless browser and checks
 what the DOM actually shows. The binding cases use the real default clock; the
 layout geometry rows of `packages/layout/ARCHITECTURE.md` §11.2 run on a manual
 clock against an independent oracle. jsdom and happy-dom fake rAF, style
@@ -56,7 +56,7 @@ under `http://ani.test/`.
 ```sh
 pnpm test:browser                      # every case
 pnpm test:browser --case 'react:*'     # one module
-pnpm test:browser --case core:C1 --case vue:B3
+pnpm test:browser --case core:C1 --case vue:Hydrate
 pnpm test:browser --list               # print the case ids
 pnpm test:browser --headed             # show the browser window
 pnpm test:browser --browser webkit     # chromium (default) | webkit | firefox
@@ -69,16 +69,16 @@ pnpm test:browser --browser firefox --case 'layout_meas:L_MEAS_14' --case 'layou
 ```
 
 `--case <glob>` is repeatable; `*` and `?` are the wildcards, and a glob
-without a colon matches the case name in every module (`--case B1`).
+without a colon matches the case name in every module (`--case C1`).
 A filter that matches no cases prints `no case matches <the filters>` to stderr and exits `1` (also with `--list`).
 
 One line per case, then a summary. The exit code is `1` when any case fails.
 
 ```
-PASS react:B1 (412 ms)
-FAIL vue:B3 (631 ms)
-    style mutations after unmount: expected 5, received 7
-KNOWN solid:B2 (390 ms)
+PASS motion:M1 (412 ms)
+FAIL core:C5 (631 ms)
+    a style was written: expected 0, received 7
+KNOWN solid:SB2 (390 ms)
     known failure: <reason>
     <the message the case failed with>
 ```
@@ -134,27 +134,24 @@ Chromium also exposes the memory probe (`memory_probe.ts`): `host.domCounters()`
 collects twice first. Detached elements come from a heap snapshot, never from
 `DOM.getDetachedDomNodes`, which keeps every node it reports alive.
 
-The B cases are written once in `cases/shared.ts`. A framework module only
-provides a `Driver`, which mounts that framework's components with that
-framework's primitives (no JSX and no framework compilers: `createElement`,
-`h`, Solid's `createComponent` / `render` with plain DOM, and Svelte's runtime
-with the binding's actions applied by hand).
+What every framework does alike is written once, in `cases/motion_bindings.ts`: a small component of each framework
+(no JSX and no framework compilers: `createElement`, `h`, and Svelte's runtime with the actions applied by hand),
+driven by the same steps. A framework's own module holds what only it does.
 
 ## Add a case
 
 1. Export an async function from the module's `cases/<module>.ts`; its export
-   name is the case id (`react:B8`). Throw to fail. Use the real clock, wait on
+   name is the case id (`core:C7`). Throw to fail. Use the real clock, wait on
    frames or `waitFor`, never on a fixed sleep.
-2. For a behavior every framework must have, add the body to `cases/shared.ts`
-   (extend `Driver` in `cases/fixtures.ts` if it needs a new component) and
-   export one-liners from the four framework modules.
-3. Needs a page setup before load? Add `pageOptions = { B8: { ... } }`:
+2. For a behavior every framework must have, add a case to
+   `cases/motion_bindings.ts` that goes through its four frameworks.
+3. Needs a page setup before load? Add `pageOptions = { C7: { ... } }`:
    `reducedMotion: 'reduce' | 'no-preference'` (`page.emulateMedia` before the
-   page loads) or `ssr: true` (react and vue: the B1 component is rendered to a
-   string in Node and put in `#root`).
+   page loads) or `ssr: true` (react and vue: the component of `*_box.ts` is
+   rendered to a string in Node and put in `#root`).
 4. A new module goes into `MODULES` in `run.ts`.
 5. If the case fails because a binding or the core is wrong, do not weaken it:
-   add `knownFailures = { B8: '<precise reason>' }` to the module.
+   add `knownFailures = { C7: '<precise reason>' }` to the module.
 
 ## What each case guards
 
@@ -162,23 +159,29 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 
 | Case | Guards |
 | :--- | :--- |
-| B1 `ref` | A component owns a timeline and binds a `div`. The initial inline style is exactly the initial value right after mount; a 0.3 s linear run resolves `'ended'`, the browser computes `matrix(1, 0, 0, 1, 100, 0)` and opacity `1`, and at least 3 distinct intermediate `transform` values were written. |
-| B2 `group` | 200 elements bound through the group primitive to one `rafGroup` all show the final value, and in every frame in which any style changed, all 200 changed (one batched commit per frame, never a partial one). |
-| B3 `unmount` | Unmounting mid-run: no style mutation for 5 more frames, the owned timeline's `play` resolves `'disposed'`, and `defaultClock.size` is back to its value before mount (explicit ownership, no leaked subscription). |
-| B4 `states` | `transitionTo('active')` resolves `'ended'`, the element shows `opacity: 1` and the rendered state text (reactive text node, or a store subscription in Svelte) reads `active`. |
-| B5 `follow` | A follower retargeted three frames into its motion settles at 150 in its value and in the element's computed transform. |
-| B6 `reducedMotion` | With `prefers-reduced-motion: reduce` emulated before load, a 2 s run under the default policy resolves `'ended'` within 3 frames with the final value shown; with `reducedMotion: 'ignore'` it is still `PLAYING` after 5 frames. |
-| B7 `B7` (react, vue) | The B1 component rendered to a string in Node and hydrated in the page logs no warning or error, reuses the server DOM and leaves the inline style unchanged. |
-| C1 `core` | Memory gate: one `rafTimeline` playing `repeat: Infinity`, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
+| M1 `motion` | A sequence that is interrupted, in both engines: what the element shows is the value at every look, and its speed goes on. |
+| M2 `motion` | Two timelines on one element: one is held, sought and played again while the other goes on. |
+| M3 `motion` | Loops, one that waits its turn, and a staggered list, held at any time: the picture is the value. |
+| M4 `motion` | The page is busy for 300 ms: the browser's animation goes on, and the value knows where it is. |
+| M5 `motion` | A value scrubbed by a number of the page, then let go. |
+| M6 `motion` | Rows one after another: each draws what the first that waits was worked out to, after its own wait. |
+| MB1 `motion_bindings` | Each framework opens a card with each engine, is stopped on the way, and closes it; it stops drawing as it unmounts. |
+| MB2 `motion_bindings` | Rows that come later take the way of the others, in either engine. |
+| MB3 `motion_bindings` | A box glides to where layout puts it, and a note enters and leaves. |
+| `Hydrate` (react, vue) | A card rendered to a string in Node and hydrated in the page logs nothing, keeps the server's element and its style, and moves from there. |
+| `react:OwnerAbortedRender` | An owner made in a render that React discards reaches no committed tree. |
+| SB1 to SB5 `solid` | The Solid package on a page of its own: a card, a list, layout, presence and gestures (`solid_pages.tsx`). |
+| C1 `core` | Memory gate: one value on an endless loop, 10,000 fresh `div`s bound, unbound and removed in batches of 100 (one batch per frame). Three `usedSize` measurements (CDP, two forced GCs each): **h0** on the fresh page before anything else, **h1** after 2,000 warm-up cycles, **h2** after the 10,000 measured cycles. Asserts `h2` within 5% of `h1` (the gate: no growth per bind / unbind cycle) and `h2 - h0` at most 512 KiB (an absolute bound on the one-time cost so it cannot grow unnoticed; a percentage of a ~1 MB page is not meaningful). h0, h1, h2, the percentage h2 vs h1 and the bytes h2 - h0 are reported. The warm-up exists because a fresh page's heap grows once during its first ~2,000 cycles (JIT feedback, first-use caches) and is flat afterwards; measured from before the warm-up, that one-time growth would hide or mimic a leak, while a real leak keeps growing past h1 (leaking the unbind closures fails the 5% assertion at about +150%). C1 is not a known failure: both assertions must hold. |
 | `tier0:ALLOC_300` | Allocation at the mover cap, production: 300 movers on a manual clock (so bytes do not depend on load), JIT-warm. The sampled bytes of the commit and per moving frame stay within ratchet budgets (3.F's measurement plus 10 %, the gate's resolution); the top allocating sites are reported. |
 | `layout_alloc:ALLOC_RAF` | The same scene on the real frame clock for 2 s: frames, scavenges per second and per frame, ms per scavenge. Advisory timing (G4). |
 | `layout_soak:ENGINE` | Retention (ARCHITECTURE §9.5): one group churned 3,000 times (10 mounts, 10 unmounts, 1 move per cycle), then a departure at rest, the last departure and a mid-run `dispose()` whose elements the app then removes. Zero detached participant elements at every point (by id, heap snapshot, with the holders named on failure), DOM node and listener counts unchanged across the churn, heap at most 5% past its earlier peak (a leak grows every segment; collection timing moves single readings both ways). At the end points (the last departure, and the `dispose()`) DOM nodes and the page's listeners return exactly, and the heap within 512 KiB, to warmed baselines (§9.5). |
 | `layout_soak:KEY_RESTORE` | Retention after an idle `layoutKey` change (ARCHITECTURE §9.5): a departure with the scope live, the last departure, and `dispose()` of a group the app still references, each after the key change and, as the control, with the key unchanged. Zero detached participant elements at each point (by id, heap snapshot, holders named on failure). The unit tier `tests/release/retention_key.test.ts` runs the same operations with forced collection against the production build. |
 | `layout_soak:REACT` | The same through the React adapter under StrictMode: 900 commits (5 unmounts, 5 mounts, one item moved to the end), then the last item leaving and the root unmounting, with the same end-point rule (DOM nodes and listeners exact, heap within 512 KiB of warmed baselines). |
-| C2 `core` | Commit-phase layout: 1,000 elements on one group animating `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
-| C3 `core` | Rounded tail writes (core ARCHITECTURE C-12.2, C-12.4): a bound `follow` springs 0 to 300 px with a 1e-7 tolerance. Its `style` mutations equal the bind's write plus the frames whose value moved by a 0.001 px grid step, some tail frames write nothing, and it rests at `translateX(300px)`. |
-| C4 `core` | The same for a bound `rafTimeline` on `timing.spring` (C-12.1): the binding writes only grid steps and rests at the target's exact text. |
-| C5 `core` | Same-frame `follow` commands (C-6.2): three `set` calls between two real frames notify nothing before the frame, resolve `0:interrupted`, `1:interrupted`, `2:ended` in order and end at the last target. |
+| C2 `core` | Commit-phase layout: a list of 1,000 elements animates `width`, with an `onUpdate` listener that reads `offsetWidth` through `clock.read`. CDP `LayoutCount` grows by at most 60 + 5 over 60 frames: reads in the read phase never force a layout after the writes. |
+| C3 `core` | Rounded writes (core ARCHITECTURE C-7.1): over the long tail of a spring and of an ease, the `style` mutations equal the frames whose value moved by a 0.001 px grid step, some frames write nothing, and it rests at `translateX(300px)`. |
+| C4 `core` | One task is one movement: three goals said between two frames tell the listeners once each and once on the frame after, end `0:interrupted`, `1:interrupted`, `2:ended` in order, and the last is where it goes. |
+| C5 `core` | `ani.browser` draws a passage alone: not one style is written while it runs, and at its end the goal is written and nothing runs on the element. |
+| C6 `core` | With `prefers-reduced-motion: reduce` emulated before load, a value is where it goes at once, in either engine. |
 
 ## Bed smoke gate
 
@@ -225,13 +228,14 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `run.ts` | CLI, pages, CDP, reporting |
 | `overlay_scrollers.ts` | WebKit teardown rule: no page closes inside a real wheel's overlay-scrollbar hide window |
 | `bundle.ts` | esbuild configuration (browser and Node) |
-| `ssr.ts`, `ssr/*.ts` | Server-side rendering of the B1 component in Node (B7) |
+| `ssr.ts`, `ssr/*.ts` | Server-side rendering of the card in Node (`Hydrate`) |
 | `cases/assert.ts` | In-page helpers |
-| `cases/fixtures.ts` | Shared values, `Driver` and mount interfaces |
-| `cases/shared.ts` | The B1 to B6 bodies, shared by all frameworks |
-| `cases/{react,vue,solid,svelte}.ts` | Per-framework drivers and exported cases |
-| `cases/{react,vue}_box.ts` | The B1 component, also rendered on the server |
-| `cases/core.ts` | C1 to C5 |
+| `cases/core.ts` | C1 to C6 |
+| `cases/motion.ts` | M1 to M6: the engines against real pictures |
+| `cases/motion_bindings.ts` | MB1 to MB3: every binding, both engines |
+| `cases/{react,vue,solid}.ts` | What only that framework does |
+| `cases/{react,vue}_box.ts`, `cases/hydration.ts` | The component that is also rendered on the server, and its case |
+| `cases/spring_curve.ts` | A spring's shape as an `ease`, for scenes that need a curve that overshoots |
 | `memory_probe.ts` | Chromium memory over CDP for `host`: DOM counters, snapshot retention, sampled allocation, GC trace |
 | `cases/tier0.ts` | Tier-0 production work gates (N30, N300, N2000, REACT_COMMIT, ALLOC_300) |
 | `cases/layout_alloc.ts` | GC at the mover cap on the real clock (ALLOC_RAF) |
@@ -247,7 +251,6 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `cases/touch_drivers.ts` | The touch drivers shared by `scroll_binding` and `ios_touch_beds`: `cdpTouch` (Chromium, `aniTouch`) and `syntheticTouch` (every engine), one-finger `drag` and multi-finger `gesture` steps |
 | `cases/ios_beds.ts`, `cases/fp_corpus.ts` | The bed smoke gate and the uncaptured-change corpus |
 | `cases/waapi.ts` | The WAAPI engine rows (W1–W3) |
-| `cases/waapi_compose.ts` | `waapiFollow` with `retarget: 'compose'` (core ARCHITECTURE §11.15 to §11.19) on the real timeline: **FC1** a reversal made inside a frame and followed by a 0, 50 or 120 ms block keeps the flying leg and starts the step at τ = 0 in a frame after the block (its start no earlier than the block's end less two frames), the drawn value equals the sum of the legs' native chords every frame to landing (exactly on Chromium; on WebKit at one time skew common to every leg of the element, at most 4 ms, since its layout readback can sample a time other than `currentTime`; the worst skew is evidence), with `'replace'`'s distance from the old path as evidence; **FC1b** the same reversals made between frames, where the frame the block delayed keeps a vsync time inside the block and is let pass; **FC2** fold, keep and fallback; **FC3** a join to a step waiting for its first frame, unbind, `jump`, `dispose` (its value within what the motion covers between the read before it and its write); **FC4** the SVG, resolver and key refusals |
 | `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
 | `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |
 | `waapi_trace.ts`, `waapi_trace_page.ts` | The Chromium compositor trace (`pnpm test:waapi-trace`) |

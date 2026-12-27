@@ -2,8 +2,8 @@
 // manual clock, every frame checked against the independent oracle or the
 // row's own frame-level assertion, in Chromium, Firefox and WebKit.
 
-import { timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { createElement as h } from 'react'
 import {

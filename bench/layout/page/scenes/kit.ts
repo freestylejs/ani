@@ -4,12 +4,12 @@
  * the public layout/core API and the harness recorder; it contains no solver.
  */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import type {
     LayoutGroup,
     LayoutReport,
     LayoutStats,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import type { SceneTrace } from '../../types.ts'
 import { type TraceBuilder, viewBox } from '../harness.ts'

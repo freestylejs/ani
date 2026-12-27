@@ -4,7 +4,8 @@
 // scripted interaction on a manual clock. A bed that fails for a finding owned
 // by a later task carries a named `knownFailure` that asserts the exact current
 // warnings: it fails loudly once the fix lands, and is never a skip.
-import { type Clock, physics } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { physics } from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,

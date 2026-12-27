@@ -4,21 +4,18 @@
 // picture must not move while time stands still.
 
 import type { Clock } from '@freestylejs/ani-core'
+import { ani, defaultClock } from '@freestylejs/ani-core'
 import {
-    defaultClock,
+    BezierTimingFunction,
     type TimingFunction,
     timing,
-} from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+} from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import type {
-    LayoutDiagnostic,
-    LayoutDrive,
-} from '@freestylejs/ani-layout/next'
-import { layoutRuntime } from '@freestylejs/ani-layout/next'
+import type { LayoutDiagnostic, LayoutDrive } from '@freestylejs/ani-layout'
+import { layoutRuntime } from '@freestylejs/ani-layout'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -27,7 +24,7 @@ import {
     useLayoutDrive,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     createElement as h,
     memo,
@@ -1254,12 +1251,8 @@ function toastPose(
             ? from[key]
             : t >= duration
               ? to[key]
-              : TOAST_SPRING.step(t, {
-                    dt: 0,
-                    from: from[key],
-                    to: to[key],
-                    duration,
-                }).value
+              : from[key] +
+                (to[key] - from[key]) * TOAST_SPRING.ease(t / duration)
     return {
         opacity: at('opacity'),
         translateY: at('translateY'),
@@ -1801,7 +1794,7 @@ export async function J16(): Promise<string> {
                         },
                     })
                 ),
-            fn: timing.bezier({
+            fn: new BezierTimingFunction({
                 p2: { x: 0.3, y: 0 },
                 p3: { x: 0.2, y: 1 },
             }),

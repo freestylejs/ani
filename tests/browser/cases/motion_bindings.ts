@@ -1,4 +1,4 @@
-// The bindings of the motion engine (core ARCHITECTURE.md §14.6) and layout on
+// The bindings of the motion engine (core ARCHITECTURE.md §6.6) and layout on
 // it (layout ARCHITECTURE.md §7.7) in a real browser: every framework opens
 // the same card with both engines, and what the page shows is what the value
 // says.
@@ -7,17 +7,17 @@ import {
     type AniValue,
     ani,
     type Engine,
-} from '@freestylejs/ani-core/next'
-import { useAni, useAniList } from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-core'
+import { useAni, useAniList } from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useAni as useSolidAni } from '@freestylejs/ani-solid'
-import { useAni as useSvelteAni } from '@freestylejs/ani-svelte/next'
-import { useAni as useVueAni } from '@freestylejs/ani-vue/next'
+import { useAni as useSvelteAni } from '@freestylejs/ani-svelte'
+import { useAni as useVueAni } from '@freestylejs/ani-vue'
 import { render as renderSolid } from '@solidjs/web'
 import { createElement, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'

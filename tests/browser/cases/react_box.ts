@@ -1,36 +1,23 @@
-import type { RafTimeline, ReducedMotionPolicy } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
-import { useAniRef, useTimeline } from '@freestylejs/ani-react'
+import { type AniValue, ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { createElement, useEffect } from 'react'
-import { INITIAL, type Pose, type PoseNode, pose } from './fixtures.ts'
 
 /** What the page reads back from the component. */
 export interface BoxProbe {
-    timeline?: RafTimeline<Pose>
+    card?: AniValue<{ translateX: number; opacity: number }>
     mounted?: boolean
 }
 
-export interface BoxProps {
-    probe?: BoxProbe
-    node?: PoseNode
-    reducedMotion?: ReducedMotionPolicy
-}
-
-/**
- * B1's component: owns a timeline and binds a `div` to it. Also rendered to a
- * string in Node (B7), so it must render the same on both sides.
- */
-export function Box(props: BoxProps) {
-    const timeline = useTimeline(() =>
-        a.rafTimeline(
-            props.node ?? pose(),
-            props.reducedMotion ? { reducedMotion: props.reducedMotion } : {}
-        )
+/** Also rendered to a string in Node, so it must render the same on both sides. */
+export function Box({ probe }: { probe?: BoxProbe }) {
+    const card = useAni(
+        { translateX: 0, opacity: 0.5 },
+        { transition: ani.curve({ duration: 0.2, ease: 'linear' }) }
     )
-    const { ref, style } = useAniRef(timeline, { initialValue: INITIAL })
-    if (props.probe) props.probe.timeline = timeline
     useEffect(() => {
-        if (props.probe) props.probe.mounted = true
-    }, [props.probe])
-    return createElement('div', { ref, style, id: 'box' })
+        if (!probe) return
+        probe.card = card
+        probe.mounted = true
+    }, [probe, card])
+    return createElement('div', { ref: card.ref, style: card.style })
 }

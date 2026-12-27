@@ -12,16 +12,13 @@
 // adapter under StrictMode.
 
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
-import {
-    createLayoutGroup,
-    type LayoutGroup,
-} from '@freestylejs/ani-layout/next'
+import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
 import {
     LayoutGroup as LayoutGroupView,
     useLayout,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { createElement as h, type ReactNode, StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'

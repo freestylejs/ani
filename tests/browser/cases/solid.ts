@@ -1,7 +1,7 @@
 // The Solid adapter in a real browser. What it does is React's: `SB5` plays
 // the programs of `packages/solid/src/__tests__/homology` in both, side by
 // side, where the page is laid out for real.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { reactPage } from '../../../packages/solid/src/__tests__/homology/react_page'
 import {

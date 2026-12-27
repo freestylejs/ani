@@ -106,19 +106,13 @@ function renderTable(
 export function formatDerived(derived: readonly DerivedMetrics[]): string {
     const body = derived.map((entry) => [
         String(entry.n),
-        formatNumber(entry.groupGain, 2, false),
-        formatNumber(entry.rafReadStyleRecalcsPerFrame, 2, false),
-        formatNumber(entry.rafThrashStyleRecalcsPerFrame, 2, false),
-        formatNumber(entry.rafReadLayoutsPerFrame, 2, false),
+        formatNumber(entry.listGain, 2, false),
+        formatNumber(entry.readStyleRecalcsPerFrame, 2, false),
+        formatNumber(entry.thrashStyleRecalcsPerFrame, 2, false),
+        formatNumber(entry.readLayoutsPerFrame, 2, false),
     ])
     return renderTable(
-        [
-            'n',
-            'groupGain',
-            'raf-read sty/f',
-            'raf-thrash sty/f',
-            'raf-read lay/f',
-        ],
+        ['n', 'listGain', 'read sty/f', 'thrash sty/f', 'read lay/f'],
         body
     )
 }

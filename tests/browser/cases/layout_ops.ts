@@ -3,8 +3,8 @@
 // exception ends in 'failed' with byte-identical styles and nothing left
 // running. Real browsers, real DOM.
 
-import { defaultClock, timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, defaultClock } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,
@@ -17,12 +17,12 @@ import {
     type LayoutOptions,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     LayoutGroup,
     useLayout,
     useLayoutGroup,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     createElement as h,
     type ReactNode,

@@ -2,13 +2,12 @@
 // spring in real browsers on a manual clock, every frame against the
 // independent closed-form oracle.
 
-import { isAniError } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, isAniError } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     createPresence,
     type LayoutReport,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     crossfadeAt,
     maxDiff,

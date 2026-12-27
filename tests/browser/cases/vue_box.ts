@@ -1,39 +1,26 @@
-import type { RafTimeline, ReducedMotionPolicy } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
-import { useAniRef, useTimeline } from '@freestylejs/ani-vue'
+import { type AniValue, ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-vue'
 import { defineComponent, h, onMounted, type PropType } from 'vue'
-import { INITIAL, type Pose, type PoseNode, pose } from './fixtures.ts'
 
 /** What the page reads back from the component. */
 export interface BoxProbe {
-    timeline?: RafTimeline<Pose>
+    card?: AniValue<{ translateX: number; opacity: number }>
     mounted?: boolean
 }
 
-/**
- * B1's component: owns a timeline and binds a `div` to it. Also rendered to a
- * string in Node (B7), so it must render the same on both sides.
- */
+/** Also rendered to a string in Node, so it must render the same on both sides. */
 export const Box = defineComponent({
-    props: {
-        probe: Object as PropType<BoxProbe>,
-        node: Object as PropType<PoseNode>,
-        reducedMotion: [String, Object] as PropType<ReducedMotionPolicy>,
-    },
-    setup(props) {
-        const timeline = useTimeline(() =>
-            a.rafTimeline(
-                props.node ?? pose(),
-                props.reducedMotion
-                    ? { reducedMotion: props.reducedMotion }
-                    : {}
-            )
+    props: { probe: Object as PropType<BoxProbe> },
+    setup({ probe }) {
+        const card = useAni(
+            { translateX: 0, opacity: 0.5 },
+            { transition: ani.curve({ duration: 0.2, ease: 'linear' }) }
         )
-        const { ref, style } = useAniRef(timeline, { initialValue: INITIAL })
-        if (props.probe) props.probe.timeline = timeline
         onMounted(() => {
-            if (props.probe) props.probe.mounted = true
+            if (!probe) return
+            probe.card = card
+            probe.mounted = true
         })
-        return () => h('div', { ref, style: style.value, id: 'box' })
+        return () => h('div', { ref: card.ref, style: card.style })
     },
 })

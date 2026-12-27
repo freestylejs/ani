@@ -7,8 +7,7 @@
  * layer. The final dismissal unmounts the sheet after a restoration snapshot.
  */
 
-import { createClock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, createClock } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -18,7 +17,7 @@ import {
     type LayoutDriveHandle,
     type LayoutGroup,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import { percentile } from '../../stats.ts'
 import type {

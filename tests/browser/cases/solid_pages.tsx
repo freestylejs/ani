@@ -1,6 +1,6 @@
 /** @jsxImportSource @solidjs/web */
 /** Pages of Solid, compiled by its compiler, for `solid.ts`. */
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useAni, useAniList } from '@freestylejs/ani-solid'
 import { usePan } from '@freestylejs/ani-solid/gesture'
 import {

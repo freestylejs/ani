@@ -89,7 +89,7 @@ export const DEFAULT_SCENES = [
  */
 export const PARSE_BUNDLES = {
     opt_parse_layout: 'layout',
-    opt_parse_core_raf_minimal: 'core-raf-minimal',
+    opt_parse_motion: 'motion',
 } as const
 
 /**
@@ -113,7 +113,7 @@ export const OPTIMIZATION_SCENES = [
     'opt_raf_timeline_n300',
     'opt_layout_settled_n2000',
     'opt_parse_layout',
-    'opt_parse_core_raf_minimal',
+    'opt_parse_motion',
 ] as const
 
 /** The layout diagnostics (session B). */
@@ -177,7 +177,7 @@ export const SCENE_SHAPES: Readonly<Record<string, SceneShape>> = {
     opt_raf_timeline_n300: gated,
     opt_layout_settled_n2000: gated,
     opt_parse_layout: parsed,
-    opt_parse_core_raf_minimal: parsed,
+    opt_parse_motion: parsed,
 }
 
 /** The sessions `run.ts --session` names, each in its run order. */

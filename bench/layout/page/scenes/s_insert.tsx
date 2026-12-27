@@ -6,7 +6,7 @@
  * the scroll offset stays at 1000.
  */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -15,14 +15,14 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceMotion,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'

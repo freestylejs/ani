@@ -2,13 +2,12 @@
 
 Decision O4: size gates real consumer bundles, ratchet-only.
 
-Twenty-one entries (`measure.ts`): `core-raf-minimal` (`ani`, `rafTimeline`), `motion` (`ani.value` of
-`@freestylejs/ani-core/ani`), `motion-browser` (`ani.value` and `ani.browser`), `motion-react`
-(`useAni` of `@freestylejs/ani-react/next`), `motion-react-all` (all of it, and all of `ani`),
-`motion-react-layout` (`@freestylejs/ani-react/next/layout`), `layout`
-(`createLayoutGroup`, `createPresence`), `react-layout` (`@freestylejs/ani-react/layout`),
-`adapter-react` (`useAni`, `useTimeline`), `adapter-vue` and `adapter-svelte` (`useAni`, `useTimeline`),
-`motion-solid`, `motion-solid-all` and `motion-solid-layout` (the same of `@freestylejs/ani-solid`),
+Twenty-two entries (`measure.ts`): `motion` (`ani.value` of `@freestylejs/ani-core/ani`), `motion-browser` (`ani.value` and
+`ani.browser`), `motion-react`, `motion-vue`, `motion-svelte` and `motion-solid` (`useAni` of each binding),
+`motion-react-all` and `motion-solid-all` (all of the binding, and all of `ani`), `motion-react-layout` and
+`motion-solid-layout` (`LayoutGroup`, `useLayout`, `AnimatePresence`, `usePresence`), `layout`
+(`createLayoutGroup`, `createPresence`), `react-layout` (the same as `motion-react-layout` without `usePresence`),
+`adapter-react`, `adapter-vue` and `adapter-svelte` (`useAniValue`, `useAniEngine`),
 `gesture-pan` (a Pan-only consumer), `gesture` (`Pan`,
 `Tap`, `LongPress`, `Pinch`, `Rotation`, `PointerTracker` and the kinematics), `gesture-kinematics` (the
 kinematics alone), `gesture-scroll` (`ScrollModel` alone), `react-gesture`

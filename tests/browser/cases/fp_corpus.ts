@@ -8,20 +8,20 @@
 // participant, in vanilla and in React.
 
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import { createLayoutGroup, layoutRuntime } from '@freestylejs/ani-layout/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { createLayoutGroup, layoutRuntime } from '@freestylejs/ani-layout'
+import { useAni } from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutDrive,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { hydrateRoot } from 'react-dom/client'

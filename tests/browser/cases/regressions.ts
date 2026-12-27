@@ -3,8 +3,8 @@
 // retarget under a janky clock, and seeded fuzz invariants of the engine's
 // read/write discipline and ownership (ARCHITECTURE.md §4, §6, §11).
 
-import { defaultClock, timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, defaultClock } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,
@@ -13,8 +13,8 @@ import {
     createLayoutGroup,
     type LayoutOptions,
     type LayoutReport,
-} from '@freestylejs/ani-layout/next'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-layout'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { createElement as h, type ReactNode } from 'react'
 import { type OBox, rng } from '../../../packages/layout/src/__tests__/oracle'
 import {

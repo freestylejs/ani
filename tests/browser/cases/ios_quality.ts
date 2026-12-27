@@ -1,4 +1,4 @@
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { createElement as h, StrictMode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'

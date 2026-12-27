@@ -5,15 +5,13 @@
 // prescribes, translated by the camera motion presented since its flush, or
 // the measured presented box.
 
+import { ani, createClock, isAniError } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
-    createClock,
-    isAniError,
     LinearTimingFunction,
     type TimingFunction,
     timing,
-} from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+} from '@freestylejs/ani-core/adapter'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -22,7 +20,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type SnapReason,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     expectedBox,
     expectedCrossfade,

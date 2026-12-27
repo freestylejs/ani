@@ -1,5 +1,4 @@
-import * as a from '@freestylejs/ani-core'
-import { defaultClock } from '@freestylejs/ani-core'
+import { ani, defaultClock } from '@freestylejs/ani-core'
 import {
     expectEqual,
     frames,
@@ -9,12 +8,14 @@ import {
     waitFor,
 } from './assert.ts'
 
-export const pageOptions = {}
+export const pageOptions = { C6: { reducedMotion: 'reduce' } }
 
 export const knownFailures: Record<string, string> = {}
 
 /** The heap and layout-count probes read Chromium's DevTools protocol. */
 export const chromiumOnly = ['C1', 'C2']
+
+const linear = (duration: number) => ani.curve({ duration, ease: 'linear' })
 
 const CYCLES = 10_000
 const BATCH = 100
@@ -43,13 +44,7 @@ function percent(from: number, to: number): string {
  */
 export async function C1(): Promise<string> {
     const h0 = await host.heapUsed()
-    const timeline = a.rafTimeline(
-        a.ani({
-            to: { translateX: 100 },
-            duration: 0.3,
-            timing: a.timing.linear(),
-        })
-    )
+    const value = ani.value({ translateX: 0 })
     const stage = document.createElement('div')
     document.body.append(stage)
 
@@ -61,7 +56,7 @@ export async function C1(): Promise<string> {
             for (let i = 0; i < BATCH; i++) {
                 const element = document.createElement('div')
                 stage.append(element)
-                unbinds.push(timeline.bind(element))
+                unbinds.push(value.bind(element))
                 elements.push(element)
             }
             await nextFrame()
@@ -71,7 +66,14 @@ export async function C1(): Promise<string> {
     }
 
     try {
-        void timeline.play({ from: { translateX: 0 }, repeat: Infinity })
+        value.to(
+            ani.loop(
+                ani.sequence([
+                    ani.set({ translateX: 0 }),
+                    ani.to({ translateX: 100 }, linear(0.3)),
+                ])
+            )
+        )
         await frames(2)
         await cycles(WARM_UP_CYCLES)
 
@@ -95,7 +97,7 @@ export async function C1(): Promise<string> {
         }
         return report
     } finally {
-        timeline.dispose()
+        value.dispose()
         stage.remove()
     }
 }
@@ -105,7 +107,7 @@ const MEASURED_FRAMES = 60
 const LAYOUT_SLACK = 5
 
 /**
- * C2: a group of 1,000 elements whose `onUpdate` listener reads
+ * C2: a list of 1,000 elements whose `onUpdate` listener reads
  * `offsetWidth` through `clock.read` runs at most one layout per frame,
  * while its width animation dirties layout every frame.
  */
@@ -118,24 +120,25 @@ export async function C2(): Promise<string> {
         stage.append(element)
         return element
     })
-    const group = a.rafGroup(
-        a.ani({
-            to: { width: 400 },
-            duration: 2,
-            timing: a.timing.linear(),
-        })
-    )
+    const list = ani.list({ width: 100 }, { count: ELEMENTS })
     let reads = 0
     let width = 0
-    const unbind = group.bind(elements)
-    const stopListening = group.onUpdate(() => {
+    const unbind = list.bind(elements)
+    const stopListening = list.onUpdate(() => {
         defaultClock.read(() => {
             for (const element of elements) width += element.offsetWidth
             reads += 1
         })
     })
     try {
-        void group.play({ from: { width: 100 }, repeat: Infinity })
+        list.to(
+            ani.loop(
+                ani.sequence([
+                    ani.set({ width: 100 }),
+                    ani.to({ width: 400 }, linear(2)),
+                ])
+            )
+        )
         await frames(5)
 
         const readsBefore = reads
@@ -154,12 +157,12 @@ export async function C2(): Promise<string> {
     } finally {
         stopListening()
         unbind()
-        group.dispose()
+        list.dispose()
         stage.remove()
     }
 }
 
-/** The frame-clock writer's grid for translations: steps per px (C-12.2). */
+/** The frame-clock writer's grid for translations: steps per px (C-7.1). */
 const PX_STEPS = 1e3
 
 /**
@@ -203,118 +206,140 @@ async function tailWrites(
 }
 
 /**
- * C3: a bound `follow` writes a frame only when the rounded value moved
- * (ARCHITECTURE C-12.2, C-12.4): over a long spring tail the style mutations
- * equal the frames whose value moved by a grid step, plus the bind's own
- * write, and the rest state is the target's exact text.
+ * C3: an element is written only in a frame whose rounded value moved
+ * (ARCHITECTURE C-7.1, C-6.3): over the long tail of a spring and of an
+ * easing the style mutations are the frames whose value moved by a grid step,
+ * plus the first write, and the rest state is the goal's exact text.
  */
 export async function C3(): Promise<string> {
-    const element = document.createElement('div')
-    document.body.append(element)
-    const follower = a.follow(
-        { translateX: 0 },
-        {
-            spring: { duration: 0.4, bounce: 0.2 },
-            tolerance: { position: 1e-7, speed: 1e-7 },
-        }
-    )
-    try {
-        const { seen, mutations } = await tailWrites(element, (seen) => {
-            follower.bind(element)
-            follower.onUpdate(({ state }) => seen.push(state.translateX))
-            let ended = false
-            void follower.set({ translateX: 300 }).then(() => {
-                ended = true
+    const reports: string[] = []
+    for (const [name, way] of [
+        ['spring', ani.spring({ duration: 0.4, bounce: 0.2 })],
+        ['curve', ani.curve({ duration: 1.5, ease: (p) => 1 - (1 - p) ** 8 })],
+    ] as const) {
+        const element = document.createElement('div')
+        document.body.append(element)
+        const value = ani.value(
+            { translateX: 0 },
+            { tolerance: { position: 1e-7, speed: 1e-7 } }
+        )
+        try {
+            const { seen, mutations } = await tailWrites(element, (seen) => {
+                value.bind(element)
+                value.onUpdate(({ value: { translateX } }) =>
+                    seen.push(translateX)
+                )
+                const line = value.to({ translateX: 300 }, way)
+                return () => line.status === 'ENDED'
             })
-            return () => ended
-        })
-        // the bind wrote the initial value at once
-        const writes = 1 + expectedWrites(seen, 0)
-        const report = `${seen.length} frames, ${mutations} style writes (expected ${writes})`
-        expectEqual(mutations, writes, report)
-        if (writes >= seen.length) {
-            throw new Error(`no frame of the tail held still: ${report}`)
+            // it was shown at once
+            const writes = 1 + expectedWrites(seen, 0)
+            const report = `${name}: ${seen.length} frames, ${mutations} style writes (expected ${writes})`
+            expectEqual(mutations, writes, report)
+            if (writes >= seen.length)
+                throw new Error(`no frame of the tail held still: ${report}`)
+            expectEqual(element.style.transform, 'translateX(300px)')
+            reports.push(report)
+        } finally {
+            value.dispose()
+            element.remove()
         }
-        expectEqual(element.style.transform, 'translateX(300px)')
-        return report
-    } finally {
-        follower.dispose()
-        element.remove()
     }
+    return reports.join('; ')
 }
 
 /**
- * C4: the same for a bound `rafTimeline` on the spring timing (C-12.1): its
- * binding takes the frame-clock value path and writes only grid steps.
+ * C4: what is said between two frames is one movement: of three goals given in
+ * a task, each tells the listeners once as it is given, and the frame after
+ * tells them once; the first two end `'interrupted'`, in order, and the last is
+ * where it goes.
  */
 export async function C4(): Promise<string> {
-    const element = document.createElement('div')
-    document.body.append(element)
-    const timeline = a.rafTimeline(
-        a.ani({
-            to: { translateX: 300 },
-            // a cap above the settle time: the spring ends by its tolerance
-            duration: 3,
-            timing: a.timing.spring(
-                { duration: 0.4, bounce: 0.2 },
-                { tolerance: { position: 1e-7, speed: 1e-7 } }
-            ),
-        })
-    )
-    try {
-        const { seen, mutations } = await tailWrites(element, (seen) => {
-            timeline.onUpdate(({ state }) => seen.push(state.translateX))
-            let ended = false
-            void timeline.play({ from: { translateX: 0 } }).then(() => {
-                ended = true
-            })
-            // bound after play wrote its first value: the bind writes it
-            timeline.bind(element)
-            return () => ended
-        })
-        const writes = expectedWrites(seen)
-        const report = `${seen.length} frames, ${mutations} style writes (expected ${writes})`
-        expectEqual(mutations, writes, report)
-        expectEqual(element.style.transform, 'translateX(300px)')
-        return report
-    } finally {
-        timeline.dispose()
-        element.remove()
-    }
-}
-
-/**
- * C5: the `set` calls of one frame make one launch (C-6.2): three targets
- * given between two real frames notify once on that frame, resolve the
- * replaced promises `'interrupted'` in order, and end at the last target.
- */
-export async function C5(): Promise<string> {
-    const follower = a.follow({ x: 0 }, { spring: { duration: 0.2 } })
+    const value = ani.value({ x: 0 }, { transition: linear(0.2) })
     const order: string[] = []
-    let notified = 0
-    follower.onUpdate(() => {
-        notified += 1
+    let told = 0
+    value.onUpdate(() => {
+        told += 1
     })
     try {
         await nextFrame()
         const runs = [10, 20, 30].map((x, i) =>
-            follower.set({ x }).then((result) => {
+            value.to({ x }).finished.then((result) => {
                 order.push(`${i}:${result}`)
             })
         )
-        expectEqual(notified, 0, 'no notification before the frame')
-        await nextFrame()
-        await nextFrame()
-        expectEqual(
-            notified <= 2,
-            true,
-            `notifications over two frames: ${notified}`
-        )
+        expectEqual(told, 3, 'told once a goal')
+        await frames(2)
+        expectEqual(told <= 5, true, `told once a frame: ${told}`)
         await Promise.all(runs)
         expectEqual(order, ['0:interrupted', '1:interrupted', '2:ended'])
-        expectEqual(follower.value.x, 30)
-        return `${notified} notifications over the first two frames; ${order.join(', ')}`
+        expectEqual(value.value.x, 30)
+        return `told ${told} times; ${order.join(', ')}`
     } finally {
-        follower.dispose()
+        value.dispose()
+    }
+}
+
+/**
+ * C5: the browser draws a passage alone (ARCHITECTURE §6): not one style is
+ * written while it runs, and at its end the goal is written and nothing is
+ * left running on the element.
+ */
+export async function C5(): Promise<string> {
+    const element = document.createElement('div')
+    document.body.append(element)
+    const value = ani.value(
+        { translateX: 0, opacity: 0 },
+        { engine: ani.browser }
+    )
+    value.bind(element)
+    const log = styleLog([element])
+    try {
+        const line = value.to(
+            { translateX: 200, opacity: 1 },
+            ani.spring({ duration: 0.4, bounce: 0.3 })
+        )
+        await frames(6)
+        const before = log.entries.length
+        const drawn = new Set<string>()
+        for (let i = 0; i < 12; i++) {
+            await nextFrame()
+            drawn.add(getComputedStyle(element).transform)
+        }
+        expectEqual(line.status, 'PLAYING', 'it is under way')
+        expectEqual(log.entries.length - before, 0, 'styles written in flight')
+        if (drawn.size < 6)
+            throw new Error(`the browser drew ${drawn.size} pictures`)
+        expectEqual(await line.finished, 'ended')
+        await frames(2)
+        expectEqual(element.style.transform, 'translateX(200px)')
+        expectEqual(element.style.opacity, '1')
+        expectEqual(element.getAnimations().length, 0, 'nothing is left')
+        return `${drawn.size} pictures in 12 frames, no style written`
+    } finally {
+        log.stop()
+        value.dispose()
+        element.remove()
+    }
+}
+
+/** C6: a reader who asked for less motion: a value is where it goes at once, in either engine. */
+export async function C6(): Promise<void> {
+    expectEqual(matchMedia('(prefers-reduced-motion: reduce)').matches, true)
+    for (const options of [{}, { engine: ani.browser }]) {
+        const element = document.createElement('div')
+        document.body.append(element)
+        const value = ani.value(
+            { translateX: 0 },
+            { reducedMotion: 'jump', ...options }
+        )
+        value.bind(element)
+        const line = value.to({ translateX: 90 }, linear(5))
+        await frames(2)
+        expectEqual(line.status, 'ENDED')
+        expectEqual(element.style.transform, 'translateX(90px)')
+        expectEqual(element.getAnimations().length, 0)
+        value.dispose()
+        element.remove()
     }
 }

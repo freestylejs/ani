@@ -3,19 +3,19 @@
 // through VARIANTS in run.ts; vitest cannot load React 18, whose react-dom
 // resolves React 19). The server-serialized style attributes meet the engine's
 // owned writes (L4) under the generated ops. Invariants I4–I8 on real layout.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     type LayoutDiagnostic,
     type LayoutDriveHandle,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     LayoutGroup,
     useLayout,
     useLayoutDrive,
     useLayoutTrigger,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     createElement as h,

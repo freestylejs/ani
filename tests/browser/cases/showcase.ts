@@ -10,12 +10,12 @@
 // - always: no snap, crossfading pairs preserve source-over coverage, and at rest every
 //   marked element's inline style is byte-identical to a fresh render.
 
-import { timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { PointerTracker } from '@freestylejs/ani-gesture'
-import { layoutRuntime } from '@freestylejs/ani-layout/next'
+import { layoutRuntime } from '@freestylejs/ani-layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import {
     expectedBox,

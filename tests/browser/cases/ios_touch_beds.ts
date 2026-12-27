@@ -105,7 +105,8 @@
 //                    step per 2 px of travel.
 // - FolderTouchTap   a tap opens the modal folder, a tap outside closes it.
 // - PointerTouchHides  a touch hides the pointer at once; the control acts.
-import { type Clock, physics } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import { physics } from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,

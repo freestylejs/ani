@@ -4,8 +4,8 @@
 // frame are gated in the production build by `tier0:ALLOC_300`; retention is
 // `layout_soak`'s.
 
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 import { expectEqual, host } from './assert'
 import { MoverGrid, stage } from './layout_kit'
 
