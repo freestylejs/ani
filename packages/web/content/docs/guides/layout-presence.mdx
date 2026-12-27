@@ -6,7 +6,7 @@ description: How an element enters, and how it stays on the page until it has le
 `AnimatePresence` keeps a child that you no longer render until its exit is over. `usePresence` says how the child enters and leaves.
 
 ```tsx
-import { AnimatePresence, usePresence } from '@freestylejs/ani-react/next/layout'
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 function Toast() {
@@ -45,8 +45,8 @@ export function App() {
 An exit that is turned back goes on from where the element is, as fast as it moves. Both motions are read when the element mounts.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { usePresence } from '@freestylejs/ani-react/next/layout'
+import { ani } from '@freestylejs/ani-core'
+import { usePresence } from '@freestylejs/ani-react/layout'
 
 export function Dialog() {
     const dialog = usePresence(
@@ -92,13 +92,13 @@ It renders no element and does not touch its children. Give each child a `key`.
 In a list, presence brings a row in and out and [layout](/en/docs/guides/layout) moves the rest. Both share the element: layout writes `translate`, presence writes `transform` and `opacity`. Give layout the ref of the presence.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 
 type ToastData = { id: string; text: string }
 
@@ -144,7 +144,7 @@ A child that leaves keeps the props of its last render. `custom` is how it hears
 {/* Tested example: packages/react/src/__tests__/recipes/presence_custom.test.tsx */}
 
 ```tsx
-import { AnimatePresence, usePresence } from '@freestylejs/ani-react/next/layout'
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
 
 function Slide({ id }: { id: string }) {
     const slide = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } })
@@ -178,7 +178,7 @@ export function Slides({ id, direction }: { id: string; direction: 'next' | 'pre
 `createPresence` lets one element enter and leave. The element is yours: you put it on the page and take it off.
 
 ```ts
-import { createPresence } from '@freestylejs/ani-layout/next'
+import { createPresence } from '@freestylejs/ani-layout'
 
 const toast = document.querySelector<HTMLElement>('#toast')!
 const presence = createPresence(toast, {

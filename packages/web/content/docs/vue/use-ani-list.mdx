@@ -9,8 +9,8 @@ description: One value for each element of a list, in Vue.
 
 ```vue smoke
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAniList } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAniList } from "@freestylejs/ani-vue";
 import { ref } from "vue";
 
 const hidden = { opacity: 0, translateY: 12 };
@@ -45,7 +45,7 @@ const rows = useAniList(hidden, { to: ani.stagger(shown, 0.05) });
 
 ```vue
 <script setup lang="ts">
-import { useAniList } from "@freestylejs/ani-vue/next";
+import { useAniList } from "@freestylejs/ani-vue";
 import { ref } from "vue";
 
 const names = ["one", "two", "three"];

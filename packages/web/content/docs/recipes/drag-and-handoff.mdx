@@ -12,9 +12,9 @@ The drop changes the page first and releases second, in the same task: the card 
 A press can end in three ways, and each has to give the card back: `onEnd` is the drop, `onCancel` is a touch the browser took, `onFail` is a press that never became a drag, such as a tap.
 
 ```ts title="drag-follow-handoff.ts" recipe
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan } from '@freestylejs/ani-gesture'
-import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
 
 const board = document.querySelector<HTMLElement>('#board')!
 const card = document.querySelector<HTMLElement>('#card')!

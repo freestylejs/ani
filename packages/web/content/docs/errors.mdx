@@ -9,7 +9,7 @@ An error is thrown in the call that caused it, and that call changes nothing. Wh
 
 ```ts
 import { AniError } from "@freestylejs/ani-core";
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 try {
   ani.value({ opacity: 0 }).to({ opacity: Number.NaN });
@@ -41,7 +41,7 @@ A definition says something that cannot be played: a duration or an offset that 
 It is thrown where you write the definition. Correct the value the message names. For a change that takes no time, use `ani.set(...)`.
 
 ```ts throws
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 ani.curve({ duration: -1 }); // RangeError: [ANI_INVALID_NODE] ...
 ```
@@ -55,7 +55,7 @@ A step can never run: it stands after an endless loop in a `sequence`, or its ke
 Put the endless loop last, give it a count, or let the other step move another key.
 
 ```ts throws
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const pulse = ani.sequence([ani.to({ scale: 1.1 }), ani.to({ scale: 1 })]);
 ani.sequence([ani.loop(pulse), ani.to({ scale: 2 })]); // RangeError: [ANI_UNREACHABLE_NODE] ...
@@ -75,15 +75,11 @@ A value was asked for something it cannot do:
 Nothing changed when it was thrown. Correct the call.
 
 ```ts throws
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0 });
 card.to({ opacity: 1 }).seek(Number.NaN); // RangeError: [ANI_INVALID_CONFIG] ...
 ```
-
-## ANI_UNKNOWN_STATE
-
-Reserved. Nothing throws it.
 
 ## ANI_INVALID_OPTIONS
 
@@ -99,22 +95,18 @@ Something was made or bound with options that cannot be used:
 Pass what the message asks for.
 
 ```ts throws
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const rows = ani.list({ opacity: 0 }, { count: 3 });
 rows.at(3).to({ opacity: 1 }); // RangeError: [ANI_INVALID_OPTIONS] ...
 ```
-
-## ANI_REMOVED_API
-
-Reserved. Nothing throws it.
 
 ## ANI_CODEC_MISMATCH
 
 A text or a list of numbers could not be read: a color or a length that is malformed, a length in another unit than the value started with, or a vector of the wrong size. The message shows what it was given.
 
 ```ts throws
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const box = ani.value({ backgroundColor: ani.color("#5b5bd6") });
 box.to({ backgroundColor: "blurple" }); // [ANI_CODEC_MISMATCH] ...
@@ -157,6 +149,12 @@ Move the keys in one value, or put the second value on an element inside of the 
 **Development builds only.** A value, a list or an engine was used after its `dispose()`: `to`, `play`, `set` or `bind` was called. The call does nothing, and `finished` of a timeline says `'disposed'`. Printed once per object.
 
 Stop using it, or dispose it later. In a component, `useAni`, `useAniList` and `useAniEngine` dispose what they made at the right time.
+
+## ANI_DEV_NOT_A_STYLE
+
+**Development builds only.** A `render` or `bind` function returned a key of a value, such as `translateY` or `scaleX`, which is no CSS property, so nothing is drawn. Printed once per element and name.
+
+Return real CSS: `transform: 'translateY(8px)'`. Without a function, the keys of a value are written for you.
 
 **Layout warnings.** The warnings below come from `@freestylejs/ani-layout` and the `layout` entries of `@freestylejs/ani-react` and `@freestylejs/ani-solid`. Like every `ANI_DEV_*` warning they are **development builds only**, printed once per code and subject, and they never change what the engine does: the matching diagnostic (`layoutRuntime.onDiagnostic`) reports the same event in production.
 

@@ -14,8 +14,8 @@ npm install @freestylejs/ani-core @freestylejs/ani-vue
 
 ```vue
 <script setup lang="ts">
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-vue/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-vue'
 import { ref } from 'vue'
 
 const closed = { opacity: 0.4, translateY: 24 }

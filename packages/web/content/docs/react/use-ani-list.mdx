@@ -8,8 +8,8 @@ description: One value for each element of a list, in React.
 ### Example
 
 ```tsx smoke
-import { ani } from "@freestylejs/ani-core/next";
-import { useAniList } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAniList } from "@freestylejs/ani-react";
 import { useState } from "react";
 
 const hidden = { opacity: 0, translateY: 12 };
@@ -45,7 +45,7 @@ export function List() {
 -   **A start an item.** `initial` may be a function of the index too.
 
 ```tsx
-import { useAniList } from "@freestylejs/ani-react/next";
+import { useAniList } from "@freestylejs/ani-react";
 import { useState } from "react";
 
 export function Tabs() {

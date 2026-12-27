@@ -11,7 +11,7 @@ npm install @freestylejs/ani-core
 ```
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 // A motion is a plain value. Every duration is in seconds.
 const enter = ani.sequence([
@@ -35,7 +35,7 @@ card.dispose()
 In a component, the same value comes from a hook:
 
 ```tsx
-import { useAni } from '@freestylejs/ani-react/next'
+import { useAni } from '@freestylejs/ani-react'
 import { useState } from 'react'
 
 const closed = { opacity: 0.4, translateY: 24 }

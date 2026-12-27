@@ -9,8 +9,8 @@ description: A value of a Vue component that moves without rendering.
 
 ```vue smoke
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-vue";
 import { ref } from "vue";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -49,8 +49,8 @@ const card = useAni(closed, {
 
 ```vue
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-vue";
 
 const dot = useAni(
   { translateX: 0, translateY: 0 },
@@ -79,7 +79,7 @@ const chase = (event: PointerEvent) =>
 
 ```vue
 <script setup lang="ts">
-import { useAni } from "@freestylejs/ani-vue/next";
+import { useAni } from "@freestylejs/ani-vue";
 
 const card = useAni(
   { lift: 0 },
@@ -108,8 +108,8 @@ const card = useAni(
 
 ```vue
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni, useAniValue } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni, useAniValue } from "@freestylejs/ani-vue";
 
 const count = useAni(
   { n: 0 },

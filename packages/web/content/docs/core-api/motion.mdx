@@ -8,7 +8,7 @@ A **motion** says where some numbers go, how they get there and in what order. I
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const enter = ani.sequence([
   ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4, bounce: 0.2 })),
@@ -28,7 +28,7 @@ card.to(enter);
 A key may hold a motion too, so each key can go its own way:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24, zIndex: 0 });
 
@@ -66,7 +66,7 @@ A step moves by the first of these that is written:
 So `ani.to` around a group sets the way of every step in it that names none:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const quick = ani.curve({ duration: 0.15, ease: "out" });
 
@@ -85,7 +85,7 @@ A motion never changes and holds nothing of who plays it. Keep it in a constant,
 **A motion that takes arguments is a function.** This is how one motion serves many distances, colors or sizes:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const overshoot = (past: number, end: number) =>
   ani.sequence([
@@ -100,7 +100,7 @@ sheet.to(overshoot(-30, 0));
 **A motion of bare numbers fits any key.** It names no key, so the key it is written under says what moves:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const pop = (peak: number) =>
   ani.sequence([ani.to(peak, ani.curve({ duration: 0.1 })), 1]);
@@ -116,7 +116,7 @@ badge.to({ scale: pop(1.2), opacity: ani.delay(0.1, pop(0.8)) });
 A state is a named object of values, and to change state is to go there. The value keeps its speed, so a state may change halfway to another.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const POSES = {
   rest: { scale: 1, opacity: 0.7 },
@@ -138,7 +138,7 @@ Where a state needs more than one step, let its entry be a motion: `{ open: ani.
 A motion starts from wherever the value is. To start from a fixed place each time, begin with `ani.set`:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const flash = ani.sequence([
   ani.set({ opacity: 0 }),

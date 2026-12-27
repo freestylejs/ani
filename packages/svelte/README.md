@@ -14,8 +14,8 @@ npm install @freestylejs/ani-core @freestylejs/ani-svelte
 
 ```svelte
 <script>
-  import { ani } from '@freestylejs/ani-core/next'
-  import { useAni } from '@freestylejs/ani-svelte/next'
+  import { ani } from '@freestylejs/ani-core'
+  import { useAni } from '@freestylejs/ani-svelte'
 
   const closed = { opacity: 0.4, translateY: 24 }
   const open = { opacity: 1, translateY: 0 }

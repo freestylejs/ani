@@ -13,7 +13,7 @@ npm install @freestylejs/ani-core @freestylejs/ani-solid
 ## Quick start
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useAni } from '@freestylejs/ani-solid'
 import { createSignal } from 'solid-js'
 
@@ -46,7 +46,7 @@ export function Card() {
 | `@freestylejs/ani-solid/gesture` | `usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation` |
 | `@freestylejs/ani-solid/layout` | `LayoutGroup`, `useLayout`, `useLayoutGroup`, `useLayoutTrigger`, `useLayoutDrive`, `AnimatePresence`, `usePresence`, `usePresenceControl` |
 
-They are `@freestylejs/ani-react/next`, `/gesture` and `/next/layout`, name by name. [`src/API.md`](./src/API.md) lists where Solid is told something in another way.
+They are `@freestylejs/ani-react`, `/gesture` and `/layout`, name by name. [`src/API.md`](./src/API.md) lists where Solid is told something in another way.
 
 ## Documentation
 

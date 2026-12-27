@@ -8,7 +8,7 @@ description: Plays motions at the same time.
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const fade = ani.to({ opacity: 1 }, ani.curve({ duration: 0.3 }));
 const settle = ani.sequence([{ scale: 1.1 }, { scale: 1 }]);

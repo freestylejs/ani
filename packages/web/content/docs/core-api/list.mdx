@@ -8,7 +8,7 @@ description: ani.list is one value for each element of a list, all moved by one 
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const cards = ani.list({ opacity: 0, translateY: 12 });
 cards.bind(document.querySelectorAll<HTMLElement>(".card"));
@@ -30,7 +30,7 @@ cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.03));
 `cards.at(index)` is one item, with `to`, `timeline`, `scrub`, `set`, `value`, `velocity` and `target` of its own:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const rows = ani.list({ translateX: 0, opacity: 1 }, { count: 3 });
 
@@ -45,7 +45,7 @@ Each item keeps its own position and speed when the list is sent somewhere new.
 `initial` is the start of every item, or a function of the index:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const deck = ani.list((index) => ({ translateY: index * -8 }), { count: 5 });
 deck.to({ translateY: 0 });

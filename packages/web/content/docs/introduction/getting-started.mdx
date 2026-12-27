@@ -44,7 +44,7 @@ import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 ### Move an element
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const box = document.createElement("div");
 document.body.append(box);
@@ -69,7 +69,7 @@ Call `card.to(...)` again at any time, also while the card moves: it turns aroun
 `ani.sequence`, `ani.delay` and the others describe a motion with several steps. `to` plays it.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const enter = ani.sequence([
   ani.to({ opacity: 1, translateY: 0 }),
@@ -92,8 +92,8 @@ Every duration is in **seconds**.
 **React**
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 import { useState } from "react";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -116,8 +116,8 @@ export function Card() {
 
 ```vue
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-vue";
 import { ref } from "vue";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -141,8 +141,8 @@ const card = useAni(closed, {
 
 ```svelte
 <script lang="ts">
-  import { ani } from "@freestylejs/ani-core/next";
-  import { useAni } from "@freestylejs/ani-svelte/next";
+  import { ani } from "@freestylejs/ani-core";
+  import { useAni } from "@freestylejs/ani-svelte";
 
   const closed = { opacity: 0.4, translateY: 24 };
   const open = { opacity: 1, translateY: 0 };
@@ -162,7 +162,7 @@ const card = useAni(closed, {
 **Solid**
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { useAni } from "@freestylejs/ani-solid";
 import { createSignal } from "solid-js";
 

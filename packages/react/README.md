@@ -13,8 +13,8 @@ npm install @freestylejs/ani-core @freestylejs/ani-react
 ## Quick start
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { useState } from 'react'
 
 const closed = { opacity: 0.4, translateY: 24 }
@@ -47,7 +47,7 @@ What a hook makes ends with the component, and `StrictMode` sees one of it. On t
 Each hook makes one recognizer and gives it back. It takes the newest options after every render, so handlers see the newest props. An option you leave out keeps the value it had. `ref={pan.attach}` binds it, and unmount cancels a live gesture with the reason `'unmount'`.
 
 ```tsx
-import { useAni } from '@freestylejs/ani-react/next'
+import { useAni } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
 
 const home = { translateX: 0, translateY: 0 }
@@ -80,7 +80,7 @@ Several recognizers on one element share one `ref` that calls each `attach`. Rel
 An element with `useLayout` moves from where it was to where layout puts it, whenever a render moves it.
 
 ```tsx
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 function Row({ name }: { name: string }) {

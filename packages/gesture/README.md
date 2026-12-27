@@ -71,7 +71,7 @@ it is `{ x: 0, y: 0 }` at `onBegin` and the finger's displacement since the Pan 
 the object never steps by the slop.
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan } from '@freestylejs/ani-gesture'
 
 const row = document.querySelector<HTMLElement>('#row')!

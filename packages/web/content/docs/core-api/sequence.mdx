@@ -8,7 +8,7 @@ description: Plays motions one after another.
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const enter = ani.sequence([
   ani.to({ opacity: 1 }, ani.curve({ duration: 0.2 })),
@@ -30,7 +30,7 @@ card.to(enter);
 A sequence of bare numbers moves the key it is written under:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const bell = ani.value({ rotate: 0 });
 bell.to({ rotate: ani.sequence([12, -10, 6, 0]) }, ani.spring({ duration: 0.12 }));
@@ -41,7 +41,7 @@ bell.to({ rotate: ani.sequence([12, -10, 6, 0]) }, ani.spring({ duration: 0.12 }
 One value can draw several elements, so one sequence can put them in order:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const backdrop = document.createElement("div");
 const dialog = document.createElement("div");

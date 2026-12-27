@@ -28,7 +28,7 @@ interface AnimatePresenceProps { children?: ReactNode; initial?: boolean; mode?:
 *function* · `import { LayoutGroup } from '@freestylejs/ani-react/layout'`
 
 ```text
-function LayoutGroup(props: LayoutGroupProps): ReactNode
+function LayoutGroup(said: LayoutGroupProps): ReactNode
 ```
 
 ## `LayoutGroupControl`
@@ -41,10 +41,10 @@ interface LayoutGroupControl { update(fn: () => void): Promise<LayoutReport>; fi
 
 ## `LayoutGroupProps`
 
-*type* · `import type { LayoutGroupProps } from '@freestylejs/ani-react/layout'`
+*interface* · `import type { LayoutGroupProps } from '@freestylejs/ani-react/layout'`
 
 ```text
-type LayoutGroupProps = LayoutGroupOptionProps & { readonly engine?: LayoutGroupOptions['engine'] | undefined; readonly id?: string | undefined; readonly children?: ReactNode; };
+interface LayoutGroupProps extends LayoutGroupOptionProps, Pick<LayoutOptions, 'transition' | 'delay'> { readonly engine?: LayoutGroupOptions['engine'] | undefined; readonly id?: string | undefined; readonly children?: ReactNode; }
 ```
 
 ## `useLayout`
@@ -92,7 +92,7 @@ function useLayoutTrigger(): void
 *function* · `import { usePresence } from '@freestylejs/ani-react/layout'`
 
 ```text
-function usePresence<G extends GroupableRecord, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions | undefined): UsePresenceResult<E>
+function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions<G> | undefined): UsePresenceResult<E>
 ```
 
 ## `usePresenceControl`

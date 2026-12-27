@@ -10,13 +10,13 @@ description: A card dragged with the finger and dropped into another place of a 
 ```vue smoke
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan } from '@freestylejs/ani-gesture'
 import {
   createLayoutGroup,
   type LayoutDriveHandle,
   type LayoutGroup,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 
 const card = ref<HTMLElement | null>(null)
 const slot = ref(0) // the card's place in the row: the layout state

@@ -10,7 +10,7 @@ Every package can be imported and rendered without a DOM. The server sends each 
 Render the `style` that `useAni` gives. It is on the element in the HTML of the server, and the value takes over from there.
 
 ```tsx
-import { useAni } from "@freestylejs/ani-react/next";
+import { useAni } from "@freestylejs/ani-react";
 
 const below = { opacity: 0, translateY: 20 };
 const there = { opacity: 1, translateY: 0 };
@@ -34,7 +34,7 @@ export function Card() {
 An element that should not enter starts where it goes:
 
 ```tsx
-import { useAni } from "@freestylejs/ani-react/next";
+import { useAni } from "@freestylejs/ani-react";
 
 const closed = { opacity: 0, translateY: 20 };
 const open = { opacity: 1, translateY: 0 };

@@ -6,9 +6,9 @@ description: "Take an element of a layout, move it with the finger, and let it l
 `take(element)` gives you hold of a participant of a [layout](/en/docs/guides/layout). While you hold it, it is where you say. When you release it, it goes to its place in the layout, starting with the velocity you hand over.
 
 ```tsx
-import type { LayoutDriveHandle } from '@freestylejs/ani-layout/next'
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
 import { usePan } from '@freestylejs/ani-react/gesture'
-import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/next/layout'
+import { useLayout, useLayoutDrive } from '@freestylejs/ani-react/layout'
 import { useCallback, useRef } from 'react'
 
 export function Card() {
@@ -67,7 +67,7 @@ A second call gives the same promise. A `move` after the end does nothing and wa
 When the end of a gesture changes the page, as in a reorder, a sheet or a delete, make the change first and release in the same task. The element then flies to its new place.
 
 ```ts
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const board = document.querySelector<HTMLElement>('#board')!
 const card = document.querySelector<HTMLElement>('#card')!

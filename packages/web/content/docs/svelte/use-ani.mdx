@@ -9,8 +9,8 @@ description: A value of a Svelte component that moves without rendering.
 
 ```svelte smoke
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const closed = { opacity: 0.4, translateY: 24 };
   const open = { opacity: 1, translateY: 0 };
@@ -48,8 +48,8 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ```svelte
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const dot = useAni(
     { translateX: 0, translateY: 0 },
@@ -74,7 +74,7 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ```svelte
 <script>
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const card = useAni(
     { lift: 0 },
@@ -102,8 +102,8 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ```svelte
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni, useAniValue } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni, useAniValue } from '@freestylejs/ani-svelte';
 
   const count = useAni(
     { n: 0 },

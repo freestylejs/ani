@@ -8,7 +8,7 @@ By default, Ani draws a value on every frame of its [clock](/en/docs/core-api/cl
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const panel = ani.value(
   { translateX: -320 },
@@ -43,7 +43,7 @@ When a motion ends, the last styles are written on the element and the animation
 -   Only `transform`, `opacity` and a few others, like `filter`, can skip the page's main thread. A `width` is drawn by the browser too, but waits for the page like any other change.
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const spinner = ani.value(
   { rotate: 0 },

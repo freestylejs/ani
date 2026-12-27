@@ -8,7 +8,7 @@ description: ani.value holds numbers that move, their speeds, and what draws the
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value(
   { opacity: 0, translateY: 24 },
@@ -34,7 +34,7 @@ card.to({ opacity: 1, translateY: 0 });
 `target` is where the value is going. Add to it, and quick presses add up:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const list = document.querySelector<HTMLElement>(".list")!;
 const page = ani.value({ translateY: 0 });
@@ -53,7 +53,7 @@ window.addEventListener("keydown", (event) => {
 `set` puts the value in place, at rest. `velocity`, in units per second, is the speed it leaves with, in place of the one it has. Together they are a drag and its release:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { Pan } from "@freestylejs/ani-gesture";
 
 const element = document.querySelector<HTMLElement>(".card")!;
@@ -90,7 +90,7 @@ Transform functions are joined in the order of the keys. A style with another un
 **With a function, you say the styles.** It gets the values and returns CSS as you would write it on `element.style`, units included. A key can then be any number you like, and one value can draw several elements:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const knob = document.createElement("div");
 const track = document.createElement("div");
@@ -108,7 +108,7 @@ A style the function no longer returns goes back to the page. When something it 
 **Anything that is not a style** is drawn from `onUpdate`: text, an SVG attribute, a canvas.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const count = ani.value({ n: 0 });
 const output = document.createElement("output");

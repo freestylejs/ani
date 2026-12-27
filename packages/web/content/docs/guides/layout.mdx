@@ -14,8 +14,8 @@ pnpm add @freestylejs/ani-core @freestylejs/ani-layout @freestylejs/ani-react
 ### Animate a list
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { ani } from '@freestylejs/ani-core'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 type Todo = { id: string; label: string }
@@ -60,8 +60,8 @@ What the engine cannot move exactly, it does not move wrongly: the element is at
 `transition` takes `ani.spring(...)` or `ani.curve(...)`, and `delay` takes seconds. Both go on `useLayout` for one element or on `LayoutGroup` for all of them. Without a transition, layout moves in 0.35 seconds and eases out.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { ani } from '@freestylejs/ani-core'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 
 function Tile({ index }: { index: number }) {
     // the spring of the group, each tile a little later
@@ -109,7 +109,7 @@ A size is moved with `scale`, and everything inside a scaled element is scaled w
 {/* Tested example: packages/react/src/__tests__/recipes/resizing_cards.test.tsx */}
 
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/next/layout'
+import { useLayout } from '@freestylejs/ani-react/layout'
 
 export function Card({ open, body }: { open: boolean; body: string }) {
     const card = useLayout<HTMLDivElement>({ radius: true })
@@ -148,7 +148,7 @@ A change of `layout`, `layoutAnchor`, `radius`, `transition` or `delay` while th
 `layoutAnchor` keeps a point of an element on the same point of its parent participant, on every frame.
 
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/next/layout'
+import { useLayout } from '@freestylejs/ani-react/layout'
 
 export function Stage({ wide }: { wide: boolean }) {
     const stage = useLayout<HTMLDivElement>()
@@ -200,7 +200,7 @@ Any one of these repairs it:
 -   Make the change inside `useLayoutGroup().update(...)`.
 
 ```tsx
-import { useLayout, useLayoutTrigger } from '@freestylejs/ani-react/next/layout'
+import { useLayout, useLayoutTrigger } from '@freestylejs/ani-react/layout'
 import { memo, useState } from 'react'
 
 const Tile = memo(function Tile({ label }: { label: string }) {
@@ -234,7 +234,7 @@ export function Board({ initial }: { initial: string[] }) {
 An element that mounts in its final place appears there. For an entrance, either mount it at rest and move it in a later commit, or give it a [presence](/en/docs/guides/layout-presence) whose `enter` brings it in without layout.
 
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/next/layout'
+import { useLayout } from '@freestylejs/ani-react/layout'
 
 // first <Sheet raised={false} />, and in a later commit <Sheet raised={true} />
 function Sheet({ raised }: { raised: boolean }) {
@@ -276,7 +276,7 @@ In a crossfade between two elements with one `layoutId`, the one that leaves is 
 **Focus stays where it is, unless you move it.** If focus is inside the element that leaves, layout does not make it `inert`, because that would take the focus away. The two do not crossfade: the new element is at its place, and the old one leaves by its presence alone. Development builds say [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors). Move focus in the commit that opens the new surface, and the crossfade runs:
 
 ```tsx
-import { useLayout } from '@freestylejs/ani-react/next/layout'
+import { useLayout } from '@freestylejs/ani-react/layout'
 import { useLayoutEffect, useRef } from 'react'
 
 function Detail() {
@@ -333,7 +333,7 @@ function Detail() {
 `layoutRuntime` is one object for the page. It is a switch for all layout motion, and it tells of everything that went another way than planned, in production too.
 
 ```ts
-import { layoutRuntime } from '@freestylejs/ani-layout/next'
+import { layoutRuntime } from '@freestylejs/ani-layout'
 
 const stop = layoutRuntime.onDiagnostic((event) => {
     console.log(event.code, event.element, event.metrics)
@@ -355,8 +355,8 @@ Warnings in the console exist in development builds only. Each has a code and [a
 Without a framework you say when the page changes.
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const list = document.querySelector<HTMLUListElement>('#list')!
 const group = createLayoutGroup({ transition: ani.spring({ duration: 0.4 }) })
@@ -398,8 +398,8 @@ The options are those of [an element](#options-of-an-element) and of [a group](#
 When one page takes the place of another, the browser can blend two pictures of it. `viewTransition` runs a change inside such a transition.
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
-import { shareElement, viewTransition } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { shareElement, viewTransition } from '@freestylejs/ani-layout'
 
 const hero = document.querySelector<HTMLElement>('#hero')!
 const unshare = shareElement(hero, 'hero-42')

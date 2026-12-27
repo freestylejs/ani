@@ -5,7 +5,6 @@
 "@freestylejs/ani-vue": patch
 "@freestylejs/ani-solid": patch
 "@freestylejs/ani-svelte": patch
-"@freestylejs/ani-codemod": patch
 ---
 
 - Every package now declares `"engines": { "node": ">=18" }`, the oldest Node the published files are verified on (import and require of every entry, server rendering of a React layout scope, and production bundling run against the packed tarballs). Package managers that enforce `engines` will now warn or refuse on older Node.

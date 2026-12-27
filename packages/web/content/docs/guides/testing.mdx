@@ -10,7 +10,7 @@ Motion depends on time and on `requestAnimationFrame`. Give a value a clock that
 `createManualClock` of `@freestylejs/ani-core/testing` is a real [clock](/en/docs/core-api/clock) with a time and frames that you make. The root entry does not have it, so it never reaches your bundle.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { createManualClock } from "@freestylejs/ani-core/testing";
 import { expect, it } from "vitest";
 
@@ -55,7 +55,7 @@ A frame of more than 500 ms counts as a page that was suspended, and moves every
 A timeline knows its time, so a test can go straight to the moment it asks about:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { expect, it } from "vitest";
 
 it("is half way after 0.5 s", () => {
@@ -78,8 +78,8 @@ it("is half way after 0.5 s", () => {
 Take the clock as a prop or from a context, and pass it to `useAni`. In a test, give it the manual one and look at the style of the element.
 
 ```tsx
-import { ani, type Clock } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani, type Clock } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 
 const hidden = { opacity: 0 };
 const shown = { opacity: 1 };
@@ -123,7 +123,7 @@ afterEach(() => {
 The fake timers of Vitest work with the shared clock too, since they replace `requestAnimationFrame` and `performance`. Turn them on before the first motion:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { expect, it, vi } from "vitest";
 
 it("runs on fake timers", async () => {

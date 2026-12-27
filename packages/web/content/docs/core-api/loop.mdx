@@ -8,7 +8,7 @@ description: Repeats a motion some times, or for ever.
 ### Example
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const beat = ani.sequence([
   ani.to({ scale: 1.2 }, ani.curve({ duration: 0.3, ease: "out" })),
@@ -27,7 +27,7 @@ heart.to(ani.loop(beat)); // for ever
 A turn starts where the one before it ended. The motion above comes back to `1`, so it repeats without a jump. To start each turn over, begin it with `ani.set`:
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const spinner = ani.value({ rotate: 0 }, { reducedMotion: "ignore" });
 spinner.bind(element);

@@ -8,7 +8,7 @@ description: Starts each item of a list, or each of some motions, a little after
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const cards = ani.list({ opacity: 0, translateY: 20 });
 cards.bind(document.querySelectorAll<HTMLElement>(".card"));
@@ -21,7 +21,7 @@ cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.05));
 A number is the time between neighbours. A function says when each item starts, by its index, so any order is one line:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const show = { opacity: 1 };
 
@@ -43,7 +43,7 @@ A start is a finite number of seconds, `0` or more.
 The motion may be a function of the index as well:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const tiles = ani.list({ translateX: 0 }, { count: 4 });
 tiles.to(ani.stagger((index) => ({ translateX: index * 80 }), 0.05));
@@ -54,7 +54,7 @@ tiles.to(ani.stagger((index) => ({ translateX: index * 80 }), 0.05));
 A stagger fits wherever a motion does. The list goes on together after it: what follows starts when the last item is done.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const quick = ani.curve({ duration: 0.1 });
 
@@ -74,7 +74,7 @@ A stagger over a list cannot hold another one.
 Given an array, `ani.stagger` starts each motion a little after the one before, on one value. Here the offset counts the motions:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24, scale: 0.9 });
 card.to(ani.stagger([{ opacity: 1 }, { translateY: 0 }, { scale: 1 }], 0.08));

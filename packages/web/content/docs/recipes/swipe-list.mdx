@@ -10,9 +10,9 @@ Each row has two writers. Its **value** holds where it is sideways, as in [a swi
 A swipe that is heading for the far rest removes the row: its gesture and its value end first, then `group.update` takes the row out and moves those below. Any other swipe ends open or closed.
 
 ```ts title="swipe-list.ts" recipe
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan, snapTarget } from '@freestylejs/ani-gesture'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const OPEN = -80 // the actions revealed
 const GONE = -300 // swiped away

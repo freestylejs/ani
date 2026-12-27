@@ -13,7 +13,7 @@ A clock with a time of its own, for a part of the page that slows down or stops 
 
 ```ts
 import { createClock } from "@freestylejs/ani-core";
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const game = createClock({ timeScale: 0.5 }); // half speed
 const ship = ani.value({ translateX: 0 }, { clock: game });

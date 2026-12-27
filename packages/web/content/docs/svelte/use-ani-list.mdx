@@ -9,8 +9,8 @@ description: One value for each element of a list, in Svelte.
 
 ```svelte smoke
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAniList } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAniList } from '@freestylejs/ani-svelte';
 
   const hidden = { opacity: 0, translateY: 12 };
   const shown = { opacity: 1, translateY: 0 };
@@ -37,7 +37,7 @@ description: One value for each element of a list, in Svelte.
 
 ```svelte
 <script>
-  import { useAniList } from '@freestylejs/ani-svelte/next';
+  import { useAniList } from '@freestylejs/ani-svelte';
 
   let picked = $state(0);
   const tabs = useAniList(

@@ -11,7 +11,7 @@ A **transition** says how a step gets where it goes. There are two: `ani.spring`
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const snappy = ani.spring({ duration: 0.35, bounce: 0.15 });
 const fade = ani.curve({ duration: 0.2, ease: "out" });
@@ -45,7 +45,7 @@ A spring is worked out exactly for any time. It does not depend on the frame rat
 `velocity` is the speed the keys leave with, per second. A thrown card springs back further the harder it was thrown:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ translateX: 120, translateY: 40 });
 card.bind(element);

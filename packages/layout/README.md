@@ -30,8 +30,8 @@ version number. `@freestylejs/ani-gesture` imports none of them and has its own.
 ## Quick start
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const list = document.querySelector<HTMLUListElement>('#list')!
 const group = createLayoutGroup({ transition: ani.spring({ duration: 0.4 }) })
@@ -101,7 +101,7 @@ interrupted. See [Compositor engine](https://freestyle-ani.vercel.app/en/docs/gu
 `take(element)` holds an element of the group. `move` puts it, `release` lets it go to its place with a velocity.
 
 ```ts
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const board = document.querySelector<HTMLElement>('#board')!
 const card = document.querySelector<HTMLElement>('#card')!
@@ -122,7 +122,7 @@ console.log(result) // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
 ## Presence
 
 ```ts
-import { createPresence } from '@freestylejs/ani-layout/next'
+import { createPresence } from '@freestylejs/ani-layout'
 
 const toast = document.querySelector<HTMLElement>('#toast')!
 const presence = createPresence(toast, {

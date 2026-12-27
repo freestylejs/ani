@@ -7,11 +7,9 @@ native-grade-capable web interaction, not an unconditional claim of iOS device c
 ## Profiles and ownership
 
 The native-interaction showcase uses the full RAF layout engine with an explicit physical
-`{ type: 'spring', duration, bounce }` profile. The engine's general default remains the timing
-kind (ease-out, 0.35 s). Perceptual duration is not physical settle: input, focus and follow-up
-UI must not be locked until a spring's completion promise resolves. Core `timing.spring` is
-still a finite timing curve, suitable only where that authored timing behavior is intended.
-It is not the native layout showcase's alternative/legacy backend.
+`ani.spring({ duration, bounce })` profile. The engine's general default remains a curve
+(ease-out, 0.35 s). Perceptual duration is not physical settle: input, focus and follow-up
+UI must not be locked until a spring's completion promise resolves.
 
 The gesture package `@freestylejs/ani-gesture` (its authority is `packages/gesture/ARCHITECTURE.md`;
 the React hooks are `@freestylejs/ani-react/gesture`) owns pointer tracking and capture,
@@ -114,8 +112,7 @@ node tests/native/run.ts --session optimization --base <merge-base> --profile lo
 
 `--base` checks the merge base out beside the head (`tests/browser/base_tree.ts`, the same
 authority as `bench/perf/ab.ts --base`) and builds the same scenes against it; a scene that
-needs an export the base lacks, or an option it ignores (`retarget: 'compose'`), reports it as
-unavailable on that side. Each scene runs cold first (a freshly loaded page that has never
+needs an export the base lacks reports it as unavailable on that side. Each scene runs cold first (a freshly loaded page that has never
 parsed the library) and then warm, and reports
 p95 and maximum frame time, dropped frames at 60 Hz, 120 Hz and the page's own rate
 (`raf_probe`), the command to the end of its first frame, and, on the macOS Tauri host, the
@@ -123,12 +120,12 @@ presented intervals and the command to the first presented update.
 
 | Scene | What it drives | Desktop Node figure it should confirm on a device (before → after) |
 |---|---|---|
-| `opt_follow_drag_n1_b0`, `…_n50_…`, `…_n300_…` (bounce 0 and 0.2) | `follow` × N with translateX, translateY and scale, a new target every frame from a scripted finger | retarget at N=300: 7.8 → 1.8 ms (bounce 0), 6.1 → 2.7 ms (bounce 0.2) per frame |
+| `opt_follow_drag_n1_b0`, `…_n50_…`, `…_n300_…` (bounce 0 and 0.2) | `ani.value` × N with translateX, translateY and scale, a new target every frame from a scripted finger | retarget at N=300: 7.8 → 1.8 ms (bounce 0), 6.1 → 2.7 ms (bounce 0.2) per frame |
 | `opt_layout_shuffle_n300` | a layout group of 300, a shuffle with a size change in one flush | 39 to 56 → 12 to 20 ms per flush (cold) |
-| `opt_raf_timeline_n300` | `rafTimeline` bound to 300 elements | 254 → 131 µs per frame |
+| `opt_raf_timeline_n300` | one `ani.value` bound to 300 elements | 254 → 131 µs per frame |
 | `opt_layout_settled_n2000` | 1800 settled and 200 live layout nodes | 811 → 138 µs per frame |
-| `opt_parse_layout`, `opt_parse_core_raf_minimal` | the bundle's parse and first call (R4) | not measured yet |
-| `opt_follow_retarget_replace_block{0,50,120}`, `opt_follow_retarget_compose_block{0,50,120}` | `waapiFollow` translateY, a 600 px reversal on a 0.35 s, bounce 0.3 spring retargeted 150 ms after its start, then a main-thread block of 0, 50 or 120 ms; `retarget: 'replace'` against `'compose'` (core §11.15 to §11.19) | not measured yet (Chromium and WebKit browser cases cover continuity, not cadence) |
+| `opt_parse_layout`, `opt_parse_motion` | the bundle's parse and first call (R4) | not measured yet |
+| `opt_retarget_block{0,50,120}` | `ani.browser` translateY, a 600 px reversal on a 0.35 s, bounce 0.3 spring sent back 150 ms after its start, then a main-thread block of 0, 50 or 120 ms | not measured yet (Chromium and WebKit browser cases cover continuity, not cadence) |
 
 Targets (derived from the goal, to be confirmed on hardware; **not results**):
 
@@ -137,15 +134,18 @@ Targets (derived from the goal, to be confirmed on hardware; **not results**):
   command to the end of its first frame within two refresh intervals.
 - **low-end** (60 Hz iPhone, DQ-2): the same at 16.7 ms per frame.
 - **parse**: the cold parse plus first call of each bundle within one frame of the profile.
-- **retarget** (`opt_follow_retarget_*`): no presented step and no stall at the retarget under
-  `'compose'` (the largest presented interval through the block within two refresh intervals of the
-  profile), on iOS before and after 27.3 (core §13.2); `'replace'` is reported beside it.
+- **retarget** (`opt_retarget_*`): no presented step and no stall at the reversal (the largest
+  presented interval through the block within two refresh intervals of the profile).
 
 Status: **BLOCK** for every scene, for the reasons of DQ-1 and DQ-2 above: no device has run
 the session. The figures in the table are desktop Node measurements of the PR's own review, a
 guide to what the device should show, never device evidence.
 
 ## Tauri host record (macOS)
+
+The rows below were measured with the engines of version 2 (`rafTimeline`, `follow`, `waapiTimeline`, `waapiFollow`) and
+name them. The scenes keep their names and play the same motions with `ani.value` on the frame clock and on `ani.browser`
+now; they have not been measured again.
 
 Track B, platform checkpoint B2 for **macOS Tauri**. These rows are their own identity: a Tauri app
 on the system WKWebView, measured at the window server. They are not filled from Safari, Playwright

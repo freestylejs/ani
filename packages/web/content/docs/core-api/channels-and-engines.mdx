@@ -15,7 +15,7 @@ Most motion needs only a [value](/en/docs/core-api/value) and a function that dr
 `motion(m)` applies the user's preference to a motion: with reduced motion on, a spring becomes its `reduced`, or a jump without one. A tween or a jump stays. An engine that passes every command through `this.motion(...)` never reads a media query.
 
 ```ts title="dot-engine.ts" recipe
-import { channel, FrameEngine } from '@freestylejs/ani-core'
+import { channel, FrameEngine } from '@freestylejs/ani-core/engine'
 
 class DotEngine extends FrameEngine {
   private readonly x = channel(0)
@@ -52,8 +52,8 @@ engine.moveTo(200)
 Who makes an engine disposes it. `useAniEngine` owns any object with a `dispose()`: it makes one for the life of the component, disposes it with the component, and keeps the same one under StrictMode. Vue, Svelte and Solid have it too.
 
 ```tsx title="owned-engine.tsx" recipe
-import { channel, FrameEngine } from '@freestylejs/ani-core'
-import { useAniEngine } from '@freestylejs/ani-react/next'
+import { channel, FrameEngine } from '@freestylejs/ani-core/engine'
+import { useAniEngine } from '@freestylejs/ani-react'
 import { useEffect } from 'react'
 
 class FadeEngine extends FrameEngine {
@@ -130,7 +130,7 @@ You write three methods. In each frame, `step(time)` computes, `moving(time)` sa
 An engine can hand a motion to the browser, as [`ani.browser`](/en/docs/core-api/browser) does for a value. Describe the frame as data instead of writing it: `sheet(time)` lists the elements and their styles, as CSS text. `drawSheet(time)` writes it on a frame, and `playNative(until)` plays it from now to `until` with Web Animations.
 
 ```ts
-import { channel, FrameEngine, type Sheet } from "@freestylejs/ani-core";
+import { channel, FrameEngine, type Sheet } from "@freestylejs/ani-core/engine";
 
 class DrawerEngine extends FrameEngine {
   private readonly y = channel(400);

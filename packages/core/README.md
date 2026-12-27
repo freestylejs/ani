@@ -17,7 +17,7 @@ of them and is versioned alone.
 ## Quick start
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 // A motion is a plain value. Every time is in seconds.
 const enter = ani.sequence([
