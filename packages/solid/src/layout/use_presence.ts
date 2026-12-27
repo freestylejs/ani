@@ -101,7 +101,11 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
             if (popped?.token !== now.token)
                 popped = {
                     token: now.token,
-                    style: toCssNames(popStyleOf(element)),
+                    // an entrance cut short: what it is drawing stays its own to write
+                    style: {
+                        ...(entering() ? entrance?.style : undefined),
+                        ...toCssNames(popStyleOf(element)),
+                    },
                 }
             return popped.style
         }

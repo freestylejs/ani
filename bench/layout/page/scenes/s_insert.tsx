@@ -6,7 +6,7 @@
  * the scroll offset stays at 1000.
  */
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -15,14 +15,14 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceMotion,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
@@ -161,12 +161,11 @@ const NO_PRESENCE: PresenceMotion<{
     translateY: number
     scale: number
 }> = {
-    present: { opacity: 1, translateY: 0, scale: 1 },
-    exit: ani({
-        to: { opacity: 1, translateY: 0, scale: 1 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
+    enter: { opacity: 1, translateY: 0, scale: 1 },
+    exit: ani.to(
+        { opacity: 1, translateY: 0, scale: 1 },
+        ani.curve({ duration: 0.01, ease: 'linear' })
+    ),
 }
 
 const INSERT_MOTION: PresenceMotion<{
@@ -174,19 +173,15 @@ const INSERT_MOTION: PresenceMotion<{
     translateY: number
     scale: number
 }> = {
-    present: { opacity: 1, translateY: 0, scale: 1 },
     initial: { opacity: 0, translateY: -24, scale: 0.98 },
-    enter: ani({
-        to: { opacity: 1, translateY: 0, scale: 1 },
-        duration: 0.3,
-        timing: timing.easeOut(),
-    }),
-    // No exit in this scene; the record is required by the presence API.
-    exit: ani({
-        to: { opacity: 1, translateY: 0, scale: 1 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
+    enter: ani.to(
+        { opacity: 1, translateY: 0, scale: 1 },
+        ani.curve({ duration: 0.3, ease: 'out' })
+    ),
+    exit: ani.to(
+        { opacity: 1, translateY: 0, scale: 1 },
+        ani.curve({ duration: 0.01, ease: 'linear' })
+    ),
 }
 
 let stylesInstalled = false
@@ -513,7 +508,7 @@ class InsertRuntime {
         root.render(
             <LayoutGroup
                 {...(this.mc ? { clock: this.mc.clock } : {})}
-                motion={SPRING.insert}
+                transition={SPRING.insert}
                 reducedMotion="ignore"
                 threshold={1}
                 maxNodes={300}
@@ -679,7 +674,7 @@ export class InsertScene {
             participants: KEYS,
             boxes: probes,
             scrollTop: SCROLL_TOP,
-            motion: SPRING.insert,
+            transition: SPRING.insert,
         }
         await runtime.drain()
         try {

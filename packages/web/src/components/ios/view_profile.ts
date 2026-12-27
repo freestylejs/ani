@@ -1,10 +1,10 @@
-import { physics } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 
 /**
  * Fixed App Store snapshot choreography, calibrated against the PUBLIC live
  * example's native effects (2026-11-04). This is a finite sampled timing curve,
- * not a velocity-native LayoutMotion spring or a second physics engine.
- * Core supplies every displacement and derivative.
+ * not a velocity-native layout spring or a second physics engine.
+ * Core supplies every displacement and the time it settles.
  */
 function profile(
     visualDuration: number,
@@ -12,19 +12,24 @@ function profile(
     durationMs: number,
     timing: { handoff: number; scrimMs: number }
 ) {
-    const spring = physics.spring({ duration: visualDuration * 1.2, bounce })
+    const progress = ani.value(
+        { p: 0 },
+        { tolerance: { position: 0.005, speed: 0.02 } }
+    )
+    const flight = progress.timeline(
+        { p: 1 },
+        ani.spring({ duration: visualDuration * 1.2, bounce })
+    )
     const count = Math.ceil(durationMs / 10)
-    let ended = false
     const samples = Array.from({ length: count }, (_, index) => {
         const time = ((index / (count - 1)) * durationMs) / 1000
-        const displacement = spring.at(time, -1, 0)
-        const velocity = spring.velocity(time, -1, 0)
-        if (Math.abs(displacement) <= 0.005 && Math.abs(velocity) <= 0.02)
-            ended = true
-        return index === count - 1 || ended
+        flight.seek(time)
+        const displacement = progress.value.p - 1
+        return index === count - 1 || time >= flight.duration
             ? 1
             : Number((1 + displacement).toFixed(4))
     })
+    progress.dispose()
     return Object.freeze({
         durationMs,
         samples: Object.freeze(samples),

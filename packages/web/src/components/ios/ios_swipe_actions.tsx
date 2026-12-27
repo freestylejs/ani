@@ -1,7 +1,7 @@
 'use client'
 
-import { useTimeline } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type KeyboardEvent,
     type ReactNode,
@@ -196,7 +196,7 @@ export function IosSwipeActions({
     const latest = useRef({ leftActions, rightActions, onAction, disabled })
     latest.current = { leftActions, rightActions, onAction, disabled }
     // owned: StrictMode's replayed effects get a fresh engine, never a disposed one
-    const engine = useTimeline(
+    const engine = useAniEngine(
         () =>
             new SwipeRowEngine({
                 clock,

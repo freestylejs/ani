@@ -1,7 +1,9 @@
 // Acceptance rows (ARCHITECTURE.md §11, plan T6.1): the showcase fixtures on a
 // manual clock, every frame checked against the independent oracle or the
 // row's own frame-level assertion, in Chromium, Firefox and WebKit.
+
 import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { createElement as h } from 'react'
 import {
@@ -547,20 +549,15 @@ export async function E3Folder(): Promise<string> {
         const [ox, oy] = centre(pageBox(q(view.host, '[data-folder="closed"]')))
         // the enter path, derived here and not by the presence runtime: item
         // k holds scale 0.2 for k staggers, then follows the fixture's
-        // spring (its own step function, from 0.2 to 1 over the enter
-        // duration) about the folder origin. An enter's timeline starts at
+        // spring from 0.2 to 1 about the folder origin. An enter's timeline starts at
         // the commit, like a layout track from rest (§4.5), so the harness
         // frame at elapsed t is t into it.
         const enterScale = (k: number, p: number) => {
             const local = p - k * E3.stagger
             if (local <= 0) return E3.enterScale
-            const r = SPRING.step(local, {
-                dt: 0,
-                from: E3.enterScale,
-                to: 1,
-                duration: E3.enterDuration,
-            })
-            return r.endOfAnimation ? 1 : r.value
+            const scale = ani.value({ s: E3.enterScale })
+            scale.timeline({ s: 1 }, SPRING).seek(local)
+            return scale.value.s
         }
         const enterBox = (k: number, scale: number): OBox => {
             const b = at(E3.shared + k, true)
@@ -1182,14 +1179,17 @@ export async function E5Toasts(): Promise<string> {
         )
         if (bottom > 1) throw new Error(`bottom edge off by ${bottom} px`)
         const releasedAt = (exitedNow - removedNow) / 1000
+        const exitSeconds = ani
+            .value({ opacity: 1, translateY: 0, scaleX: 1 })
+            .timeline({ opacity: 0, ...E5.exit }, SPRING).duration
         if (
             !(
-                releasedAt >= E5.exit.duration - 1e-9 &&
-                releasedAt <= E5.exit.duration + 3 * DT
+                releasedAt >= exitSeconds - 1e-9 &&
+                releasedAt <= exitSeconds + 3 * DT
             )
         ) {
             throw new Error(
-                `exit released at ${releasedAt} s, expected ≈ 0.2 s`
+                `exit released at ${releasedAt} s, expected ≈ ${exitSeconds} s`
             )
         }
         return `5 adds 80 ms apart: enter first frames exact, no jump (${jumps.toFixed(4)} px); bottom edge within ${bottom.toFixed(3)} px under scaleX; exit released at ${releasedAt.toFixed(3)} s; siblings on the oracle within ${worst.toFixed(4)} px; settled toasts disjoint`

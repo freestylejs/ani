@@ -2,7 +2,9 @@
 // re-renders above the scope, a crossfade under re-renders, velocity across a
 // retarget under a janky clock, and seeded fuzz invariants of the engine's
 // read/write discipline and ownership (ARCHITECTURE.md §4, §6, §11).
+
 import { defaultClock, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -11,8 +13,8 @@ import {
     createLayoutGroup,
     type LayoutOptions,
     type LayoutReport,
-} from '@freestylejs/ani-layout'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-layout/next'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
 import { createElement as h, type ReactNode } from 'react'
 import { type OBox, rng } from '../../../packages/layout/src/__tests__/oracle'
 import {
@@ -67,7 +69,7 @@ export async function LateStart(): Promise<string> {
     const app = (on: boolean) =>
         h(
             LayoutGroup,
-            { motion: { duration: 0.4, timing: linear } },
+            { transition: ani.curve({ duration: 0.4, ease: 'linear' }) },
             h(Mover, { on })
         )
     try {
@@ -371,10 +373,10 @@ export async function Jank(): Promise<string> {
     document.body.append(root)
     const group = createLayoutGroup({
         clock: mc.clock,
-        motion: {
+        transition: ani.curve({
             duration: 0.6,
-            timing: springCurve(0.178),
-        },
+            ease: springCurve(0.178).ease,
+        }),
     })
     const e = document.createElement('div')
     e.style.cssText =
@@ -610,7 +612,10 @@ export async function Fuzz(): Promise<string> {
             document.body.append(root)
             const group = createLayoutGroup({
                 clock: mc.clock,
-                motion: { duration: pick([0.1, 0.3, 0.6]) },
+                transition: ani.curve({
+                    duration: pick([0.1, 0.3, 0.6]),
+                    ease: 'out',
+                }),
                 reducedMotion: pick([
                     'jump',
                     { maxDuration: 0.1 },
@@ -629,20 +634,17 @@ export async function Fuzz(): Promise<string> {
                 authored.get(e)!.setProperty(property, value)
             }
             const removers = new Map<HTMLElement, () => void>()
+            const bouncy = springCurve(0.156)
             const options = (): LayoutOptions => ({
                 layout: pick([true, true, 'position', 'size'] as const),
                 ...(random() < 0.2 ? { radius: true } : {}),
                 ...(random() < 0.3
                     ? {
-                          motion: {
+                          transition: ani.curve({
                               duration: pick([0.05, 0.2, 0.5]),
-                              delay: pick([0, 0, 0.1]),
-                              timing: pick([
-                                  timing.linear(),
-                                  timing.easeOut(),
-                                  springCurve(0.156),
-                              ]),
-                          },
+                              ease: pick(['linear', 'out', bouncy.ease]),
+                          }),
+                          delay: pick([0, 0, 0.1]),
                       }
                     : {}),
             })

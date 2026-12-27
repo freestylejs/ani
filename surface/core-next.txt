@@ -8,10 +8,10 @@ interface EachMotion<V> { readonly [EACH]: (value: V) => void; }
 type Ease = 'linear' | 'ease' | 'in' | 'out' | 'inOut' | readonly [x1: number, y1: number, x2: number, y2: number] | Curve;
 interface Engine { readonly [ENGINE]: true; }
 type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
-interface Leaving<V> { readonly transition?: Transition; readonly velocity?: V; }
+interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 type Offset = number | ((index: number, count: number) => number);
-interface Options<G> { readonly transition?: Transition; readonly engine?: Engine; readonly reducedMotion?: ReducedMotion; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; }; readonly clock?: Clock; }
+interface Options<G> { readonly transition?: Transition | undefined; readonly engine?: Engine | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: Clock | undefined; }
 type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 type RunResult = 'ended' | 'interrupted' | 'disposed';
 type Status = 'IDLE' | 'PLAYING';

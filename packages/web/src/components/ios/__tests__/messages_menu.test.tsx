@@ -6,7 +6,7 @@ import {
     Finger,
     stubPointerCapture,
 } from '@freestylejs/ani-gesture/testing'
-import { LayoutGroup } from '@freestylejs/ani-react/layout'
+import { LayoutGroup } from '@freestylejs/ani-react/next/layout'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

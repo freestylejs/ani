@@ -299,19 +299,18 @@ test('the optimization gate: a probed scene needs its frame probe and steady win
 })
 
 test('the optimization gate: a retarget scene is probed and marked at the retarget, and blocked after it unless the block is 0 ms', () => {
-    for (const retarget of ['replace', 'compose'])
-        for (const ms of [0, 50, 120]) {
-            const name = `opt_follow_retarget_${retarget}_block${ms}`
-            assert.ok((OPTIMIZATION_SCENES as readonly string[]).includes(name))
-            assert.deepEqual(SCENE_SHAPES[name], {
-                signal: 'position',
-                motion: true,
-                probe: true,
-                cold: true,
-                mark: true,
-                ...(ms > 0 ? { block: 'late' } : {}),
-            })
-        }
+    for (const ms of [0, 50, 120]) {
+        const name = `opt_retarget_block${ms}`
+        assert.ok((OPTIMIZATION_SCENES as readonly string[]).includes(name))
+        assert.deepEqual(SCENE_SHAPES[name], {
+            signal: 'position',
+            motion: true,
+            probe: true,
+            cold: true,
+            mark: true,
+            ...(ms > 0 ? { block: 'late' } : {}),
+        })
+    }
     const frames = {
         raf: [150, 158.3, 166.7],
         script: [1, 1, 1],
@@ -319,7 +318,7 @@ test('the optimization gate: a retarget scene is probed and marked at the retarg
         input: 0,
     }
     const unblocked = {
-        scene: 'opt_follow_retarget_compose_block0',
+        scene: 'opt_retarget_block0',
         signal: 'position',
         fastMs: 560,
         fastAfterMarkMs: 410,
@@ -337,7 +336,7 @@ test('the optimization gate: a retarget scene is probed and marked at the retarg
     )
     const blocked = {
         ...unblocked,
-        scene: 'opt_follow_retarget_replace_block120',
+        scene: 'opt_retarget_block120',
         fastMs: 680,
         markEpoch: 270,
         blockMs: 120,

@@ -16,7 +16,7 @@ import {
     type LayoutGroup,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace, VariantRunOptions } from '../../types.ts'
 import {
@@ -403,7 +403,7 @@ class PhotoRuntime {
         this.tracker = options.builder ? reportTracker(options.builder) : null
         this.group = createLayoutGroup({
             ...(this.clock ? { clock: this.clock } : {}),
-            motion: SPRING.photo,
+            transition: SPRING.photo,
             reducedMotion: reducedPolicyFor({
                 control: options.control,
                 variant: options.variant,
@@ -434,7 +434,7 @@ class PhotoRuntime {
             participants: KEYS,
             boxes: probes,
             scrollTop: SCROLL_TOP,
-            motion: SPRING.photo,
+            transition: SPRING.photo,
             variant: options.variant?.id ?? null,
         }
         for (const key of KEYS) this.elements.set(key, null)

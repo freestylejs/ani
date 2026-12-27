@@ -1,7 +1,7 @@
 'use client'
 
-import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type CSSProperties,
     type KeyboardEvent,
@@ -276,7 +276,7 @@ export function IosAppFolder({
         if (latest.current.controlled === undefined) setLocal(value)
         latest.current.onOpenChange?.(value)
     }, [])
-    const engine = useTimeline(() => new FolderEngine({ clock }), [clock])
+    const engine = useAniEngine(() => new FolderEngine({ clock }), [clock])
     const stage = useRef<HTMLDivElement | null>(null)
     const cell = useRef<HTMLButtonElement | null>(null)
     const surface = useRef<HTMLDialogElement | null>(null)

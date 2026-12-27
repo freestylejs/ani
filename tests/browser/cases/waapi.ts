@@ -2,14 +2,15 @@
 // the RAF engine per frame, a retarget against the oracle without velocity,
 // the 120 ms block, validation and lifecycle. Its compositor trace is
 // `tests/browser/waapi_trace.mjs` (Chromium).
-import { isAniError, timing } from '@freestylejs/ani-core'
+
+import { isAniError } from '@freestylejs/ani-core'
+import { ani, type Transition } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
     type LayoutGroup,
-    type LayoutMotion,
     type LayoutReport,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     expectedBox,
     maxDiff,
@@ -67,27 +68,59 @@ function report(promise: Promise<LayoutReport>): {
     return out
 }
 
-const MOTIONS: [string, LayoutMotion][] = [
-    ['linear', { duration: 0.5, timing: timing.linear() }],
-    ['ease-out', { duration: 0.5, timing: timing.easeOut() }],
-    ['spring timing', { duration: 0.5, timing: springCurve(0.156) }],
-    ['physical spring (-0.3)', { type: 'spring', duration: 0.5, bounce: -0.3 }],
-    ['physical spring (0)', { type: 'spring', duration: 0.5, bounce: 0 }],
-    ['physical spring (0.3)', { type: 'spring', duration: 0.5, bounce: 0.3 }],
+/** A layout's options, and the numbers its oracle takes. */
+interface Way {
+    readonly transition: Transition
+    readonly duration: number
+    readonly bounce: number | null
+}
+const linear = (duration: number): Way => ({
+    transition: ani.curve({ duration, ease: 'linear' }),
+    duration,
+    bounce: null,
+})
+const easing = (duration: number): Way => ({
+    transition: ani.curve({ duration, ease: 'out' }),
+    duration,
+    bounce: null,
+})
+const springy = (duration: number, bounce: number): Way => ({
+    transition: ani.spring({ duration, bounce }),
+    duration,
+    bounce,
+})
+
+const MOTIONS: [string, Transition][] = [
+    ['linear', ani.curve({ duration: 0.5, ease: 'linear' })],
+    ['ease-out', ani.curve({ duration: 0.5, ease: 'out' })],
+    [
+        'spring timing',
+        ani.curve({ duration: 0.5, ease: springCurve(0.156).ease }),
+    ],
+    ['physical spring (-0.3)', ani.spring({ duration: 0.5, bounce: -0.3 })],
+    ['physical spring (0)', ani.spring({ duration: 0.5, bounce: 0 })],
+    ['physical spring (0.3)', ani.spring({ duration: 0.5, bounce: 0.3 })],
 ]
 
 /** Same move on both engines; the WAAPI animation is paused and seeked to each frame's time. */
 export async function W1(): Promise<string> {
     const lines: string[] = []
     let worst = 0
-    for (const [name, motionLayer] of MOTIONS) {
+    for (const [name, transition] of MOTIONS) {
         for (const delay of [0, 0.1]) {
             const mc = createManualClock()
-            const motion = { ...motionLayer, delay }
             const rafRoot = stage()
             const waapiRoot = stage()
-            const raf = createLayoutGroup({ clock: mc.clock, motion })
-            const waapi = createLayoutGroup({ engine: 'waapi', motion })
+            const raf = createLayoutGroup({
+                clock: mc.clock,
+                transition,
+                delay,
+            })
+            const waapi = createLayoutGroup({
+                engine: 'waapi',
+                transition,
+                delay,
+            })
             const css =
                 'left: 0; top: 20px; translate: 6px 2px; transform-origin: 0 0;'
             const r = box(rafRoot, css)
@@ -149,9 +182,13 @@ export async function W_SPRING(): Promise<string> {
     for (const bounce of [-0.3, 0, 0.3]) {
         const duration = 0.5
         const delay = 0.1
-        const motion = { type: 'spring', duration, bounce, delay } as const
+        const transition = ani.spring({ duration, bounce })
         const root = stage()
-        const group = createLayoutGroup({ engine: 'waapi', motion })
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            transition,
+            delay,
+        })
         const element = box(root, 'left: 0; top: 80px; transform-origin: 0 0;')
         group.add(element, { layout: 'position' })
         let worst = 0
@@ -310,7 +347,7 @@ export async function W2(): Promise<string> {
     const fn = springCurve(0.156)
     const group = createLayoutGroup({
         engine: 'waapi',
-        motion: { duration: 0.5, timing: fn },
+        transition: ani.curve({ duration: 0.5, ease: fn.ease }),
     })
     const element = box(root, 'left: 0; top: 20px; transform-origin: 0 0;')
     group.add(element, { layout: 'position' })
@@ -366,27 +403,30 @@ export async function W2(): Promise<string> {
 
 /** Created in the flush, no startTime: the first painted frame after a 120 ms block is ≤ 6 %. */
 export async function W3(): Promise<string> {
-    const timingResult = await firstAfterBlock({
-        duration: 0.4,
-        timing: timing.linear(),
-    })
-    const springResult = await firstAfterBlock({
-        type: 'spring',
-        duration: 0.55,
-        bounce: 0,
-    })
+    const timingResult = await firstAfterBlock(linear(0.4))
+    const springResult = await firstAfterBlock(springy(0.55, 0))
     return `timing: ${timingResult}; physical spring: ${springResult}`
 }
 
 /** A first-frame advance beyond a short track must land, not auto-rewind. */
 export async function W_SHORT(): Promise<string> {
     const evidence: string[] = []
-    for (const motion of [
-        { type: 'spring', duration: 0.002, bounce: 0, delay: 0.002 },
-        { duration: 0.004, delay: 0.002, timing: timing.linear() },
-    ] as const) {
+    for (const { transition, delay } of [
+        {
+            transition: ani.spring({ duration: 0.002, bounce: 0 }),
+            delay: 0.002,
+        },
+        {
+            transition: ani.curve({ duration: 0.004, ease: 'linear' }),
+            delay: 0.002,
+        },
+    ]) {
         const root = stage()
-        const group = createLayoutGroup({ engine: 'waapi', motion })
+        const group = createLayoutGroup({
+            engine: 'waapi',
+            transition,
+            delay,
+        })
         const element = box(root, 'left: 0; top: 20px;')
         group.add(element, { layout: 'position' })
         try {
@@ -424,7 +464,7 @@ export async function W_SHORT(): Promise<string> {
             )
             expectEqual(within(root, element).x, 300, 'exact final position')
             evidence.push(
-                `${'type' in motion ? motion.type : 'timing'} ${endTime.toFixed(3)} ms: landed in first frame`
+                `${transition.type} ${endTime.toFixed(3)} ms: landed in first frame`
             )
         } finally {
             group.dispose()
@@ -434,9 +474,12 @@ export async function W_SHORT(): Promise<string> {
     return evidence.join('; ')
 }
 
-async function firstAfterBlock(motion: LayoutMotion): Promise<string> {
+async function firstAfterBlock(motion: Way): Promise<string> {
     const root = stage()
-    const group = createLayoutGroup({ engine: 'waapi', motion })
+    const group = createLayoutGroup({
+        engine: 'waapi',
+        transition: motion.transition,
+    })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
     try {
@@ -463,11 +506,10 @@ async function firstAfterBlock(motion: LayoutMotion): Promise<string> {
             )
         const first = within(root, element).x / 300
         const want =
-            motion.type === 'spring'
-                ? 1 -
-                  springOracle(motion.duration!, motion.bounce!, 1, 0, elapsed)
-                      .d
-                : elapsed / motion.duration!
+            motion.bounce === null
+                ? elapsed / motion.duration
+                : 1 -
+                  springOracle(motion.duration, motion.bounce, 1, 0, elapsed).d
         if (
             !(
                 first >= 0 &&
@@ -493,21 +535,17 @@ async function firstAfterBlock(motion: LayoutMotion): Promise<string> {
  * τ = 0: the engines share one time origin.
  */
 export async function W_ORIGIN(): Promise<string> {
-    const timingResult = await firstOrigin({
-        duration: 0.4,
-        timing: timing.linear(),
-    })
-    const springResult = await firstOrigin({
-        type: 'spring',
-        duration: 0.55,
-        bounce: 0,
-    })
+    const timingResult = await firstOrigin(linear(0.4))
+    const springResult = await firstOrigin(springy(0.55, 0))
     return `timing: ${timingResult}; physical spring: ${springResult}`
 }
 
-async function firstOrigin(motion: LayoutMotion): Promise<string> {
+async function firstOrigin(motion: Way): Promise<string> {
     const root = stage()
-    const group = createLayoutGroup({ engine: 'waapi', motion })
+    const group = createLayoutGroup({
+        engine: 'waapi',
+        transition: motion.transition,
+    })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
     try {
@@ -562,13 +600,13 @@ async function firstOrigin(motion: LayoutMotion): Promise<string> {
                 `first frame started at ${started.toFixed(3)} ms; expected ${expected.toFixed(3)} ms from origin ${origin} (ts ${timestamp.toFixed(3)})`
             )
         }
-        if (motion.type === 'spring') {
+        if (motion.bounce !== null) {
             const want =
                 300 *
                 (1 -
                     springOracle(
-                        motion.duration!,
-                        motion.bounce!,
+                        motion.duration,
+                        motion.bounce,
                         1,
                         0,
                         started / 1000
@@ -605,14 +643,17 @@ function code(fn: () => void): string {
 
 /** Anything but a top-level 'position' participant throws at add/set. */
 export async function W4(): Promise<string> {
-    const timingResult = await validateShapes({ duration: 0.35 })
-    const springResult = await validateShapes({ type: 'spring', duration: 0.5 })
+    const timingResult = await validateShapes(easing(0.35))
+    const springResult = await validateShapes(springy(0.5, 0))
     return `timing: ${timingResult}; physical spring: ${springResult}`
 }
 
-async function validateShapes(motion: LayoutMotion): Promise<string> {
+async function validateShapes(motion: Way): Promise<string> {
     const root = stage()
-    const group = createLayoutGroup({ engine: 'waapi', motion })
+    const group = createLayoutGroup({
+        engine: 'waapi',
+        transition: motion.transition,
+    })
     const parent = box(root, 'left: 0; top: 0;')
     const child = box(parent, 'left: 0; top: 0;')
     try {
@@ -767,25 +808,18 @@ async function validateShapes(motion: LayoutMotion): Promise<string> {
 
 /** The document timeline advances even when the Ani clock's time scale is zero. */
 export async function W6(): Promise<string> {
-    const timingResult = await independentClock({
-        duration: 0.4,
-        timing: timing.linear(),
-    })
-    const springResult = await independentClock({
-        type: 'spring',
-        duration: 0.5,
-        bounce: 0.3,
-    })
+    const timingResult = await independentClock(linear(0.4))
+    const springResult = await independentClock(springy(0.5, 0.3))
     return `timing: ${timingResult}; physical spring: ${springResult}`
 }
 
-async function independentClock(motion: LayoutMotion): Promise<string> {
+async function independentClock(motion: Way): Promise<string> {
     const mc = createManualClock({ timeScale: 0 })
     const root = stage()
     const group = createLayoutGroup({
         clock: mc.clock,
         engine: 'waapi',
-        motion,
+        transition: motion.transition,
     })
     const element = box(root, 'left: 0; top: 20px;')
     group.add(element, { layout: 'position' })
@@ -818,22 +852,18 @@ async function independentClock(motion: LayoutMotion): Promise<string> {
 
 /** finish(), removal, reduced motion and dispose: animations cancelled, reports exact, inline style untouched. */
 export async function W5(): Promise<string> {
-    const timingResult = await nativeLifecycle({ duration: 0.5 })
-    const springResult = await nativeLifecycle({
-        type: 'spring',
-        duration: 0.5,
-        bounce: 0.3,
-    })
+    const timingResult = await nativeLifecycle(easing(0.5))
+    const springResult = await nativeLifecycle(springy(0.5, 0.3))
     return `timing: ${timingResult}; physical spring: ${springResult}`
 }
 
-async function nativeLifecycle(motion: LayoutMotion): Promise<string> {
+async function nativeLifecycle(motion: Way): Promise<string> {
     const mc = createManualClock()
     const root = stage()
     const group = createLayoutGroup({
         clock: mc.clock,
         engine: 'waapi',
-        motion,
+        transition: motion.transition,
     })
     const a = box(root, 'left: 0; top: 0;')
     const b = box(root, 'left: 0; top: 60px;')
@@ -892,12 +922,7 @@ async function nativeLifecycle(motion: LayoutMotion): Promise<string> {
 /** Reduced spring selection uses physical settle (with delay), never a timing substitute. */
 export async function W_REDUCED(): Promise<string> {
     const lines: string[] = []
-    const motion = {
-        type: 'spring',
-        duration: 1,
-        bounce: 0.5,
-        delay: 0.1,
-    } as const
+    const motion = { duration: 1, bounce: 0.5, delay: 0.1 }
     for (const maxDuration of [0.4, 0.02]) {
         const mc = createManualClock()
         mc.setReducedMotion(true)
@@ -905,7 +930,8 @@ export async function W_REDUCED(): Promise<string> {
         const group = createLayoutGroup({
             engine: 'waapi',
             clock: mc.clock,
-            motion,
+            transition: ani.spring(motion),
+            delay: motion.delay,
             reducedMotion: { maxDuration },
         })
         const el = box(root, 'left: 0; top: 20px; transform-origin: 0 0;')

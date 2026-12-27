@@ -6,7 +6,7 @@
  * while its gap is still closing; its lift starts at the mid-flight box.
  */
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -15,14 +15,14 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceMotion,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
@@ -80,12 +80,11 @@ const DUES = [
 ]
 
 const DELETE_MOTION: PresenceMotion<{ translateX: number }> = {
-    present: { translateX: 0 },
-    exit: ani({
-        to: { translateX: -390 },
-        duration: 0.25,
-        timing: timing.linear(),
-    }),
+    enter: { translateX: 0 },
+    exit: ani.to(
+        { translateX: -390 },
+        ani.curve({ duration: 0.25, ease: 'linear' })
+    ),
 }
 
 let stylesInstalled = false
@@ -421,7 +420,7 @@ class DeleteRuntime {
         root.render(
             <LayoutGroup
                 {...(this.mc ? { clock: this.mc.clock } : {})}
-                motion={SPRING.delete}
+                transition={SPRING.delete}
                 reducedMotion="ignore"
                 threshold={1}
                 maxNodes={300}
@@ -573,7 +572,7 @@ export class DeleteScene {
             scene: 's-delete',
             participants: KEYS,
             boxes: probes,
-            motion: SPRING.delete,
+            transition: SPRING.delete,
         }
         await runtime.drain()
         try {

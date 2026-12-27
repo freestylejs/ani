@@ -5,18 +5,19 @@
 // as its own `setTimeout` task, so the host can read its CPU thread time from
 // the Chromium trace (`TimerFire`); engine frames are the recorder's (`host.ts`).
 // The same module is bundled against the merge-base and the head sources.
-import { ani, timing } from '@freestylejs/ani-core'
+
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createLayoutGroup,
     type LayoutGroup,
     type LayoutReport,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     AnimatePresence,
     LayoutGroup as LayoutGroupView,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -114,7 +115,7 @@ function tileStyle(tile: number, i: number): string {
     return `width: ${tile}px; height: ${tile}px; background: hsl(${(i * 37) % 360} 60% 55%); border-radius: 4px`
 }
 
-const MOTION = { duration: 0.2, timing: timing.linear() } as const
+const MOTION = ani.curve({ duration: 0.2, ease: 'linear' })
 
 /** A scenario: one commit (between capture and flush) and its upkeep after the run. */
 interface Scene {
@@ -200,7 +201,7 @@ async function heldScenario(
     options: AbOptions,
     calibration: TimedTask[]
 ): Promise<AbResult> {
-    const group = createLayoutGroup({ motion: MOTION })
+    const group = createLayoutGroup({ transition: MOTION })
     const root = stage()
     const shape = gridShape(100, AB_VIEWPORT.width, AB_VIEWPORT.height)
     const tiles: HTMLElement[] = []
@@ -256,23 +257,16 @@ interface ReactScene {
 function presenceScene(): ReactScene {
     const root = stage()
     const shape = gridShape(100, AB_VIEWPORT.width, AB_VIEWPORT.height)
-    const exit = ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: timing.linear(),
-    })
-    const enter = ani({
-        to: { opacity: 1 },
-        duration: 0.2,
-        timing: timing.linear(),
-    })
+    const exit = ani.to(
+        { opacity: 0 },
+        ani.curve({ duration: 0.2, ease: 'linear' })
+    )
+    const enter = ani.to(
+        { opacity: 1 },
+        ani.curve({ duration: 0.2, ease: 'linear' })
+    )
     function Item({ i }: { i: number }): ReactNode {
-        const presence = usePresence({
-            present: { opacity: 1 },
-            initial: { opacity: 0 },
-            enter,
-            exit,
-        })
+        const presence = usePresence({ initial: { opacity: 0 }, enter, exit })
         return h('div', {
             ref: presence.ref,
             style: {
@@ -333,7 +327,7 @@ function reactListScene(): ReactScene {
         )
         return h(
             LayoutGroupView,
-            { motion: MOTION },
+            { transition: MOTION },
             h(
                 'div',
                 {
@@ -432,7 +426,7 @@ async function run(options: AbOptions): Promise<AbResult> {
     if (!match) throw new Error(`unknown scenario ${scenario}`)
     const op = match[1] as ListOp
     const n = Number(match[2])
-    const group = createLayoutGroup({ motion: MOTION })
+    const group = createLayoutGroup({ transition: MOTION })
     const scene = listScene(op, n, group)
     try {
         group.capture()

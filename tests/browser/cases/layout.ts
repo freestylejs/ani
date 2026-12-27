@@ -1,12 +1,9 @@
 // Layout engine in real browsers on a manual clock: every frame of every node
 // against the independent oracle (ARCHITECTURE.md §11), plus snaps, reduced
 // motion, lifecycle, byte-exact restore and read discipline (plan T4.3).
-import {
-    ani,
-    isAniError,
-    type TimingFunction,
-    timing,
-} from '@freestylejs/ani-core'
+
+import { isAniError, type TimingFunction, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -22,7 +19,7 @@ import {
     shareElement,
     supportsViewTransition,
     viewTransition,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     expectedBox,
     expectedCrossfade,
@@ -291,7 +288,9 @@ function report(promise: Promise<LayoutReport>): {
 /** Flat move + resize: every frame on the oracle, exact settle, byte-identical style, no subscriber. */
 export async function T1(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,
@@ -343,7 +342,9 @@ export async function T1(): Promise<string> {
  */
 export async function REFBOX(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     try {
         const cases = [
             ['50% 50%', ''],
@@ -465,7 +466,9 @@ export async function ORIGINPCT(): Promise<string> {
  */
 export async function JOIN(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const a = node(
@@ -562,14 +565,17 @@ export async function T2(): Promise<string> {
         const linear = timing.linear()
         const easeOut = timing.easeOut()
         const spring = springCurve(0.003)
-        h.add(parent, { motion: { duration: 0.3, timing: linear } })
+        h.add(parent, {
+            transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+        })
         h.add(child, {
             layout: 'position',
-            motion: { duration: 0.25, delay: 0.05, timing: easeOut },
+            transition: ani.curve({ duration: 0.25, ease: 'out' }),
+            delay: 0.05,
         })
         h.add(leaf, {
             layout: 'size',
-            motion: { duration: 0.35, timing: spring },
+            transition: ani.curve({ duration: 0.35, ease: spring.ease }),
         })
         const all = [parent, child, leaf]
         const before = all.map(pageBox)
@@ -640,10 +646,13 @@ export async function T3(): Promise<string> {
             parent,
             'left: 40px; top: 40px; width: 70px; height: 70px; background: #335;'
         )
-        h.add(parent, { motion: { duration: 0.5, timing: linear } })
+        h.add(parent, {
+            transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+        })
         h.add(child, {
             layoutAnchor: { x: 0.5, y: 0.5 },
-            motion: { duration: 0.5, delay: 0.8, timing: linear },
+            transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+            delay: 0.8,
         })
         h.group.capture()
         parent.style.width = '300px'
@@ -692,7 +701,9 @@ export async function T3(): Promise<string> {
 /** Interruption: a retarget mid-run starts from the drawn box with the drawn velocity; the old run is interrupted. */
 export async function T4(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,
@@ -770,7 +781,9 @@ export async function T4(): Promise<string> {
 /** layoutId handoff with a crossfade against an exiting presence node; presence's release waits for the crossfade. */
 export async function T5(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.3, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+    })
     try {
         const card = node(
             h.root,
@@ -780,12 +793,11 @@ export async function T5(): Promise<string> {
         const presence = createPresence(
             card,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -876,8 +888,13 @@ export async function T6(): Promise<string> {
             parent,
             'left: 50px; top: 10px; width: 100px; height: 40px; transform-origin: 0 0; background: #444;'
         )
-        h.add(parent, { motion: { duration: 0.4, timing: linear } })
-        h.add(child, { motion: { duration: 0.4, delay: 0.4, timing: linear } })
+        h.add(parent, {
+            transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+        })
+        h.add(child, {
+            transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            delay: 0.4,
+        })
         const before = [parent, child].map(pageBox)
         expectClose(before[1]!.x, 40, 0.01, 'child visual B')
         h.group.capture()
@@ -944,7 +961,9 @@ export async function T7(): Promise<string> {
             'left: 0; top: 20px; width: 50px; height: 50px; transform-origin: 0 0; background: #444;'
         )
         h.add(parent)
-        h.add(child, { motion: { duration: 0.3, timing: linear } })
+        h.add(child, {
+            transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+        })
         const before = pageBox(child)
         h.group.capture()
         child.style.left = '200px'
@@ -1069,7 +1088,9 @@ function probeDom(sizes = false): Probe {
  */
 export async function T8(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     const probe = probeDom(true)
     try {
         const elements: HTMLElement[] = []
@@ -1188,7 +1209,9 @@ export async function T8(): Promise<string> {
 /** Inline style is byte-identical after a run over authored translate/scale with radius correction. */
 export async function T9(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,
@@ -1263,7 +1286,9 @@ type RadiusFlushKind = 'noop' | 'sibling' | 'retarget'
 
 async function radiusMultiFlush(kind: RadiusFlushKind): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.5, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,
@@ -1350,7 +1375,9 @@ export async function RADIUS_RETARGET_FLUSH(): Promise<string> {
 /** P1: percentage, elliptical, per-corner, calc and stylesheet radii survive a multi-flush run. */
 export async function RADIUS_VALUE_KINDS(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.5, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+    })
     try {
         const sheet = document.createElement('style')
         sheet.textContent = `
@@ -1490,7 +1517,9 @@ export async function RADIUS_VALUE_KINDS(): Promise<string> {
 /** P1: a plain inline author replacement becomes the radius source at the next flush. */
 export async function RADIUS_AUTHOR_CHANGE(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.5, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,
@@ -1551,14 +1580,13 @@ export async function RADIUS_AUTHOR_CHANGE(): Promise<string> {
 export async function RADIUS_CROSSFADE_REVERSAL(): Promise<string> {
     const linear = timing.linear()
     const duration = 0.4
-    const h = harness({ motion: { duration, timing: linear } })
+    const h = harness({ transition: ani.curve({ duration, ease: 'linear' }) })
     const presenceMotion = {
-        present: { translateY: 0 },
-        exit: ani({
-            to: { translateY: 0 },
-            duration: 0.1,
-            timing: linear,
-        }),
+        enter: { translateY: 0 },
+        exit: ani.to(
+            { translateY: 0 },
+            ani.curve({ duration: 0.1, ease: 'linear' })
+        ),
     } as const
     try {
         const card = node(
@@ -1818,7 +1846,9 @@ export async function T11(): Promise<string> {
     const linear = timing.linear()
     const lines: string[] = []
     {
-        const h = harness({ motion: { duration: 0.4, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+        })
         h.mc.setReducedMotion(true)
         const e = node(h.root, 'left: 0; top: 0; width: 40px; height: 40px;')
         h.add(e)
@@ -1842,7 +1872,7 @@ export async function T11(): Promise<string> {
     }
     {
         const h = harness({
-            motion: { duration: 0.4, timing: linear },
+            transition: ani.curve({ duration: 0.4, ease: 'linear' }),
             reducedMotion: { maxDuration: 0.1 },
         })
         h.mc.setReducedMotion(true)
@@ -1871,7 +1901,7 @@ export async function T11(): Promise<string> {
     }
     {
         const h = harness({
-            motion: { duration: 0.2, timing: linear },
+            transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             reducedMotion: 'ignore',
         })
         h.mc.setReducedMotion(true)
@@ -1887,7 +1917,9 @@ export async function T11(): Promise<string> {
         lines.push(`ignore: ${count} frames`)
     }
     {
-        const h = harness({ motion: { duration: 0.4, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+        })
         const a = node(h.root, 'left: 0; top: 0; width: 40px; height: 40px;')
         const b = node(
             h.root,
@@ -1918,7 +1950,9 @@ export async function T11(): Promise<string> {
 /** finish() jumps to A and settles; dispose() restores; a throwing mutate discards the capture. */
 export async function T12(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     try {
         const e = node(h.root, 'left: 0; top: 0; width: 40px; height: 40px;')
         h.add(e)
@@ -1965,7 +1999,10 @@ export async function T12(): Promise<string> {
 /** Unrelated re-renders (flushes where nothing moved) restart nothing, inside the delay hold too. */
 export async function T13(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.3, delay: 0.1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+        delay: 0.1,
+    })
     try {
         const e = node(
             h.root,
@@ -2017,7 +2054,9 @@ function at(o: OBox, x: number, y: number, w: number, h: number): OBox {
 /** J-016: unchanged and equivalent options (also inside a delay) never restart a track. */
 export async function J16(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const e = node(
             h.root,
@@ -2032,9 +2071,10 @@ export async function J16(): Promise<string> {
             'left: 0; top: 200px; width: 40px; height: 40px; transform-origin: 0 0;'
         )
         const curve = { p2: { x: 0.3, y: 0 }, p3: { x: 0.2, y: 1 } }
+        const bezier = () => ani.curve({ duration: 1, ease: [0.3, 0, 0.2, 1] })
         h.add(e)
-        h.add(late, { motion: { delay: 0.5 } })
-        h.add(sprung, { motion: { timing: timing.bezier(curve) } })
+        h.add(late, { delay: 0.5 })
+        h.add(sprung, { transition: bezier() })
         const elements = [e, late, sprung]
         const before = elements.map(pageBox)
         h.group.capture()
@@ -2053,13 +2093,12 @@ export async function J16(): Promise<string> {
                 timing: timing.bezier(curve),
             }),
         ]
-        // equal effective options: defaults, inherited fields, key order
+        // equal effective options: defaults, a new curve that says the same
         const equivalent: LayoutOptions[] = [
             {},
             { layout: true },
-            { motion: { duration: 1 } },
-            { motion: { delay: 0 } },
-            { motion: { timing: timing.linear() } },
+            { transition: ani.curve({ duration: 1, ease: 'linear' }) },
+            { delay: 0 },
             { radius: false },
         ]
         let worst = 0
@@ -2081,15 +2120,11 @@ export async function J16(): Promise<string> {
                 if (Math.round(elapsed / DT) % 4 === 3) {
                     h.group.capture()
                     h.group.set(e, equivalent[sets % equivalent.length]!)
-                    h.group.set(late, { motion: { delay: 0.5, duration: 1 } })
-                    h.group.set(sprung, {
-                        motion: {
-                            timing: timing.bezier({
-                                p3: { y: 1, x: 0.2 },
-                                p2: { y: 0, x: 0.3 },
-                            }),
-                        },
+                    h.group.set(late, {
+                        transition: ani.curve({ duration: 1, ease: 'linear' }),
+                        delay: 0.5,
                     })
+                    h.group.set(sprung, { transition: bezier() })
                     void h.group.flush()
                     sets += 1
                 }
@@ -2098,19 +2133,19 @@ export async function J16(): Promise<string> {
         )
         expectEqual(done.value!.status, 'ended', 'never interrupted')
         const defaults = await defaultTimingLeg()
-        return `${sets} flushes with equivalent options (defaults, inherited fields, curve key order; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
+        return `${sets} flushes with equivalent options (defaults, new curves that say the same; inside the delay too); on the oracle, max error ${worst.toFixed(4)} px; ${defaults}`
     } finally {
         h.dispose()
     }
 }
 
 /**
- * CP6 trial J-016: under a group without a timing, an omitted timing and an
- * explicit `timing.easeOut()` are the same track; `easeIn()` is another.
+ * CP6 trial J-016: under a group without a transition, an omitted one and the
+ * default said in full are the same track; `ease: 'in'` is another.
  */
 async function defaultTimingLeg(): Promise<string> {
-    const h = harness({ motion: { duration: 1 } })
-    const control = harness({ motion: { duration: 1 } })
+    const h = harness()
+    const control = harness()
     try {
         const css =
             'left: 0; top: 0; width: 40px; height: 40px; transform-origin: 0 0;'
@@ -2128,7 +2163,7 @@ async function defaultTimingLeg(): Promise<string> {
         const done = report(h.group.flush())
         const changed = report(control.group.flush())
         const track = spec(before, after, {
-            duration: 1,
+            duration: 0.35,
             timing: timing.easeOut(),
         })
         let worst = 0
@@ -2145,12 +2180,17 @@ async function defaultTimingLeg(): Promise<string> {
                         `default timing at ${elapsed.toFixed(3)} s`
                     )
                 )
-                if (Math.round(elapsed / DT) % 4 === 3) {
+                if (Math.round(elapsed / DT) % 2 === 1) {
                     h.group.capture()
                     h.group.set(
                         e,
                         sets % 2 === 0
-                            ? { motion: { timing: timing.easeOut() } }
+                            ? {
+                                  transition: ani.curve({
+                                      duration: 0.35,
+                                      ease: 'out',
+                                  }),
+                              }
                             : {}
                     )
                     void h.group.flush()
@@ -2162,9 +2202,11 @@ async function defaultTimingLeg(): Promise<string> {
         expectEqual(done.value!.status, 'ended', 'default timing kept')
         // a genuine change retargets
         control.mc.frame(FRAME_MS)
-        control.mc.frame(FRAME_MS * 12)
+        control.mc.frame(FRAME_MS * 5)
         control.group.capture()
-        control.group.set(c, { motion: { timing: timing.easeIn() } })
+        control.group.set(c, {
+            transition: ani.curve({ duration: 0.35, ease: 'in' }),
+        })
         void control.group.flush()
         await settleMicrotasks()
         expectEqual(changed.value?.status, 'interrupted', 'easeIn retargets')
@@ -2178,7 +2220,9 @@ async function defaultTimingLeg(): Promise<string> {
 /** J-017: a lead retargeted mid-crossfade keeps the asymmetric fade timeline. */
 export async function J17(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const card = node(
@@ -2189,12 +2233,11 @@ export async function J17(): Promise<string> {
         const presence = createPresence(
             card,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -2328,7 +2371,9 @@ export async function J17(): Promise<string> {
 /** J-018: restores happen in the write phase: after every flush read, in the clock's commit. */
 export async function J18(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     let phase = 'idle'
     const marker = {
         update() {
@@ -2423,7 +2468,7 @@ export async function J18(): Promise<string> {
 export async function J19(): Promise<string> {
     const linear = timing.linear()
     const h = harness({
-        motion: { duration: 1, timing: linear },
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
         reducedMotion: { maxDuration: 0.1 },
     })
     try {
@@ -2433,7 +2478,7 @@ export async function J19(): Promise<string> {
             'left: 0; top: 60px; width: 40px; height: 40px;'
         )
         h.add(e)
-        h.add(late, { motion: { delay: 0.5 } })
+        h.add(late, { delay: 0.5 })
         const o = pageBox(h.root)
         h.group.capture()
         e.style.left = '200px'
@@ -2503,7 +2548,9 @@ export async function J19(): Promise<string> {
 /** J-020: a lead removed while moving hands off its box and its velocity; retention expires. */
 export async function J20(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const a = node(
@@ -2554,7 +2601,9 @@ export async function J20(): Promise<string> {
     // left: the handoff is the box (and the position and size velocity) the
     // capture measured, in view space as measured (§5.8)
     let carried = 0
-    const c = harness({ motion: { duration: 1, timing: linear } })
+    const c = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(c.root)
         const parent = node(
@@ -2619,7 +2668,10 @@ export async function J20(): Promise<string> {
         c.dispose()
     }
     // expired: no handoff
-    const g = harness({ motion: { duration: 1, timing: linear }, retain: 0.02 })
+    const g = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+        retain: 0.02,
+    })
     try {
         const o = pageBox(g.root)
         const a = node(g.root, 'left: 0; top: 0; width: 40px; height: 40px;')
@@ -2670,7 +2722,9 @@ export async function J21(): Promise<string> {
     let worst = 0
     let corners = 0
     for (const end of ['settle', 'finish', 'dispose'] as const) {
-        const h = harness({ motion: { duration: 0.5, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+        })
         try {
             const o = pageBox(h.root)
             const e = node(
@@ -2752,7 +2806,9 @@ export async function J22(): Promise<string> {
     const lines: string[] = []
     let worst = 0
     for (const end of ['settle', 'finish', 'dispose'] as const) {
-        const h = harness({ motion: { duration: 0.5, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+        })
         try {
             const o = pageBox(h.root)
             const e = node(
@@ -2823,7 +2879,9 @@ export async function J23(): Promise<string> {
     const linear = timing.linear()
     // the sole node of a run
     {
-        const h = harness({ motion: { duration: 1, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 1, ease: 'linear' }),
+        })
         try {
             const e = node(
                 h.root,
@@ -2854,7 +2912,9 @@ export async function J23(): Promise<string> {
     // part of a run
     let worst = 0
     {
-        const h = harness({ motion: { duration: 0.3, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+        })
         try {
             const a = node(
                 h.root,
@@ -2910,7 +2970,9 @@ export async function J23(): Promise<string> {
     }
     // disconnected, then a flush
     {
-        const h = harness({ motion: { duration: 1, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 1, ease: 'linear' }),
+        })
         try {
             const e = node(
                 h.root,
@@ -2939,7 +3001,9 @@ export async function J23(): Promise<string> {
 export async function J25(): Promise<string> {
     const linear = timing.linear()
     let summary = ''
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const parent = node(
@@ -2995,7 +3059,9 @@ export async function J25(): Promise<string> {
     }
     // the child's own layer changes under a moving parent: the parent's motion
     // stays a translation of the child (200 px/s, not 200 / 0.8)
-    const m = harness({ motion: { duration: 1, timing: linear } })
+    const m = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(m.root)
         const parent = node(
@@ -3058,7 +3124,9 @@ export async function J25(): Promise<string> {
  */
 export async function J32(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const parent = node(
@@ -3157,7 +3225,9 @@ export async function J32(): Promise<string> {
  */
 export async function J32B(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const parent = node(
@@ -3257,7 +3327,9 @@ export async function J32B(): Promise<string> {
  */
 async function anchoredUnderLayer(depth: 1 | 2): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const scaled = node(
@@ -3360,7 +3432,9 @@ async function crossfadeUnderLayer(
     variant: 'noop' | 'control' | 'moving' | 'retarget'
 ): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const scaled = node(
@@ -3384,12 +3458,11 @@ async function crossfadeUnderLayer(
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -3540,7 +3613,9 @@ async function crossfadeAcrossLayer(
     variant: 'external' | 'shared' | 'unchanged'
 ): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 1, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 1, ease: 'linear' }),
+    })
     try {
         const o = pageBox(h.root)
         const parent = node(
@@ -3556,12 +3631,11 @@ async function crossfadeAcrossLayer(
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -3715,7 +3789,10 @@ export async function VT1(): Promise<string> {
                 )
                 element.style.left = '40px'
             },
-            { share: ['hero'], motion: { duration: 0.12 } }
+            {
+                share: ['hero'],
+                transition: ani.curve({ duration: 0.12, ease: 'out' }),
+            }
         )
         if (supportsViewTransition()) {
             if (result === 'unsupported' || result === 'yielded') {
@@ -3778,7 +3855,7 @@ export async function SCALE(): Promise<string> {
         const group = createLayoutGroup({
             clock: mc.clock,
             maxNodes: 5000,
-            motion: { duration: 1000, timing: linear },
+            transition: ani.curve({ duration: 1000, ease: 'linear' }),
         })
         const stage = document.createElement('div')
         stage.style.cssText =
@@ -3847,7 +3924,9 @@ export async function PRESENCE_LAYER(): Promise<string> {
         presence: (s: number) => string,
         noOpFlush: boolean
     ): Promise<{ boxes: OBox[]; status: string }> => {
-        const h = harness({ motion: { duration: 1, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 1, ease: 'linear' }),
+        })
         try {
             const e = node(
                 h.root,
@@ -3926,7 +4005,7 @@ export async function OPTIONS(): Promise<string> {
         ['maxParticipants < 0', { maxParticipants: -1 }],
         ['retain < 0', { retain: -0.1 }],
         ['retain NaN', { retain: Number.NaN }],
-        ['motion', { motion: { duration: -1 } }],
+        ['delay < 0', { delay: -1 }],
     ]
     for (const [name, options] of invalid) {
         expectEqual(
@@ -3942,7 +4021,9 @@ export async function OPTIONS(): Promise<string> {
 
     // re-adding replaces the options of the same participant; either remove
     // removes it once
-    const h = harness({ motion: { duration: 0.4, timing: timing.linear() } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     const a = node(h.root, 'left: 0; top: 0; width: 40px; height: 40px;')
     const removeFirst = h.group.add(a, { layout: 'size' })
     const removeSecond = h.group.add(a, { layout: 'position' })
@@ -4062,7 +4143,9 @@ export async function CAUSES(): Promise<string> {
             }
         }
         for (const [name, css] of animates) {
-            const h = harness({ motion: { duration: 0.2 } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'out' }),
+            })
             const e = node(h.root, css)
             h.add(e)
             try {
@@ -4090,7 +4173,7 @@ export async function CAUSES(): Promise<string> {
 export async function P2RadiusCrossfade(): Promise<string> {
     const linear = timing.linear()
     const duration = 0.4
-    const h = harness({ motion: { duration, timing: linear } })
+    const h = harness({ transition: ani.curve({ duration, ease: 'linear' }) })
     try {
         const old = node(
             h.root,
@@ -4100,12 +4183,11 @@ export async function P2RadiusCrossfade(): Promise<string> {
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -4157,7 +4239,10 @@ export async function P2RadiusCaptureAccuracy(): Promise<string> {
     let worst = 0
 
     {
-        const h = harness({ motion: { duration, timing: linear }, retain: 1 })
+        const h = harness({
+            transition: ani.curve({ duration, ease: 'linear' }),
+            retain: 1,
+        })
         try {
             const old = node(
                 h.root,
@@ -4215,7 +4300,9 @@ export async function P2RadiusCaptureAccuracy(): Promise<string> {
     }
 
     {
-        const h = harness({ motion: { duration, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration, ease: 'linear' }),
+        })
         try {
             const old = node(
                 h.root,
@@ -4228,12 +4315,11 @@ export async function P2RadiusCaptureAccuracy(): Promise<string> {
             const presence = createPresence(
                 old,
                 {
-                    present: { translateY: 0 },
-                    exit: ani({
-                        to: { translateY: 0 },
-                        duration: 0.1,
-                        timing: linear,
-                    }),
+                    enter: { translateY: 0 },
+                    exit: ani.to(
+                        { translateY: 0 },
+                        ani.curve({ duration: 0.1, ease: 'linear' })
+                    ),
                 },
                 { clock: h.mc.clock }
             )
@@ -4294,7 +4380,9 @@ export async function P2RadiusCaptureAccuracy(): Promise<string> {
 /** P2-C read discipline: capture snapshots shared radii; flush and frame reads stay base. */
 export async function P2RadiusReadDiscipline(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     const probe = probeDom()
     try {
         const shared = [
@@ -4388,7 +4476,9 @@ export async function P2RadiusReadDiscipline(): Promise<string> {
 /** P2-B: reduced-motion jump mid-crossfade finishes the fade endpoint before presence unmount. */
 export async function P2ReducedMidCrossfade(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     try {
         const old = node(
             h.root,
@@ -4399,12 +4489,11 @@ export async function P2ReducedMidCrossfade(): Promise<string> {
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -4468,7 +4557,10 @@ export async function P2ReducedMidCrossfade(): Promise<string> {
 export async function P2RadiusRetained(): Promise<string> {
     const linear = timing.linear()
     const duration = 0.4
-    const h = harness({ motion: { duration, timing: linear }, retain: 1 })
+    const h = harness({
+        transition: ani.curve({ duration, ease: 'linear' }),
+        retain: 1,
+    })
     try {
         const old = node(
             h.root,
@@ -4521,7 +4613,9 @@ export async function P2RadiusRetained(): Promise<string> {
 /** P2-C: `radius: false` on either side of a shared handoff turns the blend off. */
 export async function P2RadiusOptOut(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     try {
         const old = node(
             h.root,
@@ -4531,12 +4625,11 @@ export async function P2RadiusOptOut(): Promise<string> {
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -4579,7 +4672,9 @@ export async function P2RadiusOptOut(): Promise<string> {
 /** A shared `layoutId` owns its corners by default: both sides omit `radius` and still blend. */
 export async function RadiusSharedDefault(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.4, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+    })
     try {
         const old = node(
             h.root,
@@ -4589,12 +4684,11 @@ export async function RadiusSharedDefault(): Promise<string> {
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -4644,7 +4738,7 @@ export async function RadiusSharedDefault(): Promise<string> {
 export async function P2RadiusRetarget(): Promise<string> {
     const linear = timing.linear()
     const duration = 0.4
-    const h = harness({ motion: { duration, timing: linear } })
+    const h = harness({ transition: ani.curve({ duration, ease: 'linear' }) })
     try {
         const old = node(
             h.root,
@@ -4654,12 +4748,11 @@ export async function P2RadiusRetarget(): Promise<string> {
         const presence = createPresence(
             old,
             {
-                present: { translateY: 0 },
-                exit: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: linear,
-                }),
+                enter: { translateY: 0 },
+                exit: ani.to(
+                    { translateY: 0 },
+                    ani.curve({ duration: 0.1, ease: 'linear' })
+                ),
             },
             { clock: h.mc.clock }
         )
@@ -4762,7 +4855,9 @@ export async function P2RadiusRetarget(): Promise<string> {
  */
 export async function PROMOTE(): Promise<string> {
     const linear = timing.linear()
-    const h = harness({ motion: { duration: 0.2, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+    })
     try {
         const element = node(
             h.root,

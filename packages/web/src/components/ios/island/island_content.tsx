@@ -1,7 +1,8 @@
 'use client'
 
-import { ani, type Clock, rafTimeline, timing } from '@freestylejs/ani-core'
-import { useFollow } from '@freestylejs/ani-react'
+import type { Clock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import { useAni } from '@freestylejs/ani-react/next'
 import { useEffect, useRef, useState } from 'react'
 import { clockOf, useCommitEffect } from '../shared'
 
@@ -146,10 +147,7 @@ export function IslandNumber({
         if (!turn) return
         const ticking = clockOf(clock)
         const reduced = ticking.reducedMotion
-        const timeline = rafTimeline(
-            ani({ to: { t: TURN }, duration: TURN, timing: timing.linear() }),
-            { clock: ticking }
-        )
+        const passed = ani.value({ t: 0 }, { clock: ticking })
         const paint = (t: number) => {
             const look = turnoverStyle(t, reduced)
             for (const node of host.current?.querySelectorAll<HTMLElement>(
@@ -166,17 +164,16 @@ export function IslandNumber({
             }
         }
         paint(0)
-        const off = timeline.onUpdate(({ state }) => paint(state.t))
-        let live = true
-        void timeline.play({ from: { t: 0 } }).then((result) => {
-            if (live && result === 'ended')
-                setTurn((current) => (current?.id === turn.id ? null : current))
-        })
-        return () => {
-            live = false
-            off()
-            timeline.dispose()
-        }
+        passed.onUpdate(({ value }) => paint(value.t))
+        void passed
+            .to({ t: TURN }, ani.curve({ duration: TURN, ease: 'linear' }))
+            .finished.then((result) => {
+                if (result === 'ended')
+                    setTurn((current) =>
+                        current?.id === turn.id ? null : current
+                    )
+            })
+        return () => passed.dispose()
     }, [turn?.id])
     const text = turn ? turn.to : value
     const old = turn ? turn.from.padStart(text.length, ' ') : null
@@ -209,7 +206,7 @@ export function IslandNumber({
 }
 
 /** islandcn `IslandProgress`: the fill springs to each new value (response 0.97, damping 0.74). */
-const FILL = { duration: 0.97, bounce: 1 - 0.74 }
+const FILL = ani.spring({ duration: 0.97, bounce: 1 - 0.74 })
 
 export function IslandProgress({
     value,
@@ -221,30 +218,27 @@ export function IslandProgress({
     reset: string | number
     clock?: Clock | undefined
 }) {
-    const { ref, follower } = useFollow(
+    const fill = useAni(
         { p: value },
         {
-            spring: FILL,
+            transition: FILL,
             clock,
-            resolver: {
-                p: (v: number) => ({
-                    key: 'transform',
-                    value: `scaleX(${Math.min(1, Math.max(0, v)).toFixed(4)})`,
-                }),
-            },
+            render: ({ p }) => ({
+                transform: `scaleX(${Math.min(1, Math.max(0, p)).toFixed(4)})`,
+            }),
         }
     )
     const seen = useRef(reset)
     useCommitEffect(() => {
-        if (seen.current === reset) void follower.set({ p: value })
+        if (seen.current === reset) fill.to({ p: value })
         else {
             seen.current = reset
-            follower.jump({ p: value })
+            fill.set({ p: value })
         }
-    }, [value, reset, follower])
+    }, [value, reset, fill])
     return (
         <span className="ani-island-bar" aria-hidden="true">
-            <span ref={ref} className="ani-island-fill" />
+            <span ref={fill.ref} className="ani-island-fill" />
         </span>
     )
 }

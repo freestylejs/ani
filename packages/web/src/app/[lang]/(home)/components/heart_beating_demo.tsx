@@ -1,7 +1,6 @@
 'use client'
 
-import type { Groupable, RafTimeline } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { useEffect, useRef } from 'react'
 
 const GRID_SIZE = 100
@@ -21,7 +20,7 @@ const VERTEX_SHADER = `
 precision mediump float;
 
 attribute vec2 a_position;
-attribute vec4 a_animState; // x: scale, y: opacity, z: translateY, w: rotate
+attribute vec3 a_animState; // x: scale, y: opacity, z: translateY
 
 uniform vec2 u_resolution;
 uniform float u_time;
@@ -53,7 +52,6 @@ void main() {
     float baseScale = a_animState.x;
     float baseOpacity = a_animState.y;
     float baseTransY = a_animState.z;
-    float rotateDeg = a_animState.w;
 
     float rippleOffsetScale = 0.0;
     float rippleOffsetY = 0.0;
@@ -133,13 +131,41 @@ const isInsideHeart = (x: number, y: number) => {
     return Math.pow(xx * xx + yy * yy - 1, 3) - xx * xx * Math.pow(yy, 3) <= 0
 }
 
-interface ParticleState {
+/** A point of the heart, and how long after the first one it beats. */
+interface Cell {
     x: number
     y: number
-    scale: number
-    opacity: number
-    translateY: number
-    rotate: number
+    delay: number
+}
+
+const REST = { scale: 1, opacity: 0.3, translateY: 0 }
+const TURN = 1.75
+const BEAT = 0.4
+const thump = ani.spring({ duration: BEAT, bounce: 0.6 })
+
+/** One point's motion: waits for its turn, swells, falls back and rests. */
+const beating = (delay: number) =>
+    ani.loop(
+        ani.sequence([
+            ani.delay(delay),
+            ani.to({ scale: 2.15, opacity: 1, translateY: -15 }, thump),
+            ani.to(REST, thump),
+            ani.delay(Math.max(0, TURN - 2 * BEAT - delay)),
+        ])
+    )
+
+const cells: Cell[] = []
+for (let row = 0; row < GRID_SIZE; row++) {
+    for (let col = 0; col < GRID_SIZE; col++) {
+        const x = (col / (GRID_SIZE - 1)) * 3 - 1.5
+        const y = (row / (GRID_SIZE - 1)) * 3 - 1.6
+        if (!isInsideHeart(x, y)) continue
+        cells.push({
+            x: col * (CELL_SIZE + GAP) + CELL_SIZE / 2,
+            y: row * (CELL_SIZE + GAP) + CELL_SIZE / 2,
+            delay: Math.sin(Math.sqrt(Math.hypot(x, y))),
+        })
+    }
 }
 
 interface Ripple {
@@ -150,10 +176,6 @@ interface Ripple {
 
 export const HeartBeatingDemo = () => {
     const canvasRef = useRef<HTMLCanvasElement>(null)
-    const timelinesRef = useRef<RafTimeline<Groupable>[]>([])
-
-    // State refs
-    const particlesRef = useRef<ParticleState[]>([])
     const ripplesRef = useRef<Ripple[]>([])
 
     useEffect(() => {
@@ -198,108 +220,10 @@ export const HeartBeatingDemo = () => {
         gl.linkProgram(program)
         gl.useProgram(program)
 
-        // 3. Initialize Particles (Same logic as original)
-        if (particlesRef.current.length === 0) {
-            const newParticles: ParticleState[] = []
-            const newTimelines: any[] = []
-
-            for (let row = 0; row < GRID_SIZE; row++) {
-                for (let col = 0; col < GRID_SIZE; col++) {
-                    const x = (col / (GRID_SIZE - 1)) * 3 - 1.5
-                    const y = (row / (GRID_SIZE - 1)) * 3 - 1.5
-                    const adjustedY = y - 0.1
-
-                    if (isInsideHeart(x, adjustedY)) {
-                        const dist = Math.sqrt(x * x + adjustedY * adjustedY)
-                        const pixelX = col * (CELL_SIZE + GAP) + CELL_SIZE / 2
-                        const pixelY = row * (CELL_SIZE + GAP) + CELL_SIZE / 2
-
-                        const particle: ParticleState = {
-                            x: pixelX,
-                            y: pixelY,
-                            scale: 0.5,
-                            opacity: 0.3,
-                            translateY: 0,
-                            rotate: 0,
-                        }
-                        newParticles.push(particle)
-
-                        // --- Animation Logic (Preserved exactly) ---
-                        const delay = Math.sin(Math.sqrt(dist))
-                        const totalDuration = 1.75
-                        const activeDuration = 0.8
-                        const restDuration = Math.max(
-                            0,
-                            totalDuration - activeDuration - delay
-                        )
-
-                        const timeline = a.rafTimeline(
-                            a.parallel([
-                                a.sequence([
-                                    a.delay(delay),
-                                    a.ani({
-                                        to: { scale: 2.15, opacity: 1 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({
-                                            duration: 0.4443,
-                                            bounce: 0.9293,
-                                        }),
-                                    }),
-                                    a.ani({
-                                        to: { scale: 1, opacity: 0.3 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({
-                                            duration: 0.4443,
-                                            bounce: 0.9293,
-                                        }),
-                                    }),
-                                    a.delay(restDuration),
-                                ]),
-                                a.sequence([
-                                    a.delay(delay),
-                                    a.ani({
-                                        to: { translateY: -15 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({
-                                            duration: 0.4443,
-                                            bounce: 0.9293,
-                                        }),
-                                    }),
-                                    a.ani({
-                                        to: { translateY: 0 },
-                                        duration: 0.4,
-                                    }),
-                                    a.delay(restDuration),
-                                ]),
-                            ])
-                        )
-
-                        timeline.onUpdate(({ state }) => {
-                            Object.assign(particle, state)
-                        })
-
-                        timeline.play({
-                            from: { opacity: 0.3, scale: 1, translateY: 0 },
-                            repeat: Infinity,
-                        })
-                        newTimelines.push(timeline)
-                    }
-                }
-            }
-            particlesRef.current = newParticles
-            timelinesRef.current = newTimelines
-        }
-
-        const particleCount = particlesRef.current.length
-
-        // 4. Create Buffers
+        // 3. Create Buffers
 
         // Static Position Buffer (x, y) - only uploaded once
-        const posData = new Float32Array(particleCount * 2)
-        particlesRef.current.forEach((p, i) => {
-            posData[i * 2] = p.x
-            posData[i * 2 + 1] = p.y
-        })
+        const posData = new Float32Array(cells.flatMap(({ x, y }) => [x, y]))
 
         const positionBuffer = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
@@ -309,8 +233,8 @@ export const HeartBeatingDemo = () => {
         gl.enableVertexAttribArray(aPosition)
         gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0)
 
-        // Dynamic Animation Buffer (scale, opacity, translateY, rotate) - updated every frame
-        const animData = new Float32Array(particleCount * 4)
+        // Dynamic Animation Buffer (scale, opacity, translateY) - updated every frame
+        const animData = new Float32Array(cells.length * 3)
         const animBuffer = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, animBuffer)
         gl.bufferData(gl.ARRAY_BUFFER, animData, gl.DYNAMIC_DRAW) // DYNAMIC_DRAW for frequent updates
@@ -318,13 +242,24 @@ export const HeartBeatingDemo = () => {
         const aAnimState = gl.getAttribLocation(program, 'a_animState')
         gl.enableVertexAttribArray(aAnimState)
         // Stride is 0 (tightly packed), offset 0
-        gl.vertexAttribPointer(aAnimState, 4, gl.FLOAT, false, 0, 0)
+        gl.vertexAttribPointer(aAnimState, 3, gl.FLOAT, false, 0, 0)
 
         // Uniform Locations
         const uResolution = gl.getUniformLocation(program, 'u_resolution')
         const uTime = gl.getUniformLocation(program, 'u_time')
         const uRippleCount = gl.getUniformLocation(program, 'u_rippleCount')
         const uRipples = gl.getUniformLocation(program, 'u_ripples')
+
+        // 4. The motion: one list, a value for each point
+        const beats = ani.list(REST, { count: cells.length })
+        beats.onUpdate(({ value }) => {
+            value.forEach(({ scale, opacity, translateY }, i) => {
+                animData[i * 3] = scale
+                animData[i * 3 + 1] = opacity
+                animData[i * 3 + 2] = translateY
+            })
+        })
+        beats.to((i) => beating(cells[i].delay))
 
         // 5. Render Loop
         let animationFrameId: number
@@ -350,24 +285,12 @@ export const HeartBeatingDemo = () => {
                 rippleUniformData[i * 3 + 2] = ripples[i].startTime
             }
 
-            // Pack current animation state from JS objects to TypedArray
-            // The timeline library updates the JS objects (particlesRef) automatically via onUpdate
-            const particles = particlesRef.current
-            for (let i = 0; i < particleCount; i++) {
-                const p = particles[i]
-                const offset = i * 4
-                animData[offset + 0] = p.scale
-                animData[offset + 1] = p.opacity
-                animData[offset + 2] = p.translateY
-                animData[offset + 3] = p.rotate
-            }
-
             // Upload dynamic data to GPU
             gl.bindBuffer(gl.ARRAY_BUFFER, animBuffer)
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, animData)
 
             // Reset attrib pointer for safety if other buffers were bound (optional here but good practice)
-            gl.vertexAttribPointer(aAnimState, 4, gl.FLOAT, false, 0, 0)
+            gl.vertexAttribPointer(aAnimState, 3, gl.FLOAT, false, 0, 0)
 
             // Update Uniforms
             gl.uniform2f(uResolution, TOTAL_SIZE, TOTAL_SIZE)
@@ -378,7 +301,7 @@ export const HeartBeatingDemo = () => {
             // Draw
             gl.clearColor(0, 0, 0, 0)
             gl.clear(gl.COLOR_BUFFER_BIT)
-            gl.drawArrays(gl.POINTS, 0, particleCount)
+            gl.drawArrays(gl.POINTS, 0, cells.length)
 
             animationFrameId = requestAnimationFrame(render)
         }
@@ -387,7 +310,7 @@ export const HeartBeatingDemo = () => {
 
         return () => {
             cancelAnimationFrame(animationFrameId)
-            timelinesRef.current.forEach((tl) => tl.reset())
+            beats.dispose()
 
             // WebGL Cleanup
             gl.deleteProgram(program)
@@ -431,8 +354,7 @@ export const HeartBeatingDemo = () => {
 export const heartBeatingCode = `
 // WebGL for high performance rendering
 
-import * as a from '@freestylejs/ani-core'
-import type { Groupable, RafTimeline } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { useEffect, useRef } from 'react'
 
 const GRID_SIZE = 100
@@ -450,7 +372,7 @@ const VERTEX_SHADER = \`
 precision mediump float;
 
 attribute vec2 a_position;
-attribute vec4 a_animState; // x: scale, y: opacity, z: translateY, w: rotate
+attribute vec3 a_animState; // x: scale, y: opacity, z: translateY
 
 uniform vec2 u_resolution;
 uniform float u_time;
@@ -482,7 +404,6 @@ void main() {
     float baseScale = a_animState.x;
     float baseOpacity = a_animState.y;
     float baseTransY = a_animState.z;
-    float rotateDeg = a_animState.w;
 
     float rippleOffsetScale = 0.0;
     float rippleOffsetY = 0.0;
@@ -562,13 +483,41 @@ const isInsideHeart = (x: number, y: number) => {
     return Math.pow(xx * xx + yy * yy - 1, 3) - xx * xx * Math.pow(yy, 3) <= 0
 }
 
-interface ParticleState {
+/** A point of the heart, and how long after the first one it beats. */
+interface Cell {
     x: number
     y: number
-    scale: number
-    opacity: number
-    translateY: number
-    rotate: number
+    delay: number
+}
+
+const REST = { scale: 1, opacity: 0.3, translateY: 0 }
+const TURN = 1.75
+const BEAT = 0.4
+const thump = ani.spring({ duration: BEAT, bounce: 0.6 })
+
+/** One point's motion: waits for its turn, swells, falls back and rests. */
+const beating = (delay: number) =>
+    ani.loop(
+        ani.sequence([
+            ani.delay(delay),
+            ani.to({ scale: 2.15, opacity: 1, translateY: -15 }, thump),
+            ani.to(REST, thump),
+            ani.delay(Math.max(0, TURN - 2 * BEAT - delay)),
+        ])
+    )
+
+const cells: Cell[] = []
+for (let row = 0; row < GRID_SIZE; row++) {
+    for (let col = 0; col < GRID_SIZE; col++) {
+        const x = (col / (GRID_SIZE - 1)) * 3 - 1.5
+        const y = (row / (GRID_SIZE - 1)) * 3 - 1.6
+        if (!isInsideHeart(x, y)) continue
+        cells.push({
+            x: col * (CELL_SIZE + GAP) + CELL_SIZE / 2,
+            y: row * (CELL_SIZE + GAP) + CELL_SIZE / 2,
+            delay: Math.sin(Math.sqrt(Math.hypot(x, y))),
+        })
+    }
 }
 
 interface Ripple {
@@ -579,10 +528,6 @@ interface Ripple {
 
 export const HeartBeatingDemo = () => {
     const canvasRef = useRef<HTMLCanvasElement>(null)
-    const timelinesRef = useRef<RafTimeline<Groupable>[]>([])
-
-    // State refs
-    const particlesRef = useRef<ParticleState[]>([])
     const ripplesRef = useRef<Ripple[]>([])
 
     useEffect(() => {
@@ -627,98 +572,10 @@ export const HeartBeatingDemo = () => {
         gl.linkProgram(program)
         gl.useProgram(program)
 
-        // 3. Initialize Particles (Same logic as original)
-        if (particlesRef.current.length === 0) {
-            const newParticles: ParticleState[] = []
-            const newTimelines: any[] = []
-
-            for (let row = 0; row < GRID_SIZE; row++) {
-                for (let col = 0; col < GRID_SIZE; col++) {
-                    const x = (col / (GRID_SIZE - 1)) * 3 - 1.5
-                    const y = (row / (GRID_SIZE - 1)) * 3 - 1.5
-                    const adjustedY = y - 0.1
-
-                    if (isInsideHeart(x, adjustedY)) {
-                        const dist = Math.sqrt(x * x + adjustedY * adjustedY)
-                        const pixelX = col * (CELL_SIZE + GAP) + CELL_SIZE / 2
-                        const pixelY = row * (CELL_SIZE + GAP) + CELL_SIZE / 2
-
-                        const particle: ParticleState = {
-                            x: pixelX,
-                            y: pixelY,
-                            scale: 0.5,
-                            opacity: 0.3,
-                            translateY: 0,
-                            rotate: 0,
-                        }
-                        newParticles.push(particle)
-
-                        const delay = Math.sin(Math.sqrt(dist))
-                        const totalDuration = 1.75
-                        const activeDuration = 0.8
-                        const restDuration = Math.max(
-                            0,
-                            totalDuration - activeDuration - delay
-                        )
-
-                        const timeline = a.rafTimeline(
-                            a.parallel([
-                                a.sequence([
-                                    a.delay(delay),
-                                    a.ani({
-                                        to: { scale: 2.15, opacity: 1 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({ duration: 0.4443, bounce: 0.9293 }),
-                                    }),
-                                    a.ani({
-                                        to: { scale: 1, opacity: 0.3 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({ duration: 0.4443, bounce: 0.9293 }),
-                                    }),
-                                    a.delay(restDuration),
-                                ]),
-                                a.sequence([
-                                    a.delay(delay),
-                                    a.ani({
-                                        to: { translateY: -15 },
-                                        duration: 0.4,
-                                        timing: a.timing.spring({ duration: 0.4443, bounce: 0.9293 }),
-                                    }),
-                                    a.ani({
-                                        to: { translateY: 0 },
-                                        duration: 0.4,
-                                    }),
-                                    a.delay(restDuration),
-                                ]),
-                            ])
-                        )
-
-                        timeline.onUpdate(({ state }) => {
-                            Object.assign(particle, state)
-                        })
-
-                        timeline.play({
-                            from: { opacity: 0.3, scale: 1, translateY: 0 },
-                            repeat: Infinity,
-                        })
-                        newTimelines.push(timeline)
-                    }
-                }
-            }
-            particlesRef.current = newParticles
-            timelinesRef.current = newTimelines
-        }
-
-        const particleCount = particlesRef.current.length
-
-        // 4. Create Buffers
+        // 3. Create Buffers
 
         // Static Position Buffer (x, y) - only uploaded once
-        const posData = new Float32Array(particleCount * 2)
-        particlesRef.current.forEach((p, i) => {
-            posData[i * 2] = p.x
-            posData[i * 2 + 1] = p.y
-        })
+        const posData = new Float32Array(cells.flatMap(({ x, y }) => [x, y]))
 
         const positionBuffer = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
@@ -728,8 +585,8 @@ export const HeartBeatingDemo = () => {
         gl.enableVertexAttribArray(aPosition)
         gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0)
 
-        // Dynamic Animation Buffer (scale, opacity, translateY, rotate) - updated every frame
-        const animData = new Float32Array(particleCount * 4)
+        // Dynamic Animation Buffer (scale, opacity, translateY) - updated every frame
+        const animData = new Float32Array(cells.length * 3)
         const animBuffer = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, animBuffer)
         gl.bufferData(gl.ARRAY_BUFFER, animData, gl.DYNAMIC_DRAW) // DYNAMIC_DRAW for frequent updates
@@ -737,13 +594,24 @@ export const HeartBeatingDemo = () => {
         const aAnimState = gl.getAttribLocation(program, 'a_animState')
         gl.enableVertexAttribArray(aAnimState)
         // Stride is 0 (tightly packed), offset 0
-        gl.vertexAttribPointer(aAnimState, 4, gl.FLOAT, false, 0, 0)
+        gl.vertexAttribPointer(aAnimState, 3, gl.FLOAT, false, 0, 0)
 
         // Uniform Locations
         const uResolution = gl.getUniformLocation(program, 'u_resolution')
         const uTime = gl.getUniformLocation(program, 'u_time')
         const uRippleCount = gl.getUniformLocation(program, 'u_rippleCount')
         const uRipples = gl.getUniformLocation(program, 'u_ripples')
+
+        // 4. The motion: one list, a value for each point
+        const beats = ani.list(REST, { count: cells.length })
+        beats.onUpdate(({ value }) => {
+            value.forEach(({ scale, opacity, translateY }, i) => {
+                animData[i * 3] = scale
+                animData[i * 3 + 1] = opacity
+                animData[i * 3 + 2] = translateY
+            })
+        })
+        beats.to((i) => beating(cells[i].delay))
 
         // 5. Render Loop
         let animationFrameId: number
@@ -769,24 +637,12 @@ export const HeartBeatingDemo = () => {
                 rippleUniformData[i * 3 + 2] = ripples[i].startTime
             }
 
-            // Pack current animation state from JS objects to TypedArray
-            // The timeline library updates the JS objects (particlesRef) automatically via onUpdate
-            const particles = particlesRef.current
-            for (let i = 0; i < particleCount; i++) {
-                const p = particles[i]
-                const offset = i * 4
-                animData[offset + 0] = p.scale
-                animData[offset + 1] = p.opacity
-                animData[offset + 2] = p.translateY
-                animData[offset + 3] = p.rotate
-            }
-
             // Upload dynamic data to GPU
             gl.bindBuffer(gl.ARRAY_BUFFER, animBuffer)
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, animData)
 
             // Reset attrib pointer for safety if other buffers were bound (optional here but good practice)
-            gl.vertexAttribPointer(aAnimState, 4, gl.FLOAT, false, 0, 0)
+            gl.vertexAttribPointer(aAnimState, 3, gl.FLOAT, false, 0, 0)
 
             // Update Uniforms
             gl.uniform2f(uResolution, TOTAL_SIZE, TOTAL_SIZE)
@@ -797,7 +653,7 @@ export const HeartBeatingDemo = () => {
             // Draw
             gl.clearColor(0, 0, 0, 0)
             gl.clear(gl.COLOR_BUFFER_BIT)
-            gl.drawArrays(gl.POINTS, 0, particleCount)
+            gl.drawArrays(gl.POINTS, 0, cells.length)
 
             animationFrameId = requestAnimationFrame(render)
         }
@@ -806,7 +662,7 @@ export const HeartBeatingDemo = () => {
 
         return () => {
             cancelAnimationFrame(animationFrameId)
-            timelinesRef.current.forEach((tl) => tl.reset())
+            beats.dispose()
 
             // WebGL Cleanup
             gl.deleteProgram(program)

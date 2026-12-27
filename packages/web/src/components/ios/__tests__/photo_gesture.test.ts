@@ -3,11 +3,11 @@
  * The Photos viewer's gesture controller through the real recognizers: one
  * Pan and one Pinch (simultaneous), a double tap and a single tap that waits
  * for it, wired as the bed wires them, on a jsdom element. The zoom is a real
- * core follower on a manual clock; the dismiss hold is recorded. Each rule's
+ * `ani.value` on a manual clock; the dismiss hold is recorded. Each rule's
  * named mutation is killed by the test that says so.
  */
 
-import { follow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     decayPosition,
     type GestureEvent,
@@ -180,9 +180,9 @@ function rig({
 } = {}) {
     const mc: AniManualClock = createManualClock({ reducedMotion: reduced })
     const taps = new ManualClock()
-    const zoom = follow(zoomValues(IDENTITY), {
+    const zoom = ani.value(zoomValues(IDENTITY), {
         clock: mc.clock,
-        spring: SPRING,
+        transition: ani.spring(SPRING),
         tolerance: TOLERANCE,
     })
     const frames: DismissFrame[] = []

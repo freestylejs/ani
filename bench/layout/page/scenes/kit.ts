@@ -4,11 +4,12 @@
  * the public layout/core API and the harness recorder; it contains no solver.
  */
 
+import { ani } from '@freestylejs/ani-core/next'
 import type {
     LayoutGroup,
     LayoutReport,
     LayoutStats,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { SceneTrace } from '../../types.ts'
 import { type TraceBuilder, viewBox } from '../harness.ts'
@@ -22,14 +23,14 @@ export const SAFE_BOTTOM = 34
 
 /** §1.3 spring tokens. */
 export const SPRING = {
-    card: { type: 'spring', duration: 0.55, bounce: 0.05 },
-    photo: { type: 'spring', duration: 0.45, bounce: 0.0 },
-    seg: { type: 'spring', duration: 0.35, bounce: 0.12 },
-    acc: { type: 'spring', duration: 0.5, bounce: 0.06 },
-    stack: { type: 'spring', duration: 0.55, bounce: 0.08 },
-    island: { type: 'spring', duration: 0.5, bounce: 0.1 },
-    insert: { type: 'spring', duration: 0.5, bounce: 0.05 },
-    delete: { type: 'spring', duration: 0.45, bounce: 0.08 },
+    card: ani.spring({ duration: 0.55, bounce: 0.05 }),
+    photo: ani.spring({ duration: 0.45, bounce: 0.0 }),
+    seg: ani.spring({ duration: 0.35, bounce: 0.12 }),
+    acc: ani.spring({ duration: 0.5, bounce: 0.06 }),
+    stack: ani.spring({ duration: 0.55, bounce: 0.08 }),
+    island: ani.spring({ duration: 0.5, bounce: 0.1 }),
+    insert: ani.spring({ duration: 0.5, bounce: 0.05 }),
+    delete: ani.spring({ duration: 0.45, bounce: 0.08 }),
 } as const
 
 /** Author-layer timing curves (§1.3 exact coefficients). */

@@ -92,7 +92,7 @@ type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
 *interface* · `import type { Leaving } from '@freestylejs/ani-core/next'`
 
 ```text
-interface Leaving<V> { readonly transition?: Transition; readonly velocity?: V; }
+interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 ```
 
 ## `Motion`
@@ -116,7 +116,7 @@ type Offset = number | ((index: number, count: number) => number);
 *interface* · `import type { Options } from '@freestylejs/ani-core/next'`
 
 ```text
-interface Options<G> { readonly transition?: Transition; readonly engine?: Engine; readonly reducedMotion?: ReducedMotion; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; }; readonly clock?: Clock; }
+interface Options<G> { readonly transition?: Transition | undefined; readonly engine?: Engine | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: Clock | undefined; }
 ```
 
 ## `ReducedMotion`

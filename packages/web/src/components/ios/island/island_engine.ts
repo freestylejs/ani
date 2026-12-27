@@ -33,8 +33,8 @@ import {
 /**
  * The Dynamic Island's renderer, on Ani's clock and physical springs.
  *
- * Every animated property of the shape is one `Channel` (closed form,
- * `physics.spring`): the edges, top, height, corner, the detached capsule's
+ * Every animated property of the shape is one `Channel` (closed-form
+ * springs): the edges, top, height, corner, the detached capsule's
  * edges, the press swell and the shadow. A presentation change retargets them
  * per transition (islandcn's fitted choreography, `island_tables.ts`): edges
  * through the idle shape where the phone does, height and corner on their own

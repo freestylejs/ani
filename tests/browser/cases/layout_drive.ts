@@ -3,7 +3,9 @@
 // point plus the offset under scroll, a live ancestor scale and re-layout;
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
-import { ani, follow, timing } from '@freestylejs/ani-core'
+
+import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -11,7 +13,7 @@ import {
     type LayoutDiagnostic,
     type LayoutDriveHandle,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     expectedBox,
     maxDiff,
@@ -130,7 +132,9 @@ export async function L_DRIVE_1(): Promise<string> {
     const details: string[] = []
     const quiet = silenceWarnings()
     try {
-        const h = harness({ motion: { duration: 0.3, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+        })
         const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
         const b = node(h.root, 'left:300px;top:0px;width:80px;height:80px')
         h.add(a, { radius: false })
@@ -298,7 +302,9 @@ export async function L_DRIVE_2(): Promise<string> {
     const details: string[] = []
     const quiet = silenceWarnings()
     try {
-        const h = harness({ motion: { duration: 0.6, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.6, ease: 'linear' }),
+        })
         const a = node(h.root, 'left:0px;top:120px;width:80px;height:80px')
         h.add(a, { radius: false })
         h.group.capture()
@@ -460,7 +466,9 @@ export async function L_DRIVE_3(): Promise<string> {
     try {
         // (a) the held card's own scroll container moves under it
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const scroller = document.createElement('div')
             scroller.style.cssText =
                 'position:absolute;left:0;top:0;width:400px;height:300px;overflow:auto;'
@@ -516,7 +524,9 @@ export async function L_DRIVE_3(): Promise<string> {
         }
         // (b) a participant ancestor animates its scale 1 → 2
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:160px;height:160px'
@@ -573,7 +583,9 @@ export async function L_DRIVE_3(): Promise<string> {
         }
         // (c) sticky engages while held
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const scroller = document.createElement('div')
             scroller.style.cssText =
                 'position:absolute;left:0;top:0;width:400px;height:300px;overflow:auto;'
@@ -620,7 +632,9 @@ export async function L_DRIVE_3(): Promise<string> {
         }
         // (d) P4-C11: a sticky ancestor, not only the held element itself
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const scroller = document.createElement('div')
             scroller.style.cssText =
                 'position:absolute;left:0;top:0;width:400px;height:300px;overflow:auto;'
@@ -701,12 +715,10 @@ export async function L_DRIVE_6(): Promise<string> {
     const details: string[] = []
     const quiet = silenceWarnings()
     try {
-        const spring = {
-            type: 'spring' as const,
-            duration: 0.5,
-            bounce: 0,
-        }
-        const h = harness({ motion: { duration: 0.2, timing: linear } })
+        const spring = ani.spring({ duration: 0.5, bounce: 0 })
+        const h = harness({
+            transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+        })
         const parent = node(
             h.root,
             'left:100px;top:100px;width:200px;height:200px'
@@ -723,14 +735,20 @@ export async function L_DRIVE_6(): Promise<string> {
             parent,
             'position:relative;left:120px;top:20px;width:50px;height:50px'
         )
-        h.add(parent, { radius: false, motion: spring })
-        h.add(c1, { radius: false, motion: { duration: 0.1, timing: linear } })
+        h.add(parent, { radius: false, transition: spring })
+        h.add(c1, {
+            radius: false,
+            transition: ani.curve({ duration: 0.1, ease: 'linear' }),
+        })
         h.add(cs, {
             radius: false,
             layout: 'size',
-            motion: { duration: 0.15, timing: linear },
+            transition: ani.curve({ duration: 0.15, ease: 'linear' }),
         })
-        h.add(cm, { radius: false, motion: { duration: 0.1, timing: linear } })
+        h.add(cm, {
+            radius: false,
+            transition: ani.curve({ duration: 0.1, ease: 'linear' }),
+        })
         h.group.capture()
         await h.group.flush()
         const parentA = pageBox(parent)
@@ -939,7 +957,9 @@ export async function L_DRIVE_4(): Promise<string> {
     const details: string[] = []
     const quiet = silenceWarnings()
     try {
-        const h = harness({ motion: { duration: 0.2, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+        })
         const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
         h.add(a, { radius: false })
         h.group.capture()
@@ -979,7 +999,7 @@ export async function L_DRIVE_4(): Promise<string> {
         const otherClock = createManualClock()
         const other = createLayoutGroup({
             clock: otherClock.clock,
-            motion: { duration: 0.2, timing: linear },
+            transition: ani.curve({ duration: 0.2, ease: 'linear' }),
         })
         invalid(() => other.add(a), 'add to a second live scope')
         invalid(
@@ -1042,7 +1062,9 @@ export async function L_DRIVE_4(): Promise<string> {
 
         // dispose mid-hold
         {
-            const hd = harness({ motion: { duration: 0.2, timing: linear } })
+            const hd = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+            })
             const x = node(hd.root, 'left:0px;top:300px;width:60px;height:60px')
             hd.add(x, { radius: false })
             hd.group.capture()
@@ -1065,7 +1087,7 @@ export async function L_DRIVE_4(): Promise<string> {
         {
             const snaps: { element: HTMLElement; reason: string }[] = []
             const h2 = harness({
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
                 onSnap: (element, reason) => snaps.push({ element, reason }),
             })
             const events: LayoutDiagnostic[] = []
@@ -1121,7 +1143,9 @@ export async function L_DRIVE_4(): Promise<string> {
         // J-001 control: normal landing completion keeps the terminal
         // `released`/`cancelled` state (no double invalidation)
         for (const landing of ['released', 'cancelled'] as const) {
-            const h4 = harness({ motion: { duration: 0.2, timing: linear } })
+            const h4 = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+            })
             const x = node(h4.root, 'left:0px;top:0px;width:80px;height:80px')
             h4.add(x, { radius: false })
             h4.group.capture()
@@ -1147,7 +1171,9 @@ export async function L_DRIVE_4(): Promise<string> {
         // J-001: a released/cancelled landing is a live hold under P4-C3.
         // The kill switch invalidates it, not only a `held` one.
         for (const landing of ['released', 'cancelled'] as const) {
-            const h3 = harness({ motion: { duration: 0.3, timing: linear } })
+            const h3 = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const x = node(h3.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1311,7 +1337,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // 'jump': the hold is direct manipulation; release lands at A at once
         {
             const h = harness({
-                motion: { duration: 0.3, timing: linear },
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
                 reducedMotion: 'jump',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1360,7 +1386,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // a policy change while held never ends the hold; the release obeys it
         {
             const h = harness({
-                motion: { duration: 0.3, timing: linear },
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
                 reducedMotion: 'ignore',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1405,7 +1431,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // { maxDuration }: the release clamps to 0.1 s
         {
             const h = harness({
-                motion: { duration: 0.6, timing: linear },
+                transition: ani.curve({ duration: 0.6, ease: 'linear' }),
                 reducedMotion: { maxDuration: 0.1 },
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1442,7 +1468,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // 'ignore': the full 0.6 s motion
         {
             const h = harness({
-                motion: { duration: 0.6, timing: linear },
+                transition: ani.curve({ duration: 0.6, ease: 'linear' }),
                 reducedMotion: 'ignore',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1479,7 +1505,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // H13-25: a nonzero velocity with no layout change springs back
         {
             const h = harness({
-                motion: { type: 'spring', duration: 0.3, bounce: 0 },
+                transition: ani.spring({ duration: 0.3, bounce: 0 }),
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
@@ -1502,7 +1528,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // H13-13: an effective policy change while held applies at release
         {
             const h = harness({
-                motion: { duration: 0.3, timing: linear },
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
                 reducedMotion: 'jump',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1550,7 +1576,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // invalidation; a spring settle refusal emits spring-timeout and snaps
         {
             const h = harness({
-                motion: { type: 'spring', duration: 0.5, bounce: 0 },
+                transition: ani.spring({ duration: 0.5, bounce: 0 }),
                 reducedMotion: { maxDuration: 0.001 },
             })
             const events: LayoutDiagnostic[] = []
@@ -1593,7 +1619,7 @@ export async function L_DRIVE_5(): Promise<string> {
         }
         {
             const h = harness({
-                motion: { type: 'spring', duration: 10, bounce: 0.99 },
+                transition: ani.spring({ duration: 10, bounce: 0.99 }),
             })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
@@ -1625,7 +1651,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // with the parent
         {
             const h = harness({
-                motion: { duration: 0.3, timing: linear },
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
             })
             const parent = node(
                 h.root,
@@ -1638,7 +1664,7 @@ export async function L_DRIVE_5(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -1685,7 +1711,9 @@ export async function L_DRIVE_5(): Promise<string> {
         // H13-10R/S3: under jump, a capture-less flush has no B/v for the
         // descendant; the stale residual is still settled at its A
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -1697,7 +1725,7 @@ export async function L_DRIVE_5(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -1733,7 +1761,7 @@ export async function L_DRIVE_5(): Promise<string> {
         // H13-10: a policy change while landing applies at the next flush
         {
             const h = harness({
-                motion: { duration: 0.5, timing: linear },
+                transition: ani.curve({ duration: 0.5, ease: 'linear' }),
                 reducedMotion: 'jump',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1767,7 +1795,9 @@ export async function L_DRIVE_5(): Promise<string> {
         }
         // a release with no layout change springs back without motion
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -1815,7 +1845,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
     try {
         // (a) take preconditions
         {
-            const h = harness({ motion: { duration: 0.2, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             const b = node(h.root, 'left:200px;top:0px;width:80px;height:80px')
             const zero = node(h.root, 'left:400px;top:0px;width:0px;height:0px')
@@ -1921,7 +1953,7 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // (b) the waapi engine rejects take
         {
             const h = harness({
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
                 engine: 'waapi',
             })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -1934,7 +1966,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (c) a size target changes on a flush while held
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -1962,7 +1996,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (d) a release re-expressed by a flush while landing
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -1992,7 +2028,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (e) a flush while held with a descendant
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -2055,7 +2093,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // (i) a flush while held keeps a descendant residual's remaining
         // time when its own target did not move (§5.7 on the residual)
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -2067,7 +2107,7 @@ export async function L_DRIVE_EDGES(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.1, timing: linear },
+                transition: ani.curve({ duration: 0.1, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -2102,7 +2142,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (f) a release whose held read discovers a box change
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2124,7 +2166,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (g) adoption while held
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2144,7 +2188,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
 
         // (h) a flush with no capture while held
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2170,7 +2216,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // H13-11: a running owned CSS animation in a held *descendant* is
         // caught by the animated-owned probe and invalidates the ancestor
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const style = document.createElement('style')
             style.textContent =
                 '@keyframes held-desc { from { translate: 0 0 } to { translate: 10px 0 } }'
@@ -2211,7 +2259,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // H13-16: an injected write fault during a live hold aborts the
         // transaction, restores byte-identically and leaves nothing running
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -2248,7 +2298,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         }
         // a measure fault during the flush that owns the held read
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -2296,7 +2348,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // normative invalidation too; the public handle must become
         // `invalidated` before the hold is cleared
         for (const landing of ['released', 'cancelled'] as const) {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -2356,7 +2410,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // H13-05/S3: a write fault during the re-take's same-task write
         // aborts cleanly: no throw, byte-exact restore, no live hold
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
@@ -2405,7 +2461,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // H13-16: an abort disarms the scroll listeners and the clock, not
         // only the marker and the writes
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false, layoutId: 'fault-listener' })
             h.group.capture()
@@ -2449,7 +2507,7 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // hold (spring-timeout), rather than leaving a stale continuation
         {
             const h = harness({
-                motion: { type: 'spring', duration: 10, bounce: 0.99 },
+                transition: ani.spring({ duration: 10, bounce: 0.99 }),
             })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
@@ -2481,7 +2539,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // H13-11/P4-C7: a running owned CSS animation is refused at take and
         // invalidates a live hold through the animated-owned probe
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const style = document.createElement('style')
             style.textContent =
                 '@keyframes held-owned { from { scale: 1 } to { scale: 2 } }'
@@ -2523,7 +2583,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // coverage/edge: pinned size, no-B landing re-expression, re-take with
         // a descendant, and the take support error branches
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false, layout: 'position' })
             h.group.capture()
@@ -2544,7 +2606,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
             h.dispose()
         }
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2565,7 +2629,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
             h.dispose()
         }
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -2593,7 +2659,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
             h.dispose()
         }
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:0px;top:0px;width:200px;height:200px'
@@ -2617,7 +2685,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
         // coverage: the support-check verification readers (inner scale and
         // exact degenerate size) on take and on the held read
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const wrapper = document.createElement('div')
             wrapper.style.cssText =
                 'position:absolute;left:0;top:0;width:100px;height:100px;transform:scale(2);transform-origin:0 0;'
@@ -2633,7 +2703,9 @@ export async function L_DRIVE_EDGES(): Promise<string> {
             h.dispose()
         }
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const wrapper = document.createElement('div')
             wrapper.style.cssText =
                 'position:absolute;left:0;top:0;width:200px;height:200px;'
@@ -2676,7 +2748,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
     try {
         // H13-01: cancel keeps the shared h until it settles
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -2718,7 +2792,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
 
         // H13-02: one hold size tolerance for 0.4, 0.5 and 1.5 px
         for (const delta of [0.4, 0.5, 1.5]) {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2778,7 +2854,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-03: a flush during the landing with a size change must not
         // replay the release origin or hang
         {
-            const h = harness({ motion: { duration: 0.5, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2832,7 +2910,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
 
         // H13-05/P4-C1: re-take a landing at its current drawn box
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2876,7 +2956,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-05R: a failing re-take must not destroy the old landing: every
         // precondition and the current take geometry are validated first
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2960,7 +3042,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
 
         // H13-02: a supported >0.5 px re-layout while held does not invalidate
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -2996,7 +3080,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-02R: the take-read path (no capture/flush) also adopts the new
         // A, so release lands on the re-laid-out box
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -3032,7 +3118,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-02R: a held child under a participant parent uses the parent
         // map when resolving the new A from its take read
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3078,7 +3166,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // capture/flush) is adopted by the held read, not absorbed as a
         // camera shift; release lands on the new position
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -3131,7 +3221,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
         {
             const snaps: { element: HTMLElement; reason: string }[] = []
             const h = harness({
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
                 maxNodes: 2,
                 onSnap: (element, reason) => snaps.push({ element, reason }),
             })
@@ -3192,7 +3282,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-09: a kept pose timeline child already includes the parent map;
         // it must not receive h twice
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3204,7 +3296,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.3, timing: linear },
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -3245,7 +3337,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // P4-C10: a static child under a moving ancestor still carries the
         // ancestor's drawn velocity into the handle
         {
-            const h = harness({ motion: { duration: 0.5, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3278,7 +3372,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // width, A unchanged) under a parent width/height pose track must
         // still carry the ancestor's drawn origin velocity at take
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:400px;height:400px'
@@ -3339,7 +3435,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // over the duration). The trackless static row above covers P4-C10
         // for a child whose A does not move.
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:400px;height:200px'
@@ -3388,7 +3486,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // handle velocity is the child's whole A delta over its own motion
         // duration, with the ancestor component included once
         {
-            const h = harness({ motion: { duration: 0.4, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:400px;height:200px'
@@ -3400,7 +3500,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -3430,7 +3530,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // coverage: a refused residual re-plan jumps the child to its A and
         // reports the typed refusal; the parent hold continues
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((e) => events.push(e))
             const parent = node(
@@ -3444,7 +3546,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -3458,7 +3560,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             await settleMicrotasks()
             h.group.set(child, {
                 radius: false,
-                motion: { type: 'spring', duration: 10, bounce: 0.99 },
+                transition: ani.spring({ duration: 10, bounce: 0.99 }),
             })
             h.group.capture()
             child.style.left = '120px'
@@ -3489,7 +3591,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
 
         // P4-C9/H13-19: take after an unflushed layout uses take reads
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
             h.group.capture()
@@ -3519,7 +3623,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         }
         // H13-08: an anchored descendant keeps layoutAnchor in its residual
         {
-            const h = harness({ motion: { duration: 0.3, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3532,7 +3638,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(child, {
                 radius: false,
                 layoutAnchor: { x: 0, y: 0 },
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -3587,7 +3693,9 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // track from its own B to A with v = child − parent, not a
         // self-referential subtraction.
         {
-            const h = harness({ motion: { duration: 0.5, timing: linear } })
+            const h = harness({
+                transition: ani.curve({ duration: 0.5, ease: 'linear' }),
+            })
             const parent = node(
                 h.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3599,7 +3707,7 @@ export async function L_DRIVE_FIX(): Promise<string> {
             h.add(parent, { radius: false })
             h.add(child, {
                 radius: false,
-                motion: { duration: 0.2, timing: linear },
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
             })
             h.group.capture()
             await h.group.flush()
@@ -3736,8 +3844,12 @@ export async function L_DRIVE_FIX(): Promise<string> {
         // H13-29/P4-C6: a cross-scope nested hold is allowed (documented
         // limitation); the DOM child is carried by the parent's pose
         {
-            const a = harness({ motion: { duration: 0.2, timing: linear } })
-            const b = harness({ motion: { duration: 0.2, timing: linear } })
+            const a = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+            })
+            const b = harness({
+                transition: ani.curve({ duration: 0.2, ease: 'linear' }),
+            })
             const parent = node(
                 a.root,
                 'left:100px;top:100px;width:200px;height:200px'
@@ -3789,7 +3901,7 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // re-layout every frame and the drawn origin stays at take + offset.
         {
             const h = harness({
-                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+                transition: ani.spring({ duration: 0.4, bounce: 0 }),
             })
             const a = node(
                 h.root,
@@ -3877,7 +3989,7 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // the lead starts at its presented box with the release velocity.
         {
             const h = harness({
-                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+                transition: ani.spring({ duration: 0.4, bounce: 0 }),
             })
             const viewer = node(
                 h.root,
@@ -3887,12 +3999,11 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             const presence = createPresence(
                 viewer,
                 {
-                    present: { translateY: 0 },
-                    exit: ani({
-                        to: { translateY: 0 },
-                        duration: 0.01,
-                        timing: linear,
-                    }),
+                    enter: { translateY: 0 },
+                    exit: ani.to(
+                        { translateY: 0 },
+                        ani.curve({ duration: 0.01, ease: 'linear' })
+                    ),
                 },
                 { clock: h.mc.clock }
             )
@@ -4021,7 +4132,7 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
         // the nested pair stays in step (no one-frame lag inside the crop).
         {
             const h = harness({
-                motion: { type: 'spring', duration: 0.4, bounce: 0 },
+                transition: ani.spring({ duration: 0.4, bounce: 0 }),
             })
             const crop = node(
                 h.root,
@@ -4036,12 +4147,11 @@ export async function L_DRIVE_GESTURE(): Promise<string> {
             const presence = createPresence(
                 crop,
                 {
-                    present: { translateY: 0 },
-                    exit: ani({
-                        to: { translateY: 0 },
-                        duration: 0.01,
-                        timing: linear,
-                    }),
+                    enter: { translateY: 0 },
+                    exit: ani.to(
+                        { translateY: 0 },
+                        ani.curve({ duration: 0.01, ease: 'linear' })
+                    ),
                 },
                 { clock: h.mc.clock }
             )
@@ -4112,9 +4222,9 @@ type ReleaseTiming = 'mid-interval' | 'frame-aligned'
 
 /**
  * One gesture through both engines (§4.5, core `follow` time origin, D9): a
- * layout drive (take, a move per frame, release with v) and a core follower
- * (a jump per frame, `set()` with v) on the same spring
- * (`{ duration, bounce }`, core C-3.1) draw the same offset on every frame. Each move
+ * layout drive (take, a move per frame, release with v) and an `ani.value`
+ * (a `set` per frame, `to` with v) on the same spring
+ * (core C-3.1) draw the same offset on every frame. Each move
  * is dispatched before its frame's callbacks (rAF-aligned input); the release
  * is dispatched mid-interval or just before a frame. Returns the worst
  * per-frame difference in px; throws above `TOL`.
@@ -4124,12 +4234,12 @@ async function crossEngineRelease(
     release: ReleaseTiming,
     duration: number
 ): Promise<number> {
-    const h = harness({ motion: { type: 'spring', duration, bounce: 0 } })
-    const follower = follow(
+    const h = harness({ transition: ani.spring({ duration, bounce: 0 }) })
+    const value = ani.value(
         { x: 0, y: 0 },
         {
             clock: h.mc.clock,
-            spring: { duration, bounce: 0 },
+            transition: ani.spring({ duration, bounce: 0 }),
         }
     )
     const label = `${frameMs} ms frames, ${release}`
@@ -4143,12 +4253,12 @@ async function crossEngineRelease(
         const compare = (phase: string): void => {
             const drawn = originOf(viewBox(a))
             const error = Math.max(
-                Math.abs(drawn.x - rest.x - follower.value.x),
-                Math.abs(drawn.y - rest.y - follower.value.y)
+                Math.abs(drawn.x - rest.x - value.value.x),
+                Math.abs(drawn.y - rest.y - value.value.y)
             )
             if (!(error <= TOL)) {
                 throw new Error(
-                    `${label} ${phase}: layout offset ${JSON.stringify({ x: drawn.x - rest.x, y: drawn.y - rest.y })} vs follower ${JSON.stringify(follower.value)}: ${error.toFixed(3)} px`
+                    `${label} ${phase}: layout offset ${JSON.stringify({ x: drawn.x - rest.x, y: drawn.y - rest.y })} vs value ${JSON.stringify(value.value)}: ${error.toFixed(3)} px`
                 )
             }
             worst = Math.max(worst, error)
@@ -4164,7 +4274,7 @@ async function crossEngineRelease(
             // the move is dispatched before this frame's callbacks
             h.mc.advance(frameMs)
             handle.move(offset)
-            follower.jump(offset)
+            value.set(offset)
             h.mc.frame(0)
             await settleMicrotasks()
             compare(`held frame ${k}`)
@@ -4172,7 +4282,7 @@ async function crossEngineRelease(
 
         const releaseBoth = (): void => {
             handle.release(velocity)
-            void follower.set({ x: 0, y: 0 }, { velocity })
+            value.to({ x: 0, y: 0 }, { velocity })
         }
         if (release === 'mid-interval') {
             h.mc.advance(frameMs * 0.4)
@@ -4189,20 +4299,19 @@ async function crossEngineRelease(
         let count = 1
         for (
             ;
-            count < 400 &&
-            (h.group.stats.holds > 0 || follower.status !== 'IDLE');
+            count < 400 && (h.group.stats.holds > 0 || value.status !== 'IDLE');
             count++
         ) {
             h.mc.frame(frameMs)
             await settleMicrotasks()
             compare(`release frame ${count + 1}`)
         }
-        if (h.group.stats.holds > 0 || follower.status !== 'IDLE') {
+        if (h.group.stats.holds > 0 || value.status !== 'IDLE') {
             throw new Error(`${label}: not settled after ${count} frames`)
         }
         return worst
     } finally {
-        follower.dispose()
+        value.dispose()
         h.dispose()
     }
 }
@@ -4224,7 +4333,9 @@ export async function L_DRIVE_ORDER(): Promise<string> {
         logs.messages.filter((message) =>
             message.includes('ANI_DEV_DRIVE_RELEASE_ORDER')
         ).length
-    const h = harness({ motion: { duration: 0.3, timing: linear } })
+    const h = harness({
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
+    })
     try {
         const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
         h.add(a, { radius: false })
@@ -4348,7 +4459,9 @@ export async function L_DRIVE_RELEASE_STEP(): Promise<string> {
     for (const hz of [60, 120]) {
         const frameMs = 1000 / hz
         const dt = frameMs / 1000
-        const h = harness({ motion: { duration: D, timing: linear } })
+        const h = harness({
+            transition: ani.curve({ duration: D, ease: 'linear' }),
+        })
         try {
             const a = node(h.root, 'left:0px;top:0px;width:80px;height:80px')
             h.add(a, { radius: false })
@@ -4393,7 +4506,7 @@ export async function L_DRIVE_RELEASE_STEP(): Promise<string> {
 }
 
 /**
- * X-ENGINE: a layout hold → release and a core follower on the same spring,
+ * X-ENGINE: a layout hold → release and an `ani.value` on the same spring,
  * fed the same gesture, agree within 0.5 px on every frame, at 60 and
  * 120 Hz, for a release mid-interval and just before a frame. Neither logs
  * anything.

@@ -2,7 +2,9 @@
 // mid-run and mid-hold in explicit and implicit scopes; every injected engine
 // exception ends in 'failed' with byte-identical styles and nothing left
 // running. Real browsers, real DOM.
-import { ani, defaultClock, timing } from '@freestylejs/ani-core'
+
+import { defaultClock, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -15,12 +17,12 @@ import {
     type LayoutOptions,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     LayoutGroup,
     useLayout,
     useLayoutGroup,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import {
     createElement as h,
     type ReactNode,
@@ -50,7 +52,7 @@ export {
 const FRAME_MS = 16
 const D = 0.32
 const TOL = 0.5
-const motion = { duration: D, timing: timing.linear() }
+const motion = ani.curve({ duration: D, ease: 'linear' })
 
 interface Harness {
     readonly mc: ManualClock
@@ -262,7 +264,7 @@ export async function L_OPS_1(): Promise<string> {
     try {
         // explicit scope, mid-run
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(160, 0))
             h.add(a, { layoutId: 'ops-a', radius: false })
@@ -380,17 +382,16 @@ export async function L_OPS_1(): Promise<string> {
         // mid-fade: a live crossfade finishes as a completed fade
         {
             layoutRuntime.setMode('animate')
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const presence = createPresence(
                 card,
                 {
-                    present: { translateY: 0 },
-                    exit: ani({
-                        to: { translateY: 0 },
-                        duration: 0.1,
-                        timing: timing.linear(),
-                    }),
+                    enter: { translateY: 0 },
+                    exit: ani.to(
+                        { translateY: 0 },
+                        ani.curve({ duration: 0.1, ease: 'linear' })
+                    ),
                 },
                 { clock: h.mc.clock }
             )
@@ -444,17 +445,16 @@ export async function L_OPS_1(): Promise<string> {
         // no live track exists, so the kill switch emits no false event (C3)
         {
             layoutRuntime.setMode('animate')
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const presence = createPresence(
                 card,
                 {
-                    present: { translateY: 0 },
-                    exit: ani({
-                        to: { translateY: 0 },
-                        duration: 0.1,
-                        timing: timing.linear(),
-                    }),
+                    enter: { translateY: 0 },
+                    exit: ani.to(
+                        { translateY: 0 },
+                        ani.curve({ duration: 0.1, ease: 'linear' })
+                    ),
                 },
                 { clock: h.mc.clock }
             )
@@ -542,7 +542,7 @@ export async function L_OPS_2(): Promise<string> {
     try {
         // measure
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const t = measurable(h)
             h.group.capture()
             const events: LayoutDiagnostic[] = []
@@ -592,7 +592,7 @@ export async function L_OPS_2(): Promise<string> {
 
         // write, mid-flush and mid-frame
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const t = measurable(h)
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((event) =>
@@ -624,7 +624,7 @@ export async function L_OPS_2(): Promise<string> {
             details.push('write mid-flush: failed, restored')
         }
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const t = measurable(h)
             const events: LayoutDiagnostic[] = []
             const stop = layoutRuntime.onDiagnostic((event) =>
@@ -660,7 +660,7 @@ export async function L_OPS_2(): Promise<string> {
 
         // animate (WAAPI)
         {
-            const h = harness({ motion, engine: 'waapi' })
+            const h = harness({ transition: motion, engine: 'waapi' })
             const element = node(h.root, boxAt(0, 0))
             h.add(element, { layout: 'position' })
             h.group.capture()
@@ -699,7 +699,7 @@ export async function L_OPS_2(): Promise<string> {
         // OPS-03: a throwing browser-animation cancel must not skip the rest
         // of the cleanup: the realizer stops and internal-error is emitted.
         {
-            const h = harness({ motion, engine: 'waapi' })
+            const h = harness({ transition: motion, engine: 'waapi' })
             const element = node(h.root, boxAt(0, 0))
             h.add(element, { layout: 'position' })
             h.group.capture()
@@ -741,7 +741,7 @@ export async function L_OPS_2(): Promise<string> {
 
         // onSnap: a user callback, isolated
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const element = node(h.root, boxAt(0, 0))
             element.style.rotate = '10deg'
             h.add(element)
@@ -796,7 +796,7 @@ export async function L_OPS_2(): Promise<string> {
 
         // a diagnostic listener: isolated, the others still receive the event
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const element = node(h.root, boxAt(0, 0))
             element.style.rotate = '10deg'
             h.add(element)
@@ -1068,7 +1068,7 @@ export async function CAPS(): Promise<string> {
     try {
         // participant cap: no reads at capture or flush
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             const c = node(h.root, boxAt(200, 0))
@@ -1106,7 +1106,7 @@ export async function CAPS(): Promise<string> {
         }
         // mover cap
         {
-            const h = harness({ motion, maxNodes: 1 })
+            const h = harness({ transition: motion, maxNodes: 1 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             h.add(a)
@@ -1133,17 +1133,16 @@ export async function CAPS(): Promise<string> {
 /* ───────────────────── L-A11Y-1 (§5.8, §6, §8) ───────────────────── */
 
 const a11yPresence = {
-    present: { translateY: 0 },
-    exit: ani({
-        to: { translateY: 0 },
-        duration: 0.1,
-        timing: timing.linear(),
-    }),
+    enter: { translateY: 0 },
+    exit: ani.to(
+        { translateY: 0 },
+        ani.curve({ duration: 0.1, ease: 'linear' })
+    ),
 }
 
 const focusItems: Record<string, HTMLElement> = {}
 
-const focusMotion = { duration: 0.24, timing: timing.linear() }
+const focusMotion = ani.curve({ duration: 0.24, ease: 'linear' })
 
 function FocusItem({ id, left }: { id: string; left: number }): ReactNode {
     const layoutRef = useLayout<HTMLDivElement>({
@@ -1191,7 +1190,7 @@ function FocusList({
 }): ReactNode {
     return h(
         LayoutGroup,
-        { clock, motion: focusMotion },
+        { clock, transition: focusMotion },
         h(
             'div',
             {
@@ -1230,7 +1229,7 @@ export async function L_A11Y_1(): Promise<string> {
     try {
         // absent inert: set at the first crossfade frame, removed on unmount
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const authored = card.style.cssText
             const presence = createPresence(card, a11yPresence, {
@@ -1276,7 +1275,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // an authored inert value is preserved byte for byte
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             card.setAttribute('inert', 'authored')
             const presence = createPresence(card, a11yPresence, {
@@ -1317,7 +1316,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // reversal: the old lead becomes inert, the old follower interactive
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const cardPresence = createPresence(card, a11yPresence, {
                 clock: h.mc.clock,
@@ -1362,7 +1361,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // focus in the follower: no crossfade, lead at A, no inert, action none
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const button = document.createElement('button')
             card.append(button)
@@ -1414,7 +1413,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // focus in the follower inside a closed shadow root
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const host = document.createElement('div')
             host.style.cssText =
                 'position: absolute; left: 20px; top: 20px; width: 200px; height: 100px;'
@@ -1461,7 +1460,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // H12-05: focus through two nested closed shadow roots
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const outer = document.createElement('div')
             outer.style.cssText =
                 'position: absolute; left: 20px; top: 20px; width: 300px; height: 160px;'
@@ -1514,7 +1513,7 @@ export async function L_A11Y_1(): Promise<string> {
         // H12-04: focus inside a continuing live follower ends the pair; the
         // follower exits under presence alone and no live fade stays
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const button = document.createElement('button')
             card.append(button)
@@ -1575,7 +1574,7 @@ export async function L_A11Y_1(): Promise<string> {
 
         // H12-04: a held invisible follower with focus inside is settled too
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const button = document.createElement('button')
             card.append(button)
@@ -1625,7 +1624,7 @@ export async function L_A11Y_1(): Promise<string> {
         // H12-03: a held old follower becomes the focus-skipped new lead
         // under an animating participant ancestor
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const panel = node(h.root, boxAt(0, 0, 700, 500))
             h.group.add(panel, { radius: false })
             const card = node(panel, boxAt(20, 20))
@@ -1693,7 +1692,7 @@ export async function L_A11Y_1(): Promise<string> {
                     'abort',
                     'dispose',
                 ] as const) {
-                    const h = harness({ motion })
+                    const h = harness({ transition: motion })
                     const id = `a11y-matrix-${authored ?? 'absent'}-${action}`
                     const card = node(h.root, boxAt(20, 20))
                     if (authored !== null) card.setAttribute('inert', authored)
@@ -2151,7 +2150,7 @@ export async function FUZZ(): Promise<string> {
         for (const seed of seeds) {
             diagnostics.length = 0
             const random = fuzzSeed(seed)
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const authored = new Map<
                 HTMLElement,
                 { style: string; inert: string | null }
@@ -2933,7 +2932,7 @@ export async function MUTATION(): Promise<string> {
     try {
         // 1. consume an aged capture -> L-MEAS-11
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, { radius: false })
             h.group.capture()
@@ -2999,7 +2998,7 @@ export async function MUTATION(): Promise<string> {
 
         // 2. skip the frame marker -> L-MEAS-13
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, { radius: false })
             h.group.capture()
@@ -3042,7 +3041,7 @@ export async function MUTATION(): Promise<string> {
             document.body.append(mutantRoot)
             const mutantGroup = createLayoutGroup({
                 clock: proxy,
-                motion,
+                transition: motion,
             })
             const mutantA = node(mutantRoot, boxAt(0, 0))
             mutantGroup.add(mutantA, { radius: false })
@@ -3090,7 +3089,7 @@ export async function MUTATION(): Promise<string> {
 
         // 3. use the predicted box instead of the measured one -> L-MEAS-4
         {
-            const correct = harness({ motion })
+            const correct = harness({ transition: motion })
             const a = node(correct.root, boxAt(-100, 0))
             correct.add(a, { radius: false })
             correct.group.capture()
@@ -3107,7 +3106,7 @@ export async function MUTATION(): Promise<string> {
 
             // real mutation: the capture reads A (-50) as B; the engine then
             // has no measured move and the predicted box is the first frame
-            const mutantHarness = harness({ motion })
+            const mutantHarness = harness({ transition: motion })
             const m = node(mutantHarness.root, boxAt(-100, 0))
             mutantHarness.add(m, { radius: false })
             const measured = m.getBoundingClientRect.bind(m)
@@ -3155,7 +3154,7 @@ export async function MUTATION(): Promise<string> {
 
         // 4. drop the layout-size check -> §9.1 size-limit (synthetic control)
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const a = node(h.root, boxAt(0, 0, 40, 40))
             h.add(a, { radius: false })
             h.group.capture()
@@ -3194,7 +3193,7 @@ export async function MUTATION(): Promise<string> {
             const had = Object.getOwnPropertyDescriptor(window, 'onscrollend')
             if (!support)
                 delete (window as { onscrollend?: unknown }).onscrollend
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             try {
                 const scroller = node(h.root, boxAt(0, 300, 500, 200))
                 scroller.style.overflow = 'auto'
@@ -3308,7 +3307,7 @@ export async function MUTATION(): Promise<string> {
 
         // 6. skip cleanup on abort -> L-OPS-2 (real: inert removal blocked)
         const abortObservation = async (block: boolean, suffix: string) => {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const card = node(h.root, boxAt(20, 20))
             const presence = createPresence(card, a11yPresence, {
                 clock: h.mc.clock,
@@ -3386,7 +3385,7 @@ export async function MUTATION(): Promise<string> {
 
         // 7. first update at dt = 0 regardless of its origin -> L-DRIVE-1 (§11.3)
         {
-            const h = harness({ motion })
+            const h = harness({ transition: motion })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, { radius: false })
             h.group.capture()
@@ -3420,7 +3419,7 @@ export async function MUTATION(): Promise<string> {
                     mode: true,
                     duration: D,
                     delay: 0,
-                    timing: motion.timing,
+                    timing: timing.linear(),
                 },
                 FRAME_MS / 1000
             )
@@ -3460,11 +3459,11 @@ export async function MUTATION(): Promise<string> {
         // 8. merge the motion field by field -> L-SPRING-3 (synthetic control)
         {
             const h = harness({
-                motion: { duration: 0.9, timing: timing.linear() },
+                transition: ani.curve({ duration: 0.9, ease: 'linear' }),
             })
             const a = node(h.root, boxAt(0, 0))
             h.add(a, {
-                motion: { type: 'spring', duration: 0.4 },
+                transition: ani.spring({ duration: 0.4 }),
                 radius: false,
             })
             h.group.capture()
@@ -3548,7 +3547,7 @@ export async function X_COMPOSE(): Promise<string> {
     const BW = 160
     const BH = 90
     const run = async (engine: boolean) => {
-        const h = harness({ motion })
+        const h = harness({ transition: motion })
         const a = node(h.root, boxAt(0, 0, W, H))
         a.style.transform = 'translate(0px, 0px) scale(1)'
         h.add(a, { radius: false })
@@ -3721,7 +3720,7 @@ export async function ONE_WRITER(): Promise<string> {
         return removeAttribute.call(this, name)
     }
     try {
-        const h = harness({ motion })
+        const h = harness({ transition: motion })
         const a = node(h.root, boxAt(0, 0))
         a.style.translate = '5px 7px'
         owners.set(a.style, a)
@@ -3741,7 +3740,7 @@ export async function ONE_WRITER(): Promise<string> {
         expectEqual(a.style.translate, '5px 7px', 'authored translate restored')
         h.dispose()
 
-        const pair = harness({ motion })
+        const pair = harness({ transition: motion })
         const card = node(pair.root, boxAt(20, 20))
         const presence = createPresence(card, a11yPresence, {
             clock: pair.mc.clock,
@@ -3808,7 +3807,7 @@ export async function CAPS_STATUS(): Promise<string> {
     try {
         // the participant cap, exactly at it: normal animation
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             h.add(a)
@@ -3830,7 +3829,7 @@ export async function CAPS_STATUS(): Promise<string> {
 
         // over the participant cap: no read, capped, styles restored
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             const c = node(h.root, boxAt(200, 0))
@@ -3868,7 +3867,7 @@ export async function CAPS_STATUS(): Promise<string> {
         // `'disabled'` precedes `'capped'`
         {
             layoutRuntime.setMode('snap')
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             const c = node(h.root, boxAt(200, 0))
@@ -3901,7 +3900,7 @@ export async function CAPS_STATUS(): Promise<string> {
 
         // an engine fault in a capped flush: `'failed'` precedes `'capped'`
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             const c = node(h.root, boxAt(200, 0))
@@ -3943,7 +3942,7 @@ export async function CAPS_STATUS(): Promise<string> {
 
         // H12-17: a live crossfade follower in an over-cap flush restores
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const card = node(h.root, boxAt(20, 20))
             const presence = createPresence(card, a11yPresence, {
                 clock: h.mc.clock,
@@ -4012,7 +4011,7 @@ export async function CAPS_STATUS(): Promise<string> {
         // H12-17/H12-02: the same follower through a capped flush whose
         // commit throws: abort restores inert and styles
         {
-            const h = harness({ motion, maxParticipants: 2 })
+            const h = harness({ transition: motion, maxParticipants: 2 })
             const card = node(h.root, boxAt(20, 20))
             const presence = createPresence(card, a11yPresence, {
                 clock: h.mc.clock,
@@ -4060,7 +4059,7 @@ export async function CAPS_STATUS(): Promise<string> {
 
         // the mover cap at its boundary
         {
-            const h = harness({ motion, maxNodes: 1 })
+            const h = harness({ transition: motion, maxNodes: 1 })
             const a = node(h.root, boxAt(0, 0))
             h.add(a)
             h.group.capture()
@@ -4074,7 +4073,7 @@ export async function CAPS_STATUS(): Promise<string> {
             details.push('mover cap at 1: animates')
         }
         {
-            const h = harness({ motion, maxNodes: 1 })
+            const h = harness({ transition: motion, maxNodes: 1 })
             const a = node(h.root, boxAt(0, 0))
             const b = node(h.root, boxAt(100, 0))
             h.add(a)

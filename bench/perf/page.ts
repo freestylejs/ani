@@ -4,7 +4,8 @@
 // loads and reads CPU thread time from a Chromium trace; this module returns
 // what the page alone can know: counts, statuses, diagnostics, ids of the
 // commit task and of each engine frame, and wall-clock durations (advisory).
-import { timing } from '@freestylejs/ani-core'
+
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createLayoutGroup,
     type LayoutDiagnostic,
@@ -12,7 +13,7 @@ import {
     type LayoutGroupOptions,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import {
     type GridShape,
     gridShape,
@@ -144,7 +145,7 @@ function groupOptions(
     duration: number
 ): LayoutGroupOptions {
     return {
-        motion: { duration, timing: timing.linear() },
+        transition: ani.curve({ duration, ease: 'linear' }),
         ...(options.maxNodes !== undefined && { maxNodes: options.maxNodes }),
         ...(options.maxParticipants !== undefined && {
             maxParticipants: options.maxParticipants,

@@ -1,212 +1,115 @@
 'use client'
 
-import * as a from '@freestylejs/ani-core'
-import { useAniStates } from '@freestylejs/ani-react'
-import { useCallback, useRef } from 'react'
+import { ani } from '@freestylejs/ani-core/next'
+import { useAni } from '@freestylejs/ani-react/next'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { useAppear } from './timeline'
 
-const Spring = a.timing.spring({ duration: 0.2274, bounce: 0.5 })
+const STATES = {
+    idle: { opacity: 1, scale: 1, rotate: 0 },
+    loading: ani.loop(
+        ani.parallel([
+            ani.to(
+                ani.sequence([{ opacity: 0.5 }, { opacity: 0.25 }]),
+                ani.curve({ duration: 0.5, ease: 'linear' })
+            ),
+            ani.to(
+                ani.sequence([{ rotate: 5 }, { rotate: -7 }]),
+                ani.spring({ duration: 0.5, bounce: 0.5 })
+            ),
+        ])
+    ),
+    success: ani.sequence([
+        { opacity: 1, scale: 1.5, rotate: 0 },
+        ani.delay(0.75),
+        { scale: 1 },
+    ]),
+}
+
+const TEXT = { idle: 'Submit', loading: 'Loading...', success: 'Success!' }
+const LOOK = { idle: 'outline', loading: 'ghost', success: 'glow' } as const
 
 export const StatesDemo = () => {
-    const ref = useRef<HTMLButtonElement | null>(null)
+    const [state, setState] = useState<keyof typeof STATES>('idle')
 
-    useAppear(ref)
-
-    const {
-        ref: statesRef,
-        style,
-        state,
-        transitionTo,
-    } = useAniStates({
-        initial: 'idle',
-        initialValue: {
-            opacity: 1,
-            rotate: 0,
-            scale: 1,
-        },
-        states: {
-            idle: a.ani({
-                to: { scale: 1, opacity: 1, rotate: 0 },
-                duration: 0.3,
-                timing: Spring,
-            }),
-            loading: a.loop(
-                a.parallel([
-                    a.sequence(
-                        [
-                            a.ani({
-                                to: { opacity: 0.5 },
-                                duration: 0.5,
-                            }),
-                            a.ani({
-                                to: { opacity: 0.25 },
-                                duration: 0.5,
-                            }),
-                        ],
-                        { timing: a.timing.linear() }
-                    ),
-                    a.sequence(
-                        [
-                            a.ani({
-                                to: { rotate: 5 },
-                                duration: 0.5,
-                            }),
-                            a.ani({
-                                to: { rotate: -7 },
-                                duration: 0.5,
-                            }),
-                        ],
-                        { timing: Spring }
-                    ),
-                ]),
-                3
-            ),
-            success: a.sequence(
-                [
-                    a.ani({
-                        to: { opacity: 1, scale: 1.5, rotate: 0 },
-                        duration: 1,
-                    }),
-                    a.ani({ to: { scale: 1 }, duration: 0.3 }),
-                ],
-                { timing: Spring }
-            ),
-        },
-    })
-
-    // The element is bound by both the appear animation and the state machine.
-    const setRef = useCallback(
-        (element: HTMLButtonElement | null) => {
-            ref.current = element
-            statesRef(element)
-        },
-        [statesRef]
+    // It goes to the state's motion, from wherever it is.
+    const button = useAni(
+        { opacity: 0, scale: 0, rotate: 0 },
+        {
+            to: STATES[state],
+            transition: ani.spring({ duration: 0.23, bounce: 0.5 }),
+        }
     )
 
-    const handleClick = () => {
-        transitionTo('loading')
-
+    const submit = () => {
+        setState('loading')
         setTimeout(() => {
-            transitionTo('success')
-            setTimeout(() => {
-                transitionTo('idle')
-            }, 1500)
+            setState('success')
+            setTimeout(() => setState('idle'), 1500)
         }, 2000)
     }
-
-    const stateText = {
-        idle: 'Submit',
-        loading: 'Loading...',
-        success: 'Success!',
-    } as const
 
     return (
         <div className="flex size-full items-center justify-center">
             <Button
-                ref={setRef}
-                style={style}
+                ref={button.ref}
+                style={button.style}
                 className="inline-flex cursor-pointer text-xl transition-none"
-                onClick={handleClick}
-                variant={
-                    state === 'idle'
-                        ? 'outline'
-                        : state === 'loading'
-                          ? 'ghost'
-                          : 'glow'
-                }
+                onClick={submit}
+                variant={LOOK[state]}
                 disabled={state !== 'idle'}
             >
-                {stateText[state]}
+                {TEXT[state]}
             </Button>
         </div>
     )
 }
 
 export const statesCode = `
-const Spring = a.timing.spring({ duration: 0.2274, bounce: 0.5 })
+const STATES = {
+    idle: { opacity: 1, scale: 1, rotate: 0 },
+    loading: ani.loop(
+        ani.parallel([
+            ani.to(
+                ani.sequence([{ opacity: 0.5 }, { opacity: 0.25 }]),
+                ani.curve({ duration: 0.5, ease: 'linear' })
+            ),
+            ani.to(
+                ani.sequence([{ rotate: 5 }, { rotate: -7 }]),
+                ani.spring({ duration: 0.5, bounce: 0.5 })
+            ),
+        ])
+    ),
+    success: ani.sequence([
+        { opacity: 1, scale: 1.5, rotate: 0 },
+        ani.delay(0.75),
+        { scale: 1 },
+    ]),
+}
+
+const TEXT = { idle: 'Submit', loading: 'Loading...', success: 'Success!' }
+const LOOK = { idle: 'outline', loading: 'ghost', success: 'glow' } as const
 
 const StatesDemo = () => {
-    const { ref, style, state, transitionTo } = useAniStates({
-        initial: 'idle',
-        initialValue: {
-            opacity: 1,
-            rotate: 0,
-            scale: 1,
-        },
-        states: {
-            idle: a.ani({
-                to: { scale: 1, opacity: 1, rotate: 0 },
-                duration: 0.3,
-                timing: Spring,
-            }),
-            loading: a.loop(
-                a.parallel([
-                    a.sequence(
-                        [
-                            a.ani({
-                                to: { opacity: 0.5 },
-                                duration: 0.5,
-                            }),
-                            a.ani({
-                                to: { opacity: 0.25 },
-                                duration: 0.5,
-                            }),
-                        ],
-                        { timing: a.timing.linear() }
-                    ),
-                    a.sequence(
-                        [
-                            a.ani({
-                                to: { rotate: 5 },
-                                duration: 0.5,
-                            }),
-                            a.ani({
-                                to: { rotate: -7 },
-                                duration: 0.5,
-                            }),
-                        ],
-                        { timing: Spring }
-                    ),
-                ]),
-                3
-            ),
-            success: a.sequence(
-                [
-                    a.ani({
-                        to: { opacity: 1, scale: 1.35, rotate: 0 },
-                        duration: 1,
-                    }),
-                    a.ani({ to: { scale: 1 }, duration: 0.3 }),
-                ],
-                { timing: Spring }
-            ),
-        },
-    })
+    const [state, setState] = useState<keyof typeof STATES>('idle')
 
-    const stateText = {
-        idle: 'Submit',
-        loading: 'Loading...',
-        success: 'Success!',
-    } as const
+    // It goes to the state's motion, from wherever it is.
+    const button = useAni({ opacity: 1, scale: 1, rotate: 0 }, {
+        to: STATES[state],
+        transition: ani.spring({ duration: 0.23, bounce: 0.5 }),
+    })
 
     return (
         <div className="flex size-full items-center justify-center">
             <Button
-                ref={ref}
-                style={style}
+                ref={button.ref}
+                style={button.style}
                 className="cursor-pointer text-xl"
-                onClick={() => transitionTo('loading')}
-                variant={
-                    state === 'idle'
-                        ? 'outline'
-                        : state === 'loading'
-                          ? 'ghost'
-                          : 'glow'
-                }
+                onClick={() => setState('loading')}
+                variant={LOOK[state]}
                 disabled={state !== 'idle'}
             >
-                {stateText[state]}
+                {TEXT[state]}
             </Button>
         </div>
     )

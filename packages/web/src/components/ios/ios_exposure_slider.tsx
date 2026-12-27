@@ -1,8 +1,9 @@
 'use client'
 
+import { ani } from '@freestylejs/ani-core/next'
 import { finiteClamp, project } from '@freestylejs/ani-gesture'
-import { useFollow } from '@freestylejs/ani-react'
 import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { useAni } from '@freestylejs/ani-react/next'
 import {
     type CSSProperties,
     type KeyboardEvent,
@@ -88,16 +89,15 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
     const [pendingRelease, setPendingRelease] =
         useState<ControlledRelease | null>(null)
     const handledRelease = useRef<ControlledRelease | null>(null)
-    const motion = useFollow(
+    const motion = useAni(
         { value: initial.current, activity: 0 },
         {
-            ...(clock !== undefined && { clock }),
-            spring: { duration: 0.3359, bounce: 0.0646 },
-            tolerance: { position: 0.001, speed: 0.001 },
-            resolver: {
-                value: (value) => ({ key: '--ani-rail-value', value }),
-                activity: (value) => ({ key: '--ani-rail-activity', value }),
-            },
+            clock,
+            transition: ani.spring({ duration: 0.3359, bounce: 0.0646 }),
+            render: ({ value, activity }) => ({
+                '--ani-rail-value': value,
+                '--ani-rail-activity': activity,
+            }),
         }
     )
     // Initial declarations stay stable across owner rerenders. Only the commit
@@ -145,15 +145,15 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
             String(Math.round(control.current.current))
         )
     useCommitEffect(() => {
-        paint(motion.follower.value.value, motion.follower.value.activity)
-        return motion.follower.onUpdate(({ state }) =>
-            paint(state.value, state.activity)
+        paint(motion.value.value, motion.value.activity)
+        return motion.onUpdate(({ value }) =>
+            paint(value.value, value.activity)
         )
-    }, [motion.follower])
+    }, [motion])
     const set = (value: number) => {
         generation.current++
         const accepted = control.request(finiteClamp(value, -100, 100))
-        void motion.follower.set({ value: accepted, activity: 0 })
+        void motion.to({ value: accepted, activity: 0 })
         announce()
     }
     // `event.travel` is the travel from the recognizer's begin: the slop it
@@ -166,7 +166,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         const semantic = finiteClamp(presented, -100, 100)
         pendingDrag.current = { semantic, presented }
         const accepted = control.request(semantic)
-        motion.follower.jump({
+        motion.set({
             value:
                 props.value === undefined || accepted === semantic
                     ? presented
@@ -194,7 +194,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
         pendingDrag.current = null
         if (props.value === undefined) {
             const accepted = control.request(target)
-            void motion.follower.set(
+            void motion.to(
                 { value: accepted, activity: 0 },
                 {
                     velocity: {
@@ -215,7 +215,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
             // owner rejects the proposal without changing any prop. The
             // commit, where acceptance is known, starts an accepted release
             // from the pose the finger drew.
-            motion.follower.jump(motion.follower.value)
+            motion.set(motion.value)
             control.request(target)
             setPendingRelease(release)
         }
@@ -231,14 +231,14 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
             pressed.current = true
             element.focus({ preventScroll: true })
             start.current = {
-                value: motion.follower.value.value,
+                value: motion.value.value,
                 accepted: control.current.current,
                 pixelsPerStep:
                     (element.getBoundingClientRect().width || 500) * 0.004,
             }
             pendingDrag.current = null
             generation.current++
-            motion.follower.jump({ activity: 1 })
+            motion.set({ activity: 1 })
         },
         onBegin: move,
         onChange: move,
@@ -264,7 +264,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
             // No move reached the value before recognition: only the
             // activity recovers.
             if (reason !== 'unmount')
-                void motion.follower.set({
+                void motion.to({
                     value: start.current.accepted,
                     activity: 0,
                 })
@@ -291,7 +291,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     pending?.semantic === control.current.current
                         ? pending.presented
                         : control.current.current
-                motion.follower.jump({ value: presented, activity: 1 })
+                motion.set({ value: presented, activity: 1 })
             } else {
                 const accepted = control.current.current
                 // an accepted release starts where the finger drew the lift
@@ -304,7 +304,7 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                     accepted === release.target &&
                     release.drawn !== undefined
                 )
-                    motion.follower.jump({ value: release.drawn })
+                    motion.set({ value: release.drawn })
                 const velocity = release
                     ? {
                           velocity: {
@@ -321,14 +321,11 @@ export function IosExposureSlider(props: IosExposureSliderProps) {
                           },
                       }
                     : undefined
-                void motion.follower.set(
-                    { value: accepted, activity: 0 },
-                    velocity
-                )
+                void motion.to({ value: accepted, activity: 0 }, velocity)
             }
         }
         announce()
-    }, [props.value, disabled, pendingRelease, motion.follower])
+    }, [props.value, disabled, pendingRelease, motion])
     const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (disabled) return
         const value = control.current.current

@@ -1,9 +1,9 @@
 'use client'
 
-import { ani, defaultClock, timing } from '@freestylejs/ani-core'
-import type { LayoutDriveHandle, LayoutMotion } from '@freestylejs/ani-layout'
-import { useFollow } from '@freestylejs/ani-react'
+import { ani } from '@freestylejs/ani-core/next'
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout/next'
 import { usePan, usePinch, useTap } from '@freestylejs/ani-react/gesture'
+import { useAni } from '@freestylejs/ani-react/next'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -11,7 +11,7 @@ import {
     useLayoutDrive,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -28,7 +28,6 @@ import {
     IDENTITY,
     ViewerGesture,
     ZOOM_SETTLE_SECONDS,
-    type ZoomValues,
     zoomValues,
 } from './photo_gesture'
 import { BASE_CSS, type IosMotionProps, useCommitEffect } from './shared'
@@ -265,28 +264,16 @@ export const PHOTOS: readonly IosPhoto[] = [
 ]
 
 /** Zoom spring: perceptual 0.42 s with a hint of bounce, like the native photo zoom. */
-const ZOOM: LayoutMotion = { type: 'spring', duration: 0.42, bounce: 0.12 }
-const DIM_SPRING = { duration: 0.42, bounce: 0 }
-/** Follower tolerance of the viewer's dim and zoom (opacity and scale units). */
-const FINE = { position: 0.001, speed: 0.001 }
+const ZOOM = ani.spring({ duration: 0.42, bounce: 0.12 })
+const DIM_SPRING = ani.spring({ duration: 0.42, bounce: 0 })
 /** A shared node only needs to exist until the crossfade owns it. */
 const HOLD = {
-    present: { translateY: 0 },
-    exit: ani({
-        to: { translateY: 0 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
+    enter: { translateY: 0 },
+    exit: ani.to({ translateY: 0 }, ani.curve({ duration: 0.01 })),
 }
 const FADE = {
-    initial: { opacity: 0 },
-    present: { opacity: 1 },
-    enter: ani({
-        to: { opacity: 1 },
-        duration: 0.22,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({ to: { opacity: 0 }, duration: 0.24, timing: timing.easeOut() }),
+    enter: ani.to({ opacity: 1 }, ani.curve({ duration: 0.22, ease: 'out' })),
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.24, ease: 'out' })),
 }
 
 const CSS = `${BASE_CSS}
@@ -386,7 +373,7 @@ function Thumb({
 }
 
 /** The zoom's settle: the viewer's 0.42 s, critically damped (UIScrollView's zoom bounce does not overshoot). */
-const ZOOM_SPRING = { duration: ZOOM_SETTLE_SECONDS, bounce: 0 }
+const ZOOM_SPRING = ani.spring({ duration: ZOOM_SETTLE_SECONDS, bounce: 0 })
 
 /** One `+` or `-` key press zooms by this factor. */
 const KEY_ZOOM = 2
@@ -419,17 +406,12 @@ function Viewer({
     const fade = usePresence(FADE, options)
     const stageEl = useRef<HTMLDivElement | null>(null)
     const cropEl = useRef<HTMLDivElement | null>(null)
-    const follow = {
+    const dimming = { clock, transition: DIM_SPRING }
+    const dim = useAni({ opacity: 1 }, dimming)
+    const chrome = useAni({ opacity: 1 }, dimming)
+    const zoom = useAni(zoomValues(IDENTITY), {
         clock,
-        spring: DIM_SPRING,
-        tolerance: FINE,
-    }
-    const dim = useFollow({ opacity: 1 }, follow)
-    const chrome = useFollow({ opacity: 1 }, follow)
-    const zoom = useFollow<ZoomValues>(zoomValues(IDENTITY), {
-        clock,
-        spring: ZOOM_SPRING,
-        tolerance: FINE,
+        transition: ZOOM_SPRING,
     })
     const bitmap = useLayout<HTMLImageElement>({
         layoutId: `bitmap-${photo.id}`,
@@ -439,12 +421,12 @@ function Viewer({
     const chromeVisible = useRef(true)
     const closing = useRef(false)
     // the gesture outlives renders: it reads the latest drive, group and
-    // followers (a Suspense reveal re-creates a follower)
-    const live = useRef({ drive, group, zoom: zoom.follower, dim, clock })
-    live.current = { drive, group, zoom: zoom.follower, dim, clock }
+    // values (a Suspense reveal makes them anew)
+    const live = useRef({ drive, group, zoom, dim, clock })
+    live.current = { drive, group, zoom, dim, clock }
     const showChrome = (visible: boolean) => {
         chromeVisible.current = visible
-        void chrome.follower.set({ opacity: visible ? 1 : 0 })
+        chrome.to({ opacity: visible ? 1 : 0 })
     }
     const showChromeRef = useRef(showChrome)
     showChromeRef.current = showChrome
@@ -467,7 +449,7 @@ function Viewer({
             },
             zoomed: (on) => cropEl.current?.toggleAttribute('data-zoomed', on),
             get clock() {
-                return live.current.clock ?? defaultClock
+                return live.current.clock ?? ani.clock
             },
         })
         gesture.current = controller
@@ -507,7 +489,7 @@ function Viewer({
                 }
                 element.style.setProperty('--drag-s', frame.scale.toFixed(4))
                 handle.move(frame.offset)
-                live.current.dim.follower.jump({
+                live.current.dim.set({
                     opacity: 1 - DISMISS.dim * frame.progress,
                 })
             },
@@ -533,7 +515,7 @@ function Viewer({
                 }
                 if (velocity.x === 0 && velocity.y === 0) handle.cancel()
                 else handle.release(velocity)
-                void live.current.dim.follower.set({ opacity: 1 })
+                live.current.dim.to({ opacity: 1 })
                 showChromeRef.current(true)
             },
         }
@@ -750,7 +732,11 @@ export function IosPhotos({
         onOpenChange?.(id)
     }
     return (
-        <LayoutGroup id={`ios-photos-${instance}`} clock={clock} motion={ZOOM}>
+        <LayoutGroup
+            id={`ios-photos-${instance}`}
+            clock={clock}
+            transition={ZOOM}
+        >
             <style>{CSS}</style>
             <IosDevice
                 appearance="dark"

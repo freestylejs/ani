@@ -8,7 +8,7 @@ import type { DelayedSwiftSpring, SwiftSpring } from '../motion'
  * there frame by frame to iPhone simulator recordings (iOS 27). The subset
  * here is what this bed draws; the names keep theirs so a value can be traced
  * back. Springs are SwiftUI's (`response`, `dampingFraction`), which Ani's
- * `physics.spring` solves exactly (`spring_channel.ts`).
+ * springs are exactly (`spring_channel.ts`).
  */
 
 export const ISLAND_METRICS = {

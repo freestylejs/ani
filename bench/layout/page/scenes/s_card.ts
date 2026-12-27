@@ -4,7 +4,8 @@
  * `createPresence`, core `ani`/`timing`.
  */
 
-import { ani, type Clock, createClock, timing } from '@freestylejs/ani-core'
+import { type Clock, createClock } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -16,7 +17,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceHandle,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace, VariantRunOptions } from '../../types.ts'
 import {
@@ -182,17 +183,13 @@ interface SheetLayer {
     readonly removers: (() => void)[]
 }
 
-function presenceMotion(): {
-    present: { translateY: number }
-    exit: ReturnType<typeof ani>
-} {
+function presenceMotion() {
     return {
-        present: { translateY: 0 },
-        exit: ani({
-            to: { translateY: 0 },
-            duration: 0.01,
-            timing: timing.linear(),
-        }),
+        enter: { translateY: 0 },
+        exit: ani.to(
+            { translateY: 0 },
+            ani.curve({ duration: 0.01, ease: 'linear' })
+        ),
     }
 }
 
@@ -433,7 +430,7 @@ class CardRuntime {
         this.scriptJump = options.variant?.id === 'rm-jump'
         this.group = createLayoutGroup({
             ...(this.clock ? { clock: this.clock } : {}),
-            motion: { type: 'spring', duration: 0.55, bounce: 0.05 },
+            transition: ani.spring({ duration: 0.55, bounce: 0.05 }),
             reducedMotion: this.policy,
             threshold: 1,
             maxNodes: 300,
@@ -457,7 +454,7 @@ class CardRuntime {
             scene: 's-card',
             participants: [...KEYS],
             boxes: probes,
-            motion: { type: 'spring', duration: 0.55, bounce: 0.05 },
+            transition: ani.spring({ duration: 0.55, bounce: 0.05 }),
             variant: options.variant?.id ?? null,
             reducedMotion: this.policy,
         }

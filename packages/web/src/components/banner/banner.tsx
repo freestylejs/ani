@@ -1,10 +1,10 @@
 'use client'
 
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
+import { useAni } from '@freestylejs/ani-react/next'
 import { DM_Serif_Display } from 'next/font/google'
 import Image from 'next/image'
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
 import { CONFIG } from '@/constant/config'
 import { tw } from '@/lib/utils'
 import { Button } from '../ui'
@@ -15,17 +15,8 @@ const dmSerif = DM_Serif_Display({
     subsets: ['latin'],
 })
 
-const controller = a.waapiTimeline(
-    a.sequence(
-        [
-            a.ani({
-                to: { opacity: 1, skew: 0, translateX: 0, scale: 1 },
-                duration: 1.5,
-            }),
-        ],
-        { timing: a.timing.spring({ duration: 1.364, bounce: 0.0 }) }
-    )
-)
+const AWAY = { opacity: 0, skew: 2, translateX: -10, scale: 0.975 }
+const THERE = { opacity: 1, skew: 0, translateX: 0, scale: 1 }
 
 export const Banner = ({
     title,
@@ -42,23 +33,17 @@ export const Banner = ({
     linkUrl: string
     noAnimation: boolean
 }) => {
-    const target = useRef<HTMLElement>(null)
-
-    useEffect(() => {
-        if (!target.current) return
-        if (noAnimation) return
-        controller.play(target.current, {
-            from: { opacity: 0, skew: 2, translateX: -10, scale: 0.975 },
-        })
-    }, [noAnimation])
+    const banner = useAni(noAnimation ? THERE : AWAY, {
+        to: THERE,
+        transition: ani.spring({ duration: 1.364, bounce: 0 }),
+        engine: ani.browser,
+    })
 
     return (
         <section
-            ref={target}
-            className={tw.join(
-                noAnimation ? 'opacity-100' : 'opacity-0',
-                'group relative flex flex-1 flex-col items-start justify-center gap-y-4 p-4 will-change-transform lg:p-8'
-            )}
+            ref={banner.ref}
+            style={banner.style}
+            className="group relative flex flex-1 flex-col items-start justify-center gap-y-4 p-4 will-change-transform lg:p-8"
         >
             <Image
                 src={BannerImage}

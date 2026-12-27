@@ -3,8 +3,6 @@ import {
     type ChannelMotion,
     type ChannelState,
     JUMP,
-    physics,
-    type Spring,
 } from '@freestylejs/ani-core'
 
 /**
@@ -45,14 +43,6 @@ export function swiftSpring(config: SwiftSpring, delay = 0): ChannelMotion {
         },
         delay,
     }
-}
-
-/** Ani's physical spring for a SwiftUI spring (what its channel legs evaluate). */
-export function physicalOf(config: SwiftSpring): Spring {
-    return physics.spring({
-        duration: config.response,
-        bounce: bounceOf(config.dampingFraction),
-    })
 }
 
 /** A channel's value and velocity at `time` (a release or a fold reads both). */

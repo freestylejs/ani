@@ -10,12 +10,12 @@ const ENVELOPE = -Math.log(1e-3)
 
 /**
  * A stateless spring-shaped curve for rows that need a sampled, non-bezier
- * curve over a segment (layout `type: 'timing'`, WAAPI `linear()` easing): the
+ * curve over a segment (`ani.curve({ ease })`, WAAPI `linear()` easing): the
  * physical spring `{ duration: 1, bounce }` released at rest, time-scaled so its
  * envelope settle (1e-3 of the amplitude, `−ln(1e-3)/(ζω₀)`; `/ω₀` when
  * critically damped) falls on the segment's end: the stretched spring curve the
- * rows were calibrated on. Layout's physical spring is `type: 'spring'`
- * and core's is `timing.spring` (stateful, real time); this is neither.
+ * rows were calibrated on. `ani.spring` is not it: that one settles in its
+ * own time.
  */
 export class SpringCurve extends TimingFunction {
     private readonly spring: Spring
@@ -27,6 +27,10 @@ export class SpringCurve extends TimingFunction {
         const { omega, zeta } = this.spring
         this.settle = ENVELOPE / (zeta === 1 ? omega : zeta * omega)
     }
+
+    /** The same curve as a function of the progress, for `ani.curve`. */
+    public readonly ease = (progress: number): number =>
+        progress < 1 ? 1 - this.spring.at(progress * this.settle, 1, 0) : 1
 
     public step(
         time: number,

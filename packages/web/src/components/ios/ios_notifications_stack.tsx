@@ -1,15 +1,9 @@
 'use client'
 
-import { useFollow, useTimeline } from '@freestylejs/ani-react'
+import { ani } from '@freestylejs/ani-core/next'
 import { usePan } from '@freestylejs/ani-react/gesture'
-import {
-    type ReactNode,
-    useCallback,
-    useEffect,
-    useId,
-    useRef,
-    useState,
-} from 'react'
+import { useAni, useAniEngine } from '@freestylejs/ani-react/next'
+import { type ReactNode, useCallback, useId, useRef, useState } from 'react'
 import { Glyph, IosDevice } from './device'
 import { type CardElements, StackEngine } from './notifications/stack_engine'
 import {
@@ -199,8 +193,7 @@ const ARRIVALS: readonly Omit<IosNotification, 'id'>[] = [
 ]
 
 /** The Restore button's fade (a follower on the bed clock). */
-const RESTORE_SPRING = { duration: 0.3, bounce: 0 }
-const RESTORE_TOLERANCE = { position: 0.001, speed: 0.001 }
+const RESTORE_SPRING = ani.spring({ duration: 0.3, bounce: 0 })
 
 const CSS = `${BASE_CSS}
 @property --ani-stack-fade{syntax:"<number>";inherits:true;initial-value:0}
@@ -484,7 +477,7 @@ export function IosNotificationsStack({
         [controlled, onExpandedChange]
     )
 
-    const engine = useTimeline(
+    const engine = useAniEngine(
         () =>
             new StackEngine({
                 clock,
@@ -594,13 +587,12 @@ export function IosNotificationsStack({
             target.focus({ preventScroll: true })
     }
 
-    const restore = useFollow(
-        { opacity: items.length ? 0 : 1 },
-        { clock, spring: RESTORE_SPRING, tolerance: RESTORE_TOLERANCE }
-    )
-    useEffect(() => {
-        void restore.follower.set({ opacity: items.length ? 0 : 1 })
-    }, [items.length, restore.follower])
+    const restored = { opacity: items.length ? 0 : 1 }
+    const restore = useAni(restored, {
+        to: restored,
+        clock,
+        transition: RESTORE_SPRING,
+    })
 
     const bringNew = () => {
         const n = arrivals.current++

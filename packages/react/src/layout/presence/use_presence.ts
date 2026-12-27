@@ -130,7 +130,11 @@ export function usePresenceOf<
     const popStyle = useMemo<CSSProperties | undefined>(() => {
         const { element } = binding
         if (!popping || !element) return undefined
-        return popStyleOf(element)
+        // an entrance cut short: what it is drawing stays its own to write
+        return {
+            ...(applyInitial ? initialStyle : undefined),
+            ...popStyleOf(element),
+        }
     }, [popping, context?.token])
 
     const style = popStyle ?? (applyInitial ? initialStyle : undefined)

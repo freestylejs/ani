@@ -1,7 +1,7 @@
 'use client'
 
-import { useTimeline } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
+import { useAniEngine } from '@freestylejs/ani-react/next'
 import { useCallback, useRef, useState } from 'react'
 import {
     DetentSheetAxis,
@@ -200,7 +200,7 @@ export function IosAppStore(props: IosAppStoreProps) {
     const clock = clockOf(props.clock)
     const [shown, setShown] = useState<string | null>(selection.selected)
     const surface = useRef<ArticleSurface | null>(null)
-    const engine = useTimeline(
+    const engine = useAniEngine(
         () =>
             new StoreEngine({
                 clock,

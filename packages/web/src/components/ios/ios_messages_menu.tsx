@@ -1,25 +1,19 @@
 'use client'
 
-import {
-    ani,
-    defaultClock,
-    type Follower,
-    physics,
-    timing,
-} from '@freestylejs/ani-core'
-import { useFollow } from '@freestylejs/ani-react'
+import { type AniValue, ani } from '@freestylejs/ani-core/next'
 import {
     type CancelReason,
     type GestureEvent,
     useLongPress,
     useTap,
 } from '@freestylejs/ani-react/gesture'
+import { useAni } from '@freestylejs/ani-react/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -112,8 +106,8 @@ const LIFT_Y = 6
  * visible well before the 0.5 s hold (LongPress's default, D-G30) completes.
  */
 const PRESS_SCALE = 0.95
-const PRESS_SPRING = { duration: 0.35, bounce: 0 }
-type PressFollower = Follower<{ scale: number }>
+const PRESS_SPRING = ani.spring({ duration: 0.35, bounce: 0 })
+type Press = AniValue<{ scale: number }>
 /**
  * Cancel reasons after which an open menu stays: the browser took the touch
  * (a native recognizer) or the capture was lost, but the menu is not the
@@ -128,47 +122,30 @@ const CAPTION =
     'Touch and hold a message, then slide to a reaction or action and lift.'
 
 /** The lifted bubble and the dim backdrop: layout's shared element and presence, no tween. */
-const LIFT = { type: 'spring', duration: 0.38, bounce: 0.14 } as const
+const LIFT = ani.spring({ duration: 0.38, bounce: 0.14 })
 /** A shared node only needs to exist until the crossfade owns it. */
 const HOLD = {
-    present: { translateY: 0 },
-    exit: ani({
-        to: { translateY: 0 },
-        duration: 0.01,
-        timing: timing.linear(),
-    }),
+    enter: { translateY: 0 },
+    exit: ani.to({ translateY: 0 }, ani.curve({ duration: 0.01 })),
 }
 const FADE = {
-    initial: { opacity: 0 },
-    present: { opacity: 1 },
-    enter: ani({
-        to: { opacity: 1 },
-        duration: 0.22,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({ to: { opacity: 0 }, duration: 0.2, timing: timing.easeOut() }),
+    enter: ani.to({ opacity: 1 }, ani.curve({ duration: 0.22, ease: 'out' })),
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'out' })),
 }
 /**
  * The bar and the menu grow out of the bubble on a spring (a small overshoot)
- * and shrink back on a critically damped one, in real time (core C-7.1). A
- * segment's duration is only the cap: the spring's settle for a unit move.
+ * and shrink back on a critically damped one.
  */
-const POP_IN = physics.spring({ duration: 0.32, bounce: 0.18 })
-const POP_OUT = physics.spring({ duration: 0.2, bounce: 0 })
-const POP_SETTLE = { position: 1e-3, speed: 1e-3 }
 const POP = {
     initial: { opacity: 0, scaleX: 0.86, scaleY: 0.86 },
-    present: { opacity: 1, scaleX: 1, scaleY: 1 },
-    enter: ani({
-        to: { opacity: 1, scaleX: 1, scaleY: 1 },
-        duration: POP_IN.settleTime(1, 0, POP_SETTLE),
-        timing: timing.spring(POP_IN),
-    }),
-    exit: ani({
-        to: { opacity: 0, scaleX: 0.9, scaleY: 0.9 },
-        duration: POP_OUT.settleTime(1, 0, POP_SETTLE),
-        timing: timing.spring(POP_OUT),
-    }),
+    enter: ani.to(
+        { opacity: 1, scaleX: 1, scaleY: 1 },
+        ani.spring({ duration: 0.32, bounce: 0.18 })
+    ),
+    exit: ani.to(
+        { opacity: 0, scaleX: 0.9, scaleY: 0.9 },
+        ani.spring({ duration: 0.2, bounce: 0 })
+    ),
 }
 
 const HEADER_H = 118
@@ -244,7 +221,7 @@ function Bubble({
     /** The last bubble of its sender's run carries the tail. */
     tail: boolean
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>, id: string) => void
-    register: (id: string, follower: PressFollower) => () => void
+    register: (id: string, scale: Press) => () => void
 } & IosMotionProps) {
     const hold = usePresence(HOLD, { clock })
     const ref = useLayout<HTMLDivElement>({
@@ -254,26 +231,19 @@ function Bubble({
     })
     // The press scale lives on a wrapper that is not a layout participant:
     // layout owns the bubble's own transform, which is never written here.
-    const press = useFollow(
+    const press = useAni(
         { scale: 1 },
         {
             clock,
-            spring: PRESS_SPRING,
-            tolerance: { position: 0.001, speed: 0.001 },
+            transition: PRESS_SPRING,
             // `none` at rest: no transform, no containing block, nothing for
             // layout's ancestor check to see
-            resolver: {
-                scale: (value) => ({
-                    key: 'transform',
-                    value: value === 1 ? 'none' : `scale(${value})`,
-                }),
-            },
+            render: ({ scale }) => ({
+                transform: scale === 1 ? 'none' : `scale(${scale})`,
+            }),
         }
     )
-    useEffect(
-        () => register(message.id, press.follower),
-        [register, message.id, press.follower]
-    )
+    useEffect(() => register(message.id, press), [register, message.id, press])
     return (
         <div
             ref={press.ref}
@@ -539,12 +509,11 @@ export function IosMessagesMenu({
         /** The non-participant wrapper that carries the press scale. */
         wrapper: HTMLElement | null
     } | null>(null)
-    const followers = useRef(new Map<string, PressFollower>())
-    const register = useCallback((id: string, follower: PressFollower) => {
-        followers.current.set(id, follower)
+    const scales = useRef(new Map<string, Press>())
+    const register = useCallback((id: string, scale: Press) => {
+        scales.current.set(id, scale)
         return () => {
-            if (followers.current.get(id) === follower)
-                followers.current.delete(id)
+            if (scales.current.get(id) === scale) scales.current.delete(id)
         }
     }, [])
     const current = messages.find((m) => m.id === open?.id) ?? null
@@ -644,21 +613,20 @@ export function IosMessagesMenu({
         if (!live) return
         live.wrapper?.setAttribute('data-pressing', '')
         // reduced motion: no scale change at all, the tint is the response
-        if ((clock ?? defaultClock).reducedMotion) return
-        const follower = followers.current.get(live.id)
-        if (follower && !follower.disposed)
-            void follower.set({ scale: PRESS_SCALE })
+        if ((clock ?? ani.clock).reducedMotion) return
+        const pressed = scales.current.get(live.id)
+        if (pressed && !pressed.disposed) pressed.to({ scale: PRESS_SCALE })
     }
     /** Back to rest: sprung, or at once (the menu measures the bubble next). */
     const releasePress = (immediately = false) => {
         const live = press.current
         if (!live) return
         live.wrapper?.removeAttribute('data-pressing')
-        const follower = followers.current.get(live.id)
-        if (!follower || follower.disposed) return
-        if (follower.value.scale === 1 && follower.target.scale === 1) return
-        if (immediately) follower.jump({ scale: 1 })
-        else void follower.set({ scale: 1 })
+        const pressed = scales.current.get(live.id)
+        if (!pressed || pressed.disposed) return
+        if (pressed.value.scale === 1 && pressed.target.scale === 1) return
+        if (immediately) pressed.set({ scale: 1 })
+        else pressed.to({ scale: 1 })
     }
 
     /** After the hold, the finger slides across the menu (drag-to-select). */
@@ -790,7 +758,7 @@ export function IosMessagesMenu({
         <LayoutGroup
             id={`ios-messages-${instance}`}
             clock={clock}
-            motion={LIFT}
+            transition={LIFT}
         >
             <style>{CSS}</style>
             <IosDevice

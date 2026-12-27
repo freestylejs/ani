@@ -70,77 +70,66 @@ window.__bench = {
     async runSceneCostProbe(scene: string) {
         if (scene === 's-card') {
             return runSceneCostProbe('s-card', 7, 6, {
-                type: 'spring',
                 duration: 0.55,
                 bounce: 0.05,
             })
         }
         if (scene === 's-seg') {
             return runSceneCostProbe('s-seg', 1, 1, {
-                type: 'spring',
                 duration: 0.35,
                 bounce: 0.12,
             })
         }
         if (scene === 's-acc') {
             return runSceneCostProbe('s-acc', 43, 34, {
-                type: 'spring',
                 duration: 0.5,
                 bounce: 0.06,
             })
         }
         if (scene === 's-delete') {
             return runSceneCostProbe('s-delete', 9, 9, {
-                type: 'spring',
                 duration: 0.45,
                 bounce: 0.08,
             })
         }
         if (scene === 's-insert') {
             return runSceneCostProbe('s-insert', 16, 13, {
-                type: 'spring',
                 duration: 0.5,
                 bounce: 0.05,
             })
         }
         if (scene === 's-island') {
             return runSceneCostProbe('s-island', 4, 2, {
-                type: 'spring',
                 duration: 0.5,
                 bounce: 0.1,
             })
         }
         if (scene === 's-photo') {
             return runSceneCostProbe('s-photo', 301, 2, {
-                type: 'spring',
                 duration: 0.45,
                 bounce: 0,
             })
         }
         if (scene === 's-stack') {
             return runSceneCostProbe('s-stack', 12, 12, {
-                type: 'spring',
                 duration: 0.55,
                 bounce: 0.08,
             })
         }
         if (scene === 's-reorder') {
             return runSceneCostProbe('s-reorder', 14, 14, {
-                type: 'spring',
                 duration: 0.45,
                 bounce: 0.1,
             })
         }
         if (scene === 's-sheet') {
             return runSceneCostProbe('s-sheet', 1, 1, {
-                type: 'spring',
                 duration: 0.45,
                 bounce: 0.08,
             })
         }
         if (scene === 's-bulk') {
             return runSceneCostProbe('s-bulk', 1000, 300, {
-                type: 'spring',
                 duration: 0.4,
                 bounce: 0.1,
             })

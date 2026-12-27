@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { follow } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     pointerEvent,
     stubPointerCapture,
@@ -592,16 +592,15 @@ it.each([
     await pointer(slider, 'pointerup', 80, 50, 160)
     const target = mode === 'quantize' ? 70 : 65
     expect(slider.getAttribute('aria-valuenow')).toBe(String(target))
-    const reference = follow(
+    const reference = ani.value(
         { value: 30 },
         {
             clock: mc.clock,
-            spring: { duration: 0.3359, bounce: 0.0646 },
-            tolerance: { position: 0.001, speed: 0.001 },
+            transition: ani.spring({ duration: 0.3359, bounce: 0.0646 }),
         }
     )
     try {
-        void reference.set({ value: target }, { velocity: { value: 0 } })
+        reference.to({ value: target }, { velocity: { value: 0 } })
         for (let i = 0; i < 120; i++) {
             await act(async () => mc.frame(16))
             expect(rail()).toBeCloseTo(reference.value.value, 8)
@@ -638,16 +637,15 @@ it('keyboard in the same batch supersedes a pending controlled release', async (
             })
         )
     })
-    const reference = follow(
+    const reference = ani.value(
         { value: 30 },
         {
             clock: mc.clock,
-            spring: { duration: 0.3359, bounce: 0.0646 },
-            tolerance: { position: 0.001, speed: 0.001 },
+            transition: ani.spring({ duration: 0.3359, bounce: 0.0646 }),
         }
     )
     try {
-        void reference.set({ value: -100 }, { velocity: { value: 0 } })
+        reference.to({ value: -100 }, { velocity: { value: 0 } })
         for (let i = 0; i < 120; i++) {
             await act(async () => mc.frame(16))
             expect(rail()).toBeCloseTo(reference.value.value, 8)
@@ -669,16 +667,15 @@ it('a later owner update cannot replay a rejected release velocity', async () =>
     await pointer(slider, 'pointerup', 86, 50, 180)
     await act(async () => mc.frames(120, 16))
     await show(43)
-    const reference = follow(
+    const reference = ani.value(
         { value: 25 },
         {
             clock: mc.clock,
-            spring: { duration: 0.3359, bounce: 0.0646 },
-            tolerance: { position: 0.001, speed: 0.001 },
+            transition: ani.spring({ duration: 0.3359, bounce: 0.0646 }),
         }
     )
     try {
-        void reference.set({ value: 43 })
+        reference.to({ value: 43 })
         for (let i = 0; i < 120; i++) {
             await act(async () => mc.frame(16))
             expect(rail()).toBeCloseTo(reference.value.value, 8)

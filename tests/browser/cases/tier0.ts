@@ -15,14 +15,18 @@
 //   and two layouts (Chromium CDP counters).
 // - ALLOC_300: sampled bytes per commit and per moving frame at 300 movers stay
 //   within the ratchet budget measured by 3.F (Chromium).
+
 import type { Clock } from '@freestylejs/ani-core'
-import { timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core/next'
 import { createManualClock } from '@freestylejs/ani-core/testing'
-import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
+import {
+    createLayoutGroup,
+    type LayoutGroup,
+} from '@freestylejs/ani-layout/next'
 import {
     LayoutGroup as LayoutGroupView,
     useLayout,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { createElement as h, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -260,7 +264,7 @@ async function commitGate(shape: MoverGridShape): Promise<string> {
     const mc = createManualClock()
     const group = createLayoutGroup({
         clock: mc.clock,
-        motion: { duration: 0.3, timing: timing.linear() },
+        transition: ani.curve({ duration: 0.3, ease: 'linear' }),
     })
     const work = new DomWork()
     try {
@@ -470,7 +474,7 @@ export async function ALLOC_300(): Promise<string> {
     const mc = createManualClock()
     const group: LayoutGroup = createLayoutGroup({
         clock: mc.clock,
-        motion: { duration: 2.2, timing: timing.linear() },
+        transition: ani.curve({ duration: 2.2, ease: 'linear' }),
     })
     try {
         const grid = new MoverGrid(root, group, shape)

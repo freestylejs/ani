@@ -1,13 +1,12 @@
 'use client'
 
-import { ani, timing } from '@freestylejs/ani-core'
-import type { LayoutMotion } from '@freestylejs/ani-layout'
+import { ani } from '@freestylejs/ani-core/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/layout'
+} from '@freestylejs/ani-react/next/layout'
 import { useId, useRef, useState } from 'react'
 import { Glyph, IosDevice } from './device'
 import {
@@ -104,11 +103,7 @@ export const MAIL_MESSAGES: readonly IosMailMessage[] = [
 ]
 
 /** Neighbours close the gap with a calm, nearly critically damped list spring. */
-const LIST_MOTION: LayoutMotion = {
-    type: 'spring',
-    duration: 0.42,
-    bounce: 0.05,
-}
+const LIST_MOTION = ani.spring({ duration: 0.42, bounce: 0.05 })
 
 /**
  * A row's presence is opacity only: a restored message appears in its place
@@ -117,20 +112,12 @@ const LIST_MOTION: LayoutMotion = {
  * spring's and the swipe engine's alone.
  */
 const ROW_PRESENCE = {
-    initial: { opacity: 0 },
-    present: { opacity: 1 },
-    enter: ani({ to: { opacity: 1 }, duration: 0.3, timing: timing.easeOut() }),
-    exit: ani({ to: { opacity: 0 }, duration: 0.26, timing: timing.easeOut() }),
+    enter: ani.to({ opacity: 1 }, ani.curve({ duration: 0.3, ease: 'out' })),
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.26, ease: 'out' })),
 }
 const FADE_PRESENCE = {
-    initial: { opacity: 0 },
-    present: { opacity: 1 },
-    enter: ani({
-        to: { opacity: 1 },
-        duration: 0.24,
-        timing: timing.easeOut(),
-    }),
-    exit: ani({ to: { opacity: 0 }, duration: 0.16, timing: timing.easeOut() }),
+    enter: ani.to({ opacity: 1 }, ani.curve({ duration: 0.24, ease: 'out' })),
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.16, ease: 'out' })),
 }
 
 const CSS = `${BASE_CSS}
@@ -380,7 +367,7 @@ export function IosMailInbox({
         <LayoutGroup
             id={`ios-mail-${instance}`}
             clock={clock}
-            motion={LIST_MOTION}
+            transition={LIST_MOTION}
         >
             <style>{CSS}</style>
             <IosDevice

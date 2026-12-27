@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { LayoutGroup } from '@freestylejs/ani-react/layout'
+import { LayoutGroup } from '@freestylejs/ani-react/next/layout'
 import { act, type ReactNode, StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'

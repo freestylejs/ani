@@ -1400,12 +1400,13 @@ describe('presence lifecycle characterization', () => {
         })
     })
 
-    it('gates pop style on mode/ref and prefers a complete pop lift over initial style', async () => {
-        // base 4d917f4
+    it('gates pop style on mode/ref and lays it over the style of an entrance cut short', async () => {
+        // base 4d917f4, whose pop dropped the entrance's opacity
         expect(await seamStyleTrace()).toEqual({
             syncStyle: { opacity: 0 },
             missingRefStyle: { opacity: 0 },
             popOverInitial: {
+                opacity: 0,
                 position: 'absolute',
                 left: 30,
                 top: 10,

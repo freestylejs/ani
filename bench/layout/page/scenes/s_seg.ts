@@ -1,5 +1,6 @@
 /** S-SEG — the iOS segmented control calibration scene (§11.6, scene spec 2.3). */
 
+import { ani } from '@freestylejs/ani-core/next'
 import {
     createManualClock,
     type ManualClock,
@@ -9,7 +10,7 @@ import {
     type LayoutGroup,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout'
+} from '@freestylejs/ani-layout/next'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {
@@ -197,12 +198,12 @@ export class SegScene {
             scene: 's-seg',
             participants: ['pill'],
             boxes: { pill: probes },
-            motion: { type: 'spring', duration: 0.35, bounce: 0.12 },
+            transition: ani.spring({ duration: 0.35, bounce: 0.12 }),
         }
         const diagnostics: string[] = []
         const group = createLayoutGroup({
             clock: mc.clock,
-            motion: { type: 'spring', duration: 0.35, bounce: 0.12 },
+            transition: ani.spring({ duration: 0.35, bounce: 0.12 }),
             reducedMotion: 'ignore',
             threshold: 1,
             maxNodes: 300,
@@ -363,10 +364,10 @@ export class SegScene {
             scene: 's-seg',
             participants: ['pill'],
             boxes: { pill: probePillBoxes() },
-            motion: { type: 'spring', duration: 0.35, bounce: 0.12 },
+            transition: ani.spring({ duration: 0.35, bounce: 0.12 }),
         }
         const group = createLayoutGroup({
-            motion: { type: 'spring', duration: 0.35, bounce: 0.12 },
+            transition: ani.spring({ duration: 0.35, bounce: 0.12 }),
             reducedMotion: 'ignore',
         })
         const remove = group.add(layer.pill, {
@@ -434,7 +435,7 @@ export class SegScene {
         for (;;) {
             const layer = mount()
             const group = createLayoutGroup({
-                motion: { type: 'spring', duration: 0.35, bounce: 0.12 },
+                transition: ani.spring({ duration: 0.35, bounce: 0.12 }),
                 reducedMotion: 'ignore',
             })
             group.add(layer.pill, {

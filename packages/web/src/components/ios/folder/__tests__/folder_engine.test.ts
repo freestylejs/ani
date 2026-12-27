@@ -2,7 +2,8 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
-import { physicalOf, stateOf } from '../../motion'
+import { fastestOf } from '../../__tests__/fastest'
+import { stateOf } from '../../motion'
 import {
     CLOSE,
     FADE,
@@ -162,12 +163,7 @@ describe('folder engine', () => {
     it('no drawn step exceeds what the springs can move in a frame, through an open turned around mid-flight', () => {
         const { mc, engine, elements, open } = mount()
         // the steepest the two springs move a unit progress, per 16 ms
-        let fastest = 0
-        for (const config of [OPEN, CLOSE]) {
-            const s = physicalOf(config)
-            for (let t = 0; t <= 1; t += 0.001)
-                fastest = Math.max(fastest, Math.abs(s.velocity(t, 1, 0)))
-        }
+        const fastest = Math.max(fastestOf(OPEN), fastestOf(CLOSE))
         // a reversal adds the velocity it keeps: at most twice the fastest
         const bound = 2 * fastest * 0.016
         const span = {

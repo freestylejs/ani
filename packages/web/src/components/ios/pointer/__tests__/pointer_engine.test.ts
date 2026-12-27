@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
-import { physicalOf } from '../../motion'
+import { fastestOf } from '../../__tests__/fastest'
 import { MORPH, PointerEngine } from '../pointer_engine'
 import {
     BEAM,
@@ -171,10 +171,7 @@ describe('pointer engine', () => {
         engine.move(128, 27)
         // the morph starts where the free pointer is: at the cursor
         expect(drawn()).toMatchObject({ x: 128, y: 27, w: FREE_SIZE })
-        let fastest = 0
-        const s = physicalOf(MORPH)
-        for (let t = 0; t <= 1; t += 0.001)
-            fastest = Math.max(fastest, Math.abs(s.velocity(t, 1, 0)))
+        const fastest = fastestOf(MORPH)
         // no frame steps more than the morph spring can move its span
         const bound = (span: number) => fastest * span * 0.016 * 1.25 + 0.5
         let last = drawn()

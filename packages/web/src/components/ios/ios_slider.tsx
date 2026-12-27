@@ -1,8 +1,9 @@
 'use client'
 
+import { ani } from '@freestylejs/ani-core/next'
 import { finiteClamp } from '@freestylejs/ani-gesture'
-import { useFollow } from '@freestylejs/ani-react'
 import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
+import { useAni } from '@freestylejs/ani-react/next'
 import { type KeyboardEvent, useCallback, useRef } from 'react'
 import { sliderPose } from './interaction_math'
 import {
@@ -44,19 +45,16 @@ export function IosSlider(props: NumericControlProps) {
     })
     const pressed = useRef(false)
     const pendingPose = useRef<ReturnType<typeof sliderPose> | null>(null)
-    const motion = useFollow(
+    const motion = useAni(
         { value: control.current.current, translateY: 0, scaleX: 1, scaleY: 1 },
         {
-            ...(clock !== undefined && { clock }),
+            clock,
             // UIKit-like critically over-damped thumb (ζ ≈ 2.12)
-            spring: { duration: 0.4443, bounce: -0.5286 },
-            tolerance: { position: 0.001, speed: 0.001 },
-            resolver: {
-                value: (value) => ({
-                    key: '--ani-level',
-                    value: `${finiteClamp(value, 0, 1) * 100}%`,
-                }),
-            },
+            transition: ani.spring({ duration: 0.4443, bounce: -0.5286 }),
+            render: ({ value, translateY, scaleX, scaleY }) => ({
+                '--ani-level': `${finiteClamp(value, 0, 1) * 100}%`,
+                transform: `translateY(${translateY}px) scaleX(${scaleX}) scaleY(${scaleY})`,
+            }),
         }
     )
     const announce = () =>
@@ -66,7 +64,7 @@ export function IosSlider(props: NumericControlProps) {
         )
     const recover = () => {
         element.current?.removeAttribute('data-dragging')
-        void motion.follower.set({
+        void motion.to({
             value: control.current.current,
             translateY: 0,
             scaleX: 1,
@@ -84,7 +82,7 @@ export function IosSlider(props: NumericControlProps) {
         pendingPose.current = pose
         const value = control.request(pose.value)
         const apply = props.value === undefined || value === pose.value
-        motion.follower.jump({
+        motion.set({
             value,
             translateY: apply ? pose.pull : 0,
             scaleX: apply ? pose.sx : 1,
@@ -117,7 +115,7 @@ export function IosSlider(props: NumericControlProps) {
             target.focus({ preventScroll: true })
             const rect = target.getBoundingClientRect()
             const height = target.offsetHeight || rect.height || 225
-            const drawn = motion.follower.value
+            const drawn = motion.value
             // Invert only the bounded product rubber band. Ani still owns the
             // spring and velocity; re-catching must preserve the displayed pose.
             const pull = finiteClamp(drawn.translateY, -19.999999, 19.999999)
@@ -131,7 +129,7 @@ export function IosSlider(props: NumericControlProps) {
             }
             pendingPose.current = null
             target.setAttribute('data-dragging', '')
-            motion.follower.jump(drawn)
+            motion.set(drawn)
         },
         onBegin: move,
         onChange: move,
@@ -169,14 +167,14 @@ export function IosSlider(props: NumericControlProps) {
         }
         const pose = pendingPose.current
         const apply = pose?.value === control.current.current
-        motion.follower.jump({
+        motion.set({
             value: control.current.current,
             translateY: apply ? pose.pull : 0,
             scaleX: apply ? pose.sx : 1,
             scaleY: apply ? pose.sy : 1,
         })
         announce()
-    }, [props.value, motion.follower])
+    }, [props.value, motion])
 
     const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (disabled) return
