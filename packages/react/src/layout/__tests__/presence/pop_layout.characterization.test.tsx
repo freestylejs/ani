@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
 import type { CSSProperties } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../core/src/testing/index'
@@ -14,12 +14,8 @@ afterEach(() => {
 })
 
 const fadeOut = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 type Box = readonly [left: number, top: number, width: number, height: number]

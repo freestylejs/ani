@@ -1,7 +1,7 @@
 import {
     type Clock,
     defaultClock,
-    type ReducedMotionPolicy,
+    type ReducedMotion,
 } from '@freestylejs/ani-core'
 import {
     clampMotion,
@@ -27,7 +27,7 @@ export type ConfigView<
 /** Resolves and owns the immutable group configuration at construction; reduced preference stays live. */
 export class ScopeConfig {
     readonly clock: Clock
-    readonly #policy: ReducedMotionPolicy
+    readonly #policy: ReducedMotion
     readonly threshold: number
     readonly maxNodes: number
     readonly maxParticipants: number

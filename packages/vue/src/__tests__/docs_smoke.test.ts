@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout/next'
+import * as layout from '@freestylejs/ani-layout'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import {
@@ -221,7 +221,7 @@ describe('recipes/vue.mdx: the published Vue recipe', () => {
             document.body.append(container)
             app = vue.createApp(
                 compileFence(fence.source, {
-                    '@freestylejs/ani-layout/next': recorder.module,
+                    '@freestylejs/ani-layout': recorder.module,
                 })
             )
             app.mount(container)

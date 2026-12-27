@@ -45,7 +45,7 @@ const SCRIPT_BLOCK = /<script\b([^>]*)>([\s\S]*?)<\/script>/i
 const TS_LANG = /\blang\s*=\s*["']?(?:ts|typescript)\b/i
 const CORE_SPECIFIERS = new Set([
     '@freestylejs/ani-core',
-    '@freestylejs/ani-core/next',
+    '@freestylejs/ani-core/engine',
     '@freestylejs/ani-core/testing',
     '@freestylejs/ani-core/values',
 ])

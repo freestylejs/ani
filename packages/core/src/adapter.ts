@@ -5,9 +5,6 @@
  * (core `ARCHITECTURE.md` C-1.2, C-10.1). The product API is the root entry.
  */
 
-export { normalizeRepeatCount, toIterationCount } from './ani/core'
-export type { TimelineControllerHooks } from './binding'
-export { createTimelineController } from './binding'
 export { devKey, devWarn, noteOwnedWrite, ownedWritesOf } from './dev'
 export { createAniError } from './error'
 export { endOf } from './motion/end'
@@ -29,6 +26,8 @@ export type { Style } from './motion/look'
 export { same } from './motion/node'
 export { layoutWay } from './motion/timing'
 export type { Draw, Initial, Shown, ValuesOf } from './motion/types'
+export type { SettleTolerance, Spring, SpringOptions } from './physics'
+export { physics } from './physics'
 export {
     dampingGap,
     MAX_SETTLE,
@@ -36,4 +35,9 @@ export {
     SETTLE_SPEED,
 } from './physics/regime'
 export { sharedSpring } from './physics/registry'
-export { createStyleSheet } from './style'
+export {
+    BezierTimingFunction,
+    LinearTimingFunction,
+    TimingFunction,
+    timing,
+} from './timing'

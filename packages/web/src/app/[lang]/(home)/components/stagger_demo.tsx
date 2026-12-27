@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAniList } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAniList } from '@freestylejs/ani-react'
 import { APPEAR, HIDDEN } from './appear'
 
 const COUNT = 5

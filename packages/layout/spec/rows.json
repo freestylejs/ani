@@ -1321,12 +1321,8 @@
     {
         "id": "§5.1-07",
         "section": "5.1",
-        "quote": "a timing must be stateless with a finite initial slope `e′(0)` (§5.2).",
+        "quote": "a timing must have a finite initial slope `e′(0)` (§5.2).",
         "rows": [
-            {
-                "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "stateful timing"
-            },
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
                 "name": "a bezier that starts vertically (CP3 trial J-014)"
@@ -1369,7 +1365,23 @@
             },
             {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
-                "name": "J-016: compares motion by effect"
+                "name": "J-016: compares a transition by effect"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.1-10",
+        "section": "5.1",
+        "quote": "An application says how elements move with `transition` (`ani.spring(...)` or `ani.curve(...)`) and",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/transition.test.ts",
+                "name": "rejects `motion`, and a spring where a duration is needed"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/transition.test.ts",
+                "name": "springs, with their delay"
             }
         ],
         "fit": "direct"
@@ -1450,12 +1462,8 @@
     {
         "id": "§5.2-05",
         "section": "5.2",
-        "quote": "A stateful timing (`timing.spring`, core C-7.1: the physical spring, which layout spells `type: 'spring'`) or a curve that starts vertically",
+        "quote": "A curve that starts vertically (a bezier with `x1 = 0` and `y1 ≠ 0`",
         "rows": [
-            {
-                "vitest": "packages/layout/src/__tests__/motion.test.ts",
-                "name": "stateful timing"
-            },
             {
                 "vitest": "packages/layout/src/__tests__/motion.test.ts",
                 "name": "a bezier that starts vertically (CP3 trial J-014)"
@@ -3442,7 +3450,7 @@
     {
         "id": "§7.1-09",
         "section": "7.1",
-        "quote": "**Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and",
+        "quote": "**Frameworks.** Layout has two adapters, `@freestylejs/ani-react/layout` and",
         "rows": [
             {
                 "vitest": "packages/vue/src/__tests__/docs_smoke.test.ts",
@@ -3824,11 +3832,11 @@
     {
         "id": "§7.3-04",
         "section": "7.3",
-        "quote": "A participant's `motion` is merged over its groups' `motion` by the kind-level rule of §5.1 (the same",
+        "quote": "The nearest `transition` holds, with the `delay` around it where it says none: a participant's",
         "rows": [
             {
                 "vitest": "packages/react/src/layout/__tests__/layout.test.tsx",
-                "name": "merges motion by kind: a spring group, a child duration, a child curve"
+                "name": "the nearest transition is the one, with the delay it does not say"
             }
         ],
         "fit": "direct"
@@ -3921,11 +3929,11 @@
     {
         "id": "§7.3-10",
         "section": "7.3",
-        "quote": "**Presence styles.** `usePresence().style` carries `motion.initial` from the first render until the enter has",
+        "quote": "**Presence styles.** `usePresence().style` carries what the element comes in from, from the first render until",
         "rows": [
             {
                 "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
-                "name": "returns motion.initial as SSR/first-enter style and clears it at rest"
+                "name": "returns where it comes in from as SSR/first-enter style and clears it at rest"
             },
             {
                 "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
@@ -3941,7 +3949,7 @@
         "rows": [
             {
                 "vitest": "tests/release/artifacts.test.ts",
-                "name": "F-09: the 'use client' directive heads the React hook entries (layout, gesture) in every build"
+                "name": "F-09: the 'use client' directive heads every React entry in every build"
             }
         ],
         "note": "packed-artifact gate (3.D, node:test): the directive heads dist/layout.{js,cjs} and dist/dev/layout.{js,cjs} of the installed tarball (the same test asserts it on the /gesture entry, 4.A)",
@@ -4647,22 +4655,6 @@
     {
         "id": "§7.7-01",
         "section": "7.7",
-        "quote": "stand where `motion` does, and `motion` throws",
-        "rows": [
-            {
-                "vitest": "packages/layout/src/__tests__/transition.test.ts",
-                "name": "rejects `motion`, and a spring where a duration is needed"
-            },
-            {
-                "vitest": "packages/layout/src/__tests__/transition.test.ts",
-                "name": "springs, with their delay"
-            }
-        ],
-        "fit": "direct"
-    },
-    {
-        "id": "§7.7-02",
-        "section": "7.7",
         "quote": "take `ani.curve(...)` only: the browser plays them",
         "rows": [
             {
@@ -4673,17 +4665,29 @@
         "fit": "direct"
     },
     {
-        "id": "§7.7-03",
+        "id": "§7.7-02",
         "section": "7.7",
         "quote": "It comes in from where `exit` ends,\n  or from `initial`",
         "rows": [
             {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
                 "name": "comes in from where the exit ends, and leaves from where the enter does"
             },
             {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
                 "name": "`initial`, sequences and a key only one of them moves"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§7.7-03",
+        "section": "7.7",
+        "quote": "one it leaves out throws\n  `ANI_INVALID_CONFIG`",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
+                "name": "has to bring back what goes"
             }
         ],
         "fit": "direct"
@@ -4691,11 +4695,11 @@
     {
         "id": "§7.7-04",
         "section": "7.7",
-        "quote": "one it leaves out throws\n  `ANI_INVALID_CONFIG`",
+        "quote": "An exit turned back goes on from where the element is",
         "rows": [
             {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
-                "name": "has to bring back what goes"
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
+                "name": "an exit that is turned back goes on from where it is"
             }
         ],
         "fit": "direct"
@@ -4703,11 +4707,15 @@
     {
         "id": "§7.7-05",
         "section": "7.7",
-        "quote": "An exit turned back goes on from where the element is",
+        "quote": "and an exit that never ends has 10 seconds",
         "rows": [
             {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
-                "name": "an exit that is turned back goes on from where it is"
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
+                "name": "an exit that does not end is let go after its limit"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
+                "name": "`maxExit`, reduced motion and dispose"
             }
         ],
         "fit": "direct"
@@ -4715,15 +4723,11 @@
     {
         "id": "§7.7-06",
         "section": "7.7",
-        "quote": "and an exit that never ends has 10 seconds",
+        "quote": "A phase that starts binds the element again, so what a ren",
         "rows": [
             {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
-                "name": "an exit that does not end is let go after its limit"
-            },
-            {
-                "vitest": "packages/layout/src/__tests__/presence_next.test.ts",
-                "name": "`maxExit`, reduced motion and dispose"
+                "vitest": "packages/layout/src/__tests__/presence_motion.test.ts",
+                "name": "a phase that starts writes again what was written over it"
             }
         ],
         "fit": "direct"

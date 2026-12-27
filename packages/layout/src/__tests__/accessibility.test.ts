@@ -3,7 +3,7 @@
 // L-A11Y-1 (§5.8, §6, §8): the crossfade follower's `inert`, its byte-exact
 // restore on reversal, unmount, abort and dispose, the focus-in-follower rule,
 // and focus ownership across a reorder and a held re-render.
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { clearLayoutFaults, injectLayoutFault } from '../fault'

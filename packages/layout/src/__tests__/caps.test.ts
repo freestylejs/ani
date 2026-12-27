@@ -2,7 +2,8 @@
 
 // §4.1, §9.1 participants: maxParticipants reads nothing over the cap;
 // maxNodes emits mover-cap; both options validate with ANI_INVALID_OPTIONS.
-import { isAniError, timing } from '@freestylejs/ani-core'
+import { isAniError } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { resolveLayoutStatus } from '../plan'

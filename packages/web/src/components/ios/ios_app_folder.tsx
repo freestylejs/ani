@@ -1,7 +1,7 @@
 'use client'
 
+import { useAniEngine } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
-import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type CSSProperties,
     type KeyboardEvent,

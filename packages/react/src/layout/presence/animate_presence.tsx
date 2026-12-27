@@ -1,7 +1,7 @@
 import { existingScopes, PresenceList } from '@freestylejs/ani-binding'
 import type { PresenceEntry } from '@freestylejs/ani-layout'
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { useIsoLayoutEffect } from '../../ani/owned'
+import { useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
 import { childrenEntries } from './children'
 import { PresenceValues } from './presence_values'

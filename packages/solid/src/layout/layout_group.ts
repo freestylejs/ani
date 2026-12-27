@@ -6,11 +6,8 @@ import {
     OwnedScope,
     warnNested,
 } from '@freestylejs/ani-binding'
+import type { LayoutGroupOptions, LayoutOptions } from '@freestylejs/ani-layout'
 import { sameLayoutMotion } from '@freestylejs/ani-layout/adapter'
-import type {
-    LayoutGroupOptions,
-    LayoutOptions,
-} from '@freestylejs/ani-layout/next'
 import type { JSX } from '@solidjs/web'
 import {
     createComponent,

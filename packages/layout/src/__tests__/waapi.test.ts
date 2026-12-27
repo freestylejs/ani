@@ -1,4 +1,4 @@
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { curveOf } from '../motion'
 import { play, progressStops } from '../realize/waapi'

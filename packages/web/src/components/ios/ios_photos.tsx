@@ -1,9 +1,9 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import type { LayoutDriveHandle } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
+import { useAni } from '@freestylejs/ani-react'
 import { usePan, usePinch, useTap } from '@freestylejs/ani-react/gesture'
-import { useAni } from '@freestylejs/ani-react/next'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -11,7 +11,7 @@ import {
     useLayoutDrive,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,

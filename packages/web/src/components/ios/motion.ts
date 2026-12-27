@@ -3,7 +3,7 @@ import {
     type ChannelMotion,
     type ChannelState,
     JUMP,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/engine'
 
 /**
  * The beds' motion vocabulary: SwiftUI's spring, in which the islandcn tables

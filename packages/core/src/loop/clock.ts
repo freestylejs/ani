@@ -544,7 +544,7 @@ class AnimationClock implements Clock {
 
 /**
  * Creates an independent (non-singleton) animation clock with its own frame
- * loop. Pass it to `rafTimeline` / `createStates` to isolate engines, drive
+ * loop. Pass it to `ani.value` / `ani.list` to isolate engines, drive
  * animations manually in tests (custom `requestFrame`) or use pure
  * wall-clock semantics (`lagThreshold: Infinity`).
  */
@@ -553,8 +553,8 @@ export function createClock(options?: CreateClockOptions): Clock {
 }
 
 /**
- * The process-wide shared clock, used by `rafTimeline` and `createStates`
- * when no clock is given. Creating it touches neither the DOM nor
+ * The process-wide shared clock, used where no clock is
+ * given. Creating it touches neither the DOM nor
  * `requestAnimationFrame`; the frame source resolves when the loop starts.
  * So the construction is pure, and a bundle that never reaches the shared
  * clock drops it (C-1.4).

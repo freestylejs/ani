@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as a from '../../index'
-import { createClock, rafTimeline } from '../../index'
-
-const linear = a.timing.linear()
+import { createClock } from '../../index'
+import { straight } from '../support/straight'
 
 /**
  * Clock fed by an injected frame source: only `frame()` advances time, so the
@@ -335,17 +333,14 @@ describe('R1C: clock frame phases (read -> update -> commit)', () => {
         })
     })
 
-    it('A11: a rafTimeline on the clock produces the same linear values frame by frame', () => {
+    it('A11: a value on the clock produces the same linear values frame by frame', () => {
         const s = setup()
-        const t = rafTimeline(
-            a.ani({ to: { x: 100 }, duration: 1, timing: linear }),
-            { clock: s.clock }
-        )
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 1)
+        t.play()
         const values: number[] = []
         for (let i = 0; i < 5; i++) {
             s.frame(100)
-            values.push(t.value!.x)
+            values.push(t.value.x)
         }
         values.forEach((value, i) => {
             expect(value).toBeCloseTo((i + 1) * 10, 5)

@@ -14,7 +14,7 @@
  * settle time, is not above the latest found; so the result is bit-identical
  * to asking every state.
  */
-import type { Spring } from '@freestylejs/ani-core'
+import type { Spring } from '@freestylejs/ani-core/adapter'
 import {
     dampingGap,
     MAX_SETTLE,

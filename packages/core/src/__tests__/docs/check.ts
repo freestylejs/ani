@@ -37,6 +37,9 @@ export function typecheckFences(
             '@freestylejs/ani-core': [
                 resolve(repoRoot, 'packages/core/src/index.ts'),
             ],
+            '@freestylejs/ani-core/engine': [
+                resolve(repoRoot, 'packages/core/src/engine/index.ts'),
+            ],
             '@freestylejs/ani-core/adapter': [
                 resolve(repoRoot, 'packages/core/src/adapter.ts'),
             ],
@@ -59,9 +62,6 @@ export function typecheckFences(
             ],
             '@freestylejs/ani-gesture/testing': [
                 resolve(repoRoot, 'packages/gesture/src/testing/index.ts'),
-            ],
-            '@freestylejs/ani-codemod': [
-                resolve(repoRoot, 'packages/codemod/src/index.ts'),
             ],
             '@freestylejs/ani-layout/adapter': [
                 resolve(repoRoot, 'packages/layout/src/adapter.ts'),
@@ -87,26 +87,8 @@ export function typecheckFences(
             '@freestylejs/ani-binding': [
                 resolve(repoRoot, 'packages/binding/src/index.ts'),
             ],
-            '@freestylejs/ani-core/next': [
-                resolve(repoRoot, 'packages/core/src/next.ts'),
-            ],
             '@freestylejs/ani-core/ani': [
                 resolve(repoRoot, 'packages/core/src/motion/namespace.ts'),
-            ],
-            '@freestylejs/ani-layout/next': [
-                resolve(repoRoot, 'packages/layout/src/next.ts'),
-            ],
-            '@freestylejs/ani-react/next': [
-                resolve(repoRoot, 'packages/react/src/next/index.ts'),
-            ],
-            '@freestylejs/ani-react/next/layout': [
-                resolve(repoRoot, 'packages/react/src/next/layout/index.ts'),
-            ],
-            '@freestylejs/ani-vue/next': [
-                resolve(repoRoot, 'packages/vue/src/next/index.ts'),
-            ],
-            '@freestylejs/ani-svelte/next': [
-                resolve(repoRoot, 'packages/svelte/src/next/index.ts'),
             ],
             '@freestylejs/ani-svelte': [
                 resolve(repoRoot, 'packages/svelte/src/index.ts'),

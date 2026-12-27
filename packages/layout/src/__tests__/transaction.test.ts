@@ -3,7 +3,7 @@
 // §9.2 transactions: injected measure/write faults abort the flush or frame,
 // restore styles byte-identically, end every listener and subscription and
 // resolve every affected report failed; callbacks are isolated.
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { clearLayoutFaults, injectLayoutFault } from '../fault'

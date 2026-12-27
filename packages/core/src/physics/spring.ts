@@ -168,7 +168,7 @@ export class PhysicalSpring implements Spring {
 }
 
 /** Whether `s` is a spring of this module (a user's own `Spring` is called as it is given). */
-export function ownSpring(s: Spring): s is PhysicalSpring {
+function ownSpring(s: Spring): s is PhysicalSpring {
     return s instanceof PhysicalSpring
 }
 
@@ -271,16 +271,6 @@ export function spring(options: SpringOptions): Spring {
         )
     }
     return new PhysicalSpring(duration, bounce)
-}
-
-/** `settleTime` of a spring, as a free function. */
-export function settleTime(
-    s: Spring,
-    x0: number,
-    v0: number,
-    tolerance?: SettleTolerance
-): number {
-    return s.settleTime(x0, v0, tolerance)
 }
 
 /**

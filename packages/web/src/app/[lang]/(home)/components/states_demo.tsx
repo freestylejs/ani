@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 

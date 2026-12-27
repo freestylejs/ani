@@ -2,7 +2,7 @@
 
 // §7.2 the diagnostics stream: one payload per table row, versioned, with
 // the scope, run, engine, action, element, reason and metrics.
-import { physics, timing } from '@freestylejs/ani-core'
+import { physics, timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { layoutRuntime } from '../runtime'

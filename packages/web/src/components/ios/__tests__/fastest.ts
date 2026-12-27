@@ -1,4 +1,4 @@
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { bounceOf, type SwiftSpring } from '../motion'
 
 /** The steepest a spring moves a unit progress, per second. */

@@ -1,0 +1,39 @@
+function channel(initial: number, tolerance?: ChannelTolerance | undefined): Channel
+interface Channel { readonly target: number; readonly settlesAt: number; valueAt(time: number): number; velocityAt(time: number): number; settledAt(time: number): boolean; retarget(to: number, at: number, motion: ChannelMotion): void; launch(to: number, at: number, motion: ChannelMotion, from: ChannelState): void; jump(value: number): void; }
+type ChannelMotion = { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion; } | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number; } | { readonly kind: 'jump'; };
+interface ChannelState { readonly value: number; readonly velocity: number; }
+interface ChannelTolerance { readonly position: number; readonly speed: number; }
+abstract class FrameEngine implements Animatable
+  constructor(clock?: Clock);
+  get disposed(): boolean;
+  readonly timers: Timers;
+  get now(): number;
+  protected get reduced(): boolean;
+  protected motion(motion: ChannelMotion): ChannelMotion;
+  protected wake(): void;
+  protected schedule(at: number, run: (at: number) => void): number;
+  protected cancel(id: number): void;
+  update(dt: number): void;
+  commit(): void;
+  protected sheet?(time: number): Sheet;
+  protected drawSheet(time: number): void;
+  protected get nativePlaying(): boolean;
+  protected playNative(until: number): boolean;
+  protected holdNative(): void;
+  dispose(): void;
+  protected abstract step(time: number): void;
+  protected abstract moving(time: number): boolean;
+  protected abstract draw(time: number): void;
+const JUMP: ChannelMotion
+const NATIVE_HORIZON: 10
+type Sheet = readonly SheetEntry[];
+interface SheetEntry { readonly element: Element; readonly style: SheetStyle; }
+type SheetStyle = Readonly<Record<string, string>>;
+interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
+reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
+reached interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
+reached interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }
+reached interface SpringOptions { readonly duration: number; readonly bounce?: number | undefined; }

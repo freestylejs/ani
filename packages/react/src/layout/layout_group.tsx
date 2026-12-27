@@ -6,7 +6,8 @@ import {
     OwnedScope,
     warnNested,
 } from '@freestylejs/ani-binding'
-import type { LayoutGroupOptions } from '@freestylejs/ani-layout'
+import type { LayoutGroupOptions, LayoutOptions } from '@freestylejs/ani-layout'
+import { layoutMotioned } from '@freestylejs/ani-layout/adapter'
 import {
     createElement,
     type ReactNode,
@@ -14,7 +15,7 @@ import {
     useMemo,
     useRef,
 } from 'react'
-import { useIsoLayoutEffect } from '../ani/owned'
+import { useIsoLayoutEffect } from '../owned'
 import { LayoutContext } from './context'
 
 /** Every option may also be passed as `undefined` (the default), as React props are. */
@@ -24,7 +25,9 @@ type LayoutGroupOptionProps = {
         | undefined
 }
 
-export type LayoutGroupProps = LayoutGroupOptionProps & {
+export interface LayoutGroupProps
+    extends LayoutGroupOptionProps,
+        Pick<LayoutOptions, 'transition' | 'delay'> {
     /**
      * Default: `'raf'`.
      *
@@ -47,11 +50,15 @@ export type LayoutGroupProps = LayoutGroupOptionProps & {
 }
 
 /**
- * DOM-less layout scope. The outermost group owns the scope; nested groups
- * join it, namespace `layoutId`s with `id` and supply `motion` defaults.
+ * Elements inside move to where layout puts them. `transition` and `delay`
+ * are what they all go by, where one does not say.
+ *
+ * It has no element of its own. The outermost group owns the scope; nested
+ * groups join it, namespace `layoutId`s with `id` and supply `transition`.
  * Rendering the group captures; its commit flushes.
  */
-export function LayoutGroup(props: LayoutGroupProps): ReactNode {
+export function LayoutGroup(said: LayoutGroupProps): ReactNode {
+    const props = layoutMotioned(said)
     const parent = useContext(LayoutContext)
     const presenceClock = parent ? parent.presenceClock : props.clock
     const motion = mergeMotion(parent?.motion, props.motion)

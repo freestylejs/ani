@@ -1,4 +1,4 @@
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 /**
  * Fixed App Store snapshot choreography, calibrated against the PUBLIC live

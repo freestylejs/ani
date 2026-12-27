@@ -5,9 +5,8 @@ import {
     Participant,
     scopeOf,
 } from '@freestylejs/ani-binding'
-import type { LayoutReport } from '@freestylejs/ani-layout'
+import type { LayoutOptions, LayoutReport } from '@freestylejs/ani-layout'
 import { layoutMotioned } from '@freestylejs/ani-layout/adapter'
-import type { LayoutOptions } from '@freestylejs/ani-layout/next'
 import {
     type Accessor,
     createEffect,

@@ -6,7 +6,7 @@ import {
     channel,
     FrameEngine,
     JUMP,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/engine'
 import { headFor, stateOf, swiftSpring } from '../motion'
 import {
     type Box,

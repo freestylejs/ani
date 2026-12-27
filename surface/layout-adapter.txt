@@ -1,3 +1,7 @@
+function createEngineGroup(options?: LayoutGroupOptions | undefined): LayoutGroup
+interface EngineGroup extends LayoutDrive { add(element: HTMLElement, options?: LayoutOptions): () => void; set(element: HTMLElement, options: LayoutOptions): void; capture(): void; captureAdded(element: HTMLElement): void; flush(): Promise<LayoutReport>; update(mutate: () => void): Promise<LayoutReport>; take(element: HTMLElement): LayoutDriveHandle; finish(): void; dispose(): void; readonly disposed: boolean; readonly stats: LayoutStats; } /* declared as LayoutGroup */
+interface EngineGroupOptions { readonly clock?: Clock; readonly motion?: LayoutMotion; readonly reducedMotion?: ReducedMotion; readonly threshold?: number; readonly maxNodes?: number; readonly maxParticipants?: number; readonly retain?: number; readonly onSnap?: (element: HTMLElement, reason: SnapReason) => void; readonly engine?: 'raf' | 'waapi'; } /* declared as LayoutGroupOptions */
+interface EngineOptions { readonly layout?: LayoutMode; readonly layoutId?: string; readonly layoutAnchor?: LayoutAnchor; readonly layoutCrossfade?: boolean; readonly layoutDependency?: unknown; readonly layoutKey?: unknown; readonly radius?: boolean; readonly promote?: boolean; readonly motion?: LayoutMotion; } /* declared as LayoutOptions */
 function enteringStyle(motion: PresenceMotion<any>, options?: PresenceOptions<any> | undefined): Readonly<Record<string, string | number>>
 class ExitWatchdog implements Animatable
   constructor(clock: AnimationClockInterface);
@@ -6,20 +10,31 @@ class ExitWatchdog implements Animatable
   disarm(): void;
   update(dt: number): void;
 function hasDOM(): boolean
+type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
 function layoutMotioned<T extends object>(options: T & Moving): Omit<T, "transition" | "delay"> & { readonly motion?: LayoutMotion | undefined; }
 function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion
 function reconcilePresence<T>(previous: readonly PresenceEntry<T>[], next: Iterable<readonly [key: PresenceKey, item: T]>): readonly PresenceEntry<T>[]
 function resolveMaxExit(value: unknown, owner: string): number | undefined
 function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean
 function settlePresence<T>(entries: readonly PresenceEntry<T>[], key: PresenceKey, token: number): readonly PresenceEntry<T>[]
-function validateMotion(value: unknown, label?: string | undefined): void
+function validateMotion(value: unknown): void
 function validateMotionLayers(layers: readonly (LayoutMotion | undefined)[]): void
 reached type Known<G> = [G][G extends unknown ? 0 : never];
-reached type LayoutMotion = LayoutTimingMotion | LayoutSpringMotion;
+reached interface LayoutAnchor { readonly x: number; readonly y: number; }
+reached interface LayoutDrive { take(element: HTMLElement): LayoutDriveHandle; }
+reached interface LayoutDriveHandle { readonly state: LayoutDriveState; readonly velocity: LayoutDriveVector; move(offset: LayoutDriveVector): void; release(velocity?: LayoutDriveVector): Promise<LayoutDriveResult>; cancel(): Promise<LayoutDriveResult>; }
+reached type LayoutDriveResult = 'ended' | 'interrupted' | 'invalidated' | 'disposed';
+reached type LayoutDriveState = 'held' | 'released' | 'cancelled' | 'invalidated';
+reached interface LayoutDriveVector { readonly x: number; readonly y: number; }
+reached type LayoutMode = true | 'position' | 'size';
+reached interface LayoutReport { readonly status: LayoutStatus; readonly snapped: readonly { readonly element: HTMLElement; readonly reason: SnapReason; }[]; }
 reached interface LayoutSpringMotion { readonly type: 'spring'; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly bounce?: number | undefined; readonly timing?: never; }
+reached interface LayoutStats { readonly captures: number; readonly reads: number; readonly rects: number; readonly offsets: number; readonly styles: number; readonly layoutOffsets: number; readonly probes: number; readonly parents: number; readonly tracks: number; readonly holds: number; readonly lastMovers: number; }
+reached type LayoutStatus = 'failed' | 'disposed' | 'disabled' | 'capped' | 'interrupted' | 'ended' | 'reduced' | 'stale' | 'no-change';
 reached interface LayoutTimingMotion { readonly type?: 'timing' | undefined; readonly duration?: number | undefined; readonly delay?: number | undefined; readonly timing?: TimingFunction | undefined; readonly bounce?: never; }
 reached interface Moving { readonly transition?: Transition | undefined; readonly delay?: number | undefined; }
 reached interface PresenceEntry<T> { readonly key: PresenceKey; readonly item: T; readonly present: boolean; readonly token: number; }
 reached type PresenceKey = string | number;
 reached interface PresenceMotion<G = any> { readonly enter: Goal<G>; readonly exit: Goal<Known<G>>; readonly initial?: { readonly [K in keyof Known<G>]?: unknown; }; }
 reached interface PresenceOptions<G = any> extends Options<G> { readonly render?: ((value: G) => Style) | undefined; readonly maxExit?: number | undefined; }
+reached type SnapReason = 'culled' | 'capped' | 'unsupported' | 'stale' | 'reduced' | 'disabled' | 'failed';

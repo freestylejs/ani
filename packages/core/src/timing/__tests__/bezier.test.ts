@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BezierTimingFunction, timing } from '~/timing'
+import { BezierTimingFunction, timing } from '~/timing'
 
 const PRESETS: [string, BezierTimingFunction][] = [
     ['ease', timing.ease()],
@@ -8,13 +8,25 @@ const PRESETS: [string, BezierTimingFunction][] = [
     ['easeInOut', timing.easeInOut()],
     [
         'custom',
-        timing.bezier({ p2: { x: 0.2, y: 0.9 }, p3: { x: 0.7, y: 0.3 } }),
+        new BezierTimingFunction({
+            p2: { x: 0.2, y: 0.9 },
+            p3: { x: 0.7, y: 0.3 },
+        }),
     ],
     [
         'flat start',
-        timing.bezier({ p2: { x: 0, y: 0.5 }, p3: { x: 1, y: 0.5 } }),
+        new BezierTimingFunction({
+            p2: { x: 0, y: 0.5 },
+            p3: { x: 1, y: 0.5 },
+        }),
     ],
-    ['steep', timing.bezier({ p2: { x: 0.9, y: 0 }, p3: { x: 1, y: 0.1 } })],
+    [
+        'steep',
+        new BezierTimingFunction({
+            p2: { x: 0.9, y: 0 },
+            p3: { x: 1, y: 0.1 },
+        }),
+    ],
 ]
 
 describe('BezierTimingFunction.ease', () => {
@@ -47,27 +59,20 @@ describe('BezierTimingFunction.ease', () => {
     })
 
     it('is the identity for a linear bezier', () => {
-        const linear = timing.bezier({
+        const linear = new BezierTimingFunction({
             p2: { x: 0.25, y: 0.25 },
             p3: { x: 0.75, y: 0.75 },
         })
         expect(linear.ease(0.3)).toBe(0.3)
     })
 
-    it('step eases the segment', () => {
-        const easeInOut = timing.easeInOut()
-        const { value, endOfAnimation } = easeInOut.step(0.5, {
-            duration: 1,
-            from: 10,
-            to: 20,
-        } as Parameters<typeof easeInOut.step>[1])
-        expect(value).toBeCloseTo(15, 12)
-        expect(endOfAnimation).toBe(false)
-    })
-
     it('rejects control point x outside [0, 1]', () => {
-        expect(() =>
-            timing.bezier({ p2: { x: 1.1, y: 0 }, p3: { x: 0.5, y: 1 } })
+        expect(
+            () =>
+                new BezierTimingFunction({
+                    p2: { x: 1.1, y: 0 },
+                    p3: { x: 0.5, y: 1 },
+                })
         ).toThrow(RangeError)
     })
 
@@ -88,7 +93,7 @@ describe('BezierTimingFunction.ease', () => {
 
         let error: unknown
         try {
-            timing.bezier({ p2, p3 })
+            new BezierTimingFunction({ p2, p3 })
         } catch (caught) {
             error = caught
         }
@@ -99,11 +104,11 @@ describe('BezierTimingFunction.ease', () => {
     })
 
     it('allows finite y overshoot outside [0, 1]', () => {
-        const below = timing.bezier({
+        const below = new BezierTimingFunction({
             p2: { x: 0.2, y: -0.5 },
             p3: { x: 0.8, y: 0.9 },
         })
-        const above = timing.bezier({
+        const above = new BezierTimingFunction({
             p2: { x: 0.2, y: 0.1 },
             p3: { x: 0.8, y: 1.5 },
         })

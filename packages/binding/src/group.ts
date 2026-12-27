@@ -1,5 +1,6 @@
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import type { LayoutGroupOptions, SnapReason } from '@freestylejs/ani-layout'
+import type { SnapReason } from '@freestylejs/ani-layout'
+import type { EngineGroupOptions } from '@freestylejs/ani-layout/adapter'
 import { DEV } from './env'
 import {
     createLayoutScope,
@@ -22,7 +23,7 @@ const SCOPE_OPTIONS = [
 /** What a group says of its scope. */
 export type ScopeProps = {
     readonly [K in (typeof SCOPE_OPTIONS)[number]]?:
-        | LayoutGroupOptions[K]
+        | EngineGroupOptions[K]
         | undefined
 }
 
@@ -53,7 +54,7 @@ export class OwnedScope {
         this.scope = createLayoutScope(this.#options(props))
     }
 
-    #options(props: ScopeProps): LayoutGroupOptions {
+    #options(props: ScopeProps): EngineGroupOptions {
         const given: Record<string, unknown> = {}
         for (const name of SCOPE_OPTIONS)
             if (props[name] !== undefined) given[name] = props[name]

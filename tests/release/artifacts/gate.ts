@@ -215,14 +215,12 @@ export function checkSsr(
 export function checkUseClient(consumer: string): string[] {
     const failures: string[] = []
     // the hook entries are client modules
-    for (const file of ['layout', 'gesture', 'next', 'next-layout'].flatMap(
-        (stem) => [
-            `${stem}.js`,
-            `${stem}.cjs`,
-            `dev/${stem}.js`,
-            `dev/${stem}.cjs`,
-        ]
-    )) {
+    for (const file of ['index', 'layout', 'gesture'].flatMap((stem) => [
+        `${stem}.js`,
+        `${stem}.cjs`,
+        `dev/${stem}.js`,
+        `dev/${stem}.cjs`,
+    ])) {
         const path = join(
             consumer,
             'node_modules/@freestylejs/ani-react/dist',

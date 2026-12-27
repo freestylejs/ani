@@ -1,8 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { defaultClock, rafTimeline } from '../../index'
+import { ani, defaultClock } from '../../index'
 
 describe('core without a DOM (SSR / plain Node)', () => {
     it('has no window, document or requestAnimationFrame', () => {
@@ -11,25 +10,12 @@ describe('core without a DOM (SSR / plain Node)', () => {
         expect(typeof requestAnimationFrame).toBe('undefined')
     })
 
-    it('plays, transitions and disposes without throwing or retaining subscribers', () => {
-        const timeline = rafTimeline(
-            a.ani({ to: { x: 100 }, duration: 1, timing: a.timing.linear() })
-        )
-        expect(() => timeline.play({ from: { x: 0 } })).not.toThrow()
-        expect(timeline.value).toEqual({ x: 0 })
-        expect(defaultClock.size).toBe(0)
-
-        const states = a.createStates({
-            initial: 'idle',
-            initialValue: { x: 0 },
-            states: {
-                idle: a.ani({ to: { x: 0 }, duration: 1 }),
-                active: a.ani({ to: { x: 1 }, duration: 1 }),
-            },
-        })
-        expect(() => states.transitionTo('active')).not.toThrow()
-        expect(states.state()).toBe('active')
-        expect(() => states.dispose()).not.toThrow()
+    it('goes somewhere, stops and is disposed without throwing or retaining subscribers', () => {
+        const value = ani.value({ x: 0 })
+        expect(() => value.to({ x: 100 }, ani.curve())).not.toThrow()
+        expect(value.value).toEqual({ x: 0 })
+        expect(() => value.stop()).not.toThrow()
+        expect(() => value.dispose()).not.toThrow()
         expect(defaultClock.size).toBe(0)
     })
 })

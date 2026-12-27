@@ -1,4 +1,5 @@
-import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import type { Sheet, SheetEntry } from '@freestylejs/ani-core/engine'
 import {
     type Channel,
     type ChannelMotion,
@@ -6,7 +7,7 @@ import {
     channel,
     FrameEngine,
     JUMP,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/engine'
 import { headFor, type SwiftSpring, stateOf, swiftSpring } from '../motion'
 import {
     type CardBox,

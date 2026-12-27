@@ -8,7 +8,6 @@ export type { AniText } from './shape'
 export type {
     AniList,
     AniValue,
-    Clock,
     Goal,
     Leaving,
     Options,

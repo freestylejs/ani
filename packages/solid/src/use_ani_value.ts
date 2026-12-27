@@ -1,5 +1,5 @@
+import type { AniList, AniValue } from '@freestylejs/ani-core'
 import { same } from '@freestylejs/ani-core/adapter'
-import type { AniList, AniValue } from '@freestylejs/ani-core/next'
 import {
     type Accessor,
     createEffect,

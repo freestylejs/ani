@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // §7.2 runtime, kill switch and diagnostics; §9.2 callback isolation.
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { injectLayoutFault } from '../fault'

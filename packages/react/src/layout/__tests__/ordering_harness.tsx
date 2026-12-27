@@ -2,7 +2,7 @@
 // component set, a recording wrapper around the real layout group, and the
 // invariants every ordering must keep. It adds nothing to the public surface.
 
-import * as a from '@freestylejs/ani-core'
+import { ani, type Clock } from '@freestylejs/ani-core'
 import type { LayoutGroupOptions, LayoutOptions } from '@freestylejs/ani-layout'
 import { layoutRuntime } from '@freestylejs/ani-layout'
 import { type ReactElement, type ReactNode, StrictMode, Suspense } from 'react'
@@ -50,19 +50,15 @@ export const UNITS = ['P', 'X', 'Y', 'Q', 'Z', 'N'] as const
 export type Unit = (typeof UNITS)[number]
 
 export const motion = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 export const AUTHORED = 'color: red;'
 
 export interface Env {
     readonly mc: ManualClock
-    readonly clock: a.Clock
+    readonly clock: Clock
     /** A second container (same document) the portal unit renders into. */
     readonly host: HTMLElement
     /** While set, the Suspense unit suspends on it. */

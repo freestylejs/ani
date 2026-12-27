@@ -120,7 +120,7 @@ describe('Registration', () => {
         f.state.motion = { type: 'spring' }
         expect(() =>
             f.registration[method](el, { motion: { duration: 0 } })
-        ).toThrow(/a spring motion needs a duration > 0/)
+        ).toThrow(/a spring needs a duration > 0/)
         expect(f.log).toEqual(['groupMotion'])
 
         f.log.length = 0

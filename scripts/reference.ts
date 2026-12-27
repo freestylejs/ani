@@ -23,20 +23,12 @@ const PROSE: Record<string, string> = {
     'core-testing': '[Testing](/en/docs/guides/testing)',
     'core-adapter':
         '[Building bindings](/en/docs/core-api/advanced/building-bindings)',
-    'core-next': 'the motion engine, `packages/core/ARCHITECTURE.md` §14',
+    'core-engine':
+        '[Channels and engines](/en/docs/core-api/channels-and-engines)',
     'core-ani':
-        'the same names as `ani` of `@freestylejs/ani-core/next`, one by one',
+        'the same names as `ani` of `@freestylejs/ani-core`, one by one',
     layout: '[Layout](/en/docs/guides/layout) and `packages/layout/README.md`',
     'layout-adapter': '[Layout](/en/docs/guides/layout)',
-    'layout-next':
-        'layout and presence on the motion engine, `packages/layout/ARCHITECTURE.md` §7.7',
-    'react-next':
-        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
-    'react-next-layout': '`packages/layout/ARCHITECTURE.md` §7.7',
-    'vue-next':
-        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
-    'svelte-next':
-        'the bindings of the motion engine, `packages/core/ARCHITECTURE.md` §14.6',
     'solid-layout':
         '[Layout](/en/docs/solid/layout) and [Presence](/en/docs/solid/presence)',
     'solid-gesture': '[Gestures](/en/docs/solid/gesture)',

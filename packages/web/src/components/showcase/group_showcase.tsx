@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, type Timeline } from '@freestylejs/ani-core/next'
+import { ani, type Timeline } from '@freestylejs/ani-core'
 import { Cpu, Pause, Play, RotateCcw, Waves, Zap } from 'lucide-react'
 import {
     type CSSProperties,

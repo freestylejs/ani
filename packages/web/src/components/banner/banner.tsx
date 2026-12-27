@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { DM_Serif_Display } from 'next/font/google'
 import Image from 'next/image'
 import Link from 'next/link'

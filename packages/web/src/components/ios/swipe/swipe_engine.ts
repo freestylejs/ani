@@ -1,10 +1,11 @@
-import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
+import type { Clock } from '@freestylejs/ani-core'
+import type { Sheet, SheetEntry } from '@freestylejs/ani-core/engine'
 import {
     type ChannelMotion,
     channel,
     FrameEngine,
     JUMP,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/engine'
 import { type SwiftSpring, swiftSpring } from '../motion'
 import {
     armed,

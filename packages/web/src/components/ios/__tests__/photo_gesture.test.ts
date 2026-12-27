@@ -7,7 +7,7 @@
  * named mutation is killed by the test that says so.
  */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     decayPosition,
     type GestureEvent,

@@ -19,7 +19,7 @@ import {
     type TapOptions,
 } from '@freestylejs/ani-gesture'
 import { useState } from 'react'
-import { useIsoLayoutEffect } from '../ani/owned'
+import { useIsoLayoutEffect } from '../owned'
 
 function useRecognizer<O extends object, R extends Recognizer<unknown, O>>(
     Kind: new (options: O) => R,

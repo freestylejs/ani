@@ -4,12 +4,8 @@ import {
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
 import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import type { PresenceMotion, PresenceOptions } from '@freestylejs/ani-layout'
 import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
-import {
-    createPresence,
-    type PresenceMotion,
-    type PresenceOptions,
-} from '@freestylejs/ani-layout/next'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createSignal, untrack, useContext } from 'solid-js'
 import { toCssNames } from '../css'
@@ -25,8 +21,6 @@ export interface UsePresenceResult<E extends HTMLElement> {
     /** Custom value passed through AnimatePresence. */
     readonly custom: unknown
 }
-
-const ENGINE = { create: createPresence }
 
 /** What Solid is given for no style: `undefined` would take away what others wrote. */
 const NOTHING: JSX.CSSProperties = /*@__PURE__*/ Object.freeze({})
@@ -62,11 +56,8 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
 
     /** Once it is in, the page's own styles are what it has. */
     const [entering, enter] = createSignal(true, { ownedWrite: true })
-    const binding = new PresenceBinding<PresenceMotion, PresenceOptions, E>(
-        ENGINE,
-        motionNow(),
-        said,
-        () => enter(false)
+    const binding = new PresenceBinding<E>(motionNow(), said, () =>
+        enter(false)
     )
     const hear = (now: PresenceContextValue | null): void => {
         binding.context = now

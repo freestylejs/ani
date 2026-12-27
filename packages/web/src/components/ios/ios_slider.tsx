@@ -1,9 +1,9 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { finiteClamp } from '@freestylejs/ani-gesture'
+import { useAni } from '@freestylejs/ani-react'
 import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
-import { useAni } from '@freestylejs/ani-react/next'
 import { type KeyboardEvent, useCallback, useRef } from 'react'
 import { sliderPose } from './interaction_math'
 import {

@@ -1,16 +1,7 @@
 import { numericError } from '~/error/numeric'
-import {
-    type Coord,
-    TimingFunction,
-    type TimingFunctionContext,
-} from './function'
+import { type Coord, TimingFunction } from './function'
 
 declare const __ANI_DEV__: boolean
-
-export interface BezierTimingFunctionOpt {
-    p2: Coord
-    p3: Coord
-}
 
 // Solver constants
 const NEWTON_ITERATIONS = 8
@@ -139,25 +130,5 @@ export class BezierTimingFunction extends TimingFunction {
         if (x >= 1) return 1
         const t = this.getTForX(x)
         return ((this.ay * t + this.by) * t + this.cy) * t
-    }
-
-    public step(
-        time: number,
-        context: TimingFunctionContext
-    ): { value: number; endOfAnimation: boolean } {
-        const { duration, from, to } = context
-        if (duration === 0) {
-            return { value: to, endOfAnimation: true }
-        }
-
-        // Normalize time [0, 1]
-        const x = Math.max(0, Math.min(time / duration, 1))
-        const value = from + (to - from) * this.ease(x)
-        const endOfAnimation = time >= duration
-
-        return {
-            value,
-            endOfAnimation,
-        }
     }
 }

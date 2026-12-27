@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ani } from '~/nodes'
-import { timing } from '~/timing'
-import { RafAniTimeline } from '../../ani/raf/timeline'
+import { straight } from '~/__tests__/support/straight'
 import {
     type Animatable,
     type AnimationClockInterface,
@@ -667,45 +665,13 @@ describe('clock characterization', () => {
         expect(clock.size).toBe(0)
     })
 
-    it('playFrom interrupt false does not apply its origin to the active run', async () => {
-        const driver = new FrameDriver()
-        const clock = createClock({
-            requestFrame: driver.requestFrame,
-            cancelFrame: driver.cancelFrame,
-            now: driver.now,
-        })
-        const timeline = new RafAniTimeline(
-            ani({ to: { x: 100 }, duration: 1, timing: timing.linear() }),
-            { clock }
-        )
-        const active = timeline.play({ from: { x: 0 } })
-
-        driver.frame(100)
-        expect(timeline.value).toEqual({ x: 10 })
-
-        const skipped = timeline.playFrom(
-            { from: { x: 50 }, interrupt: false },
-            driver.now() + 1000
-        )
-        await expect(skipped).resolves.toBe('skipped')
-
-        driver.frame(100)
-        expect(timeline.value).toEqual({ x: 20 })
-
-        timeline.reset()
-        await expect(active).resolves.toBe('reset')
-    })
-
     it('a bare AnimationClockInterface keeps its supplied first delta', () => {
         const clock = new BareClock()
-        const timeline = new RafAniTimeline(
-            ani({ to: { x: 100 }, duration: 1, timing: timing.linear() }),
-            { clock }
-        )
+        const line = straight(clock, 1)
 
-        void timeline.playFrom({ from: { x: 0 } }, 10_000)
+        line.play()
         clock.tick(0.25)
 
-        expect(timeline.value).toEqual({ x: 25 })
+        expect(line.value).toEqual({ x: 25 })
     })
 })

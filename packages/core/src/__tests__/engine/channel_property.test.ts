@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { type ChannelMotion, channel, physics } from '~/index'
-import { mulberry32, type Rng } from '../property/gen'
-import { announceSeeds, expectShare, propertyRuns } from '../property/helpers'
+import { type ChannelMotion, channel } from '~/engine'
+import { physics } from '~/physics'
+import {
+    announceSeeds,
+    expectShare,
+    mulberry32,
+    propertyRuns,
+    type Rng,
+} from '../property/helpers'
 
 /**
  * The Channel property campaign (ARCHITECTURE C-4, Done #1): a channel built

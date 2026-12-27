@@ -2,7 +2,7 @@
 
 // The tests of React's `useAni`, one by one: what a React component says
 // again as it renders, a Solid component says as a function.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { render } from '@solidjs/web'
 import {
     createSignal,

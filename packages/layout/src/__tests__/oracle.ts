@@ -6,7 +6,7 @@
 import {
     LinearTimingFunction,
     type TimingFunction,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/adapter'
 
 export interface OBox {
     x: number
@@ -29,10 +29,9 @@ export function rng(seed: number): () => number {
 
 /** e(τ) normalized to e(0) = 0, e(1) = 1 (ARCHITECTURE §5.1). */
 export function easing(fn: TimingFunction, tau: number): number {
-    const ctx = { dt: 0, from: 0, to: 1, duration: 1 }
     if (tau <= 0) return 0
     if (tau >= 1) return 1
-    const raw = (t: number) => fn.step(t, ctx).value
+    const raw = (t: number) => fn.ease(t)
     return raw(tau) - raw(0) * (1 - tau) + (1 - raw(1)) * tau
 }
 
@@ -72,9 +71,8 @@ export function expectedRadiusBlend(
  * the forward difference of the normalized curve, as the runtime does (§5.1).
  */
 export function easingSlope0(fn: TimingFunction): number {
-    const ctx = { dt: 0, from: 0, to: 1, duration: 1 }
-    const r0 = fn.step(0, ctx).value
-    const r1 = fn.step(1, ctx).value
+    const r0 = fn.ease(0)
+    const r1 = fn.ease(1)
     const opt = (fn as { opt?: Record<string, unknown> }).opt
     let raw: number
     if (opt && 'p2' in opt) {

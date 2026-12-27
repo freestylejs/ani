@@ -6,7 +6,7 @@
  * §4.5. Imports `../oracle.ts` only: never the solver, the motion resolver,
  * the planner or the scope (the import guard in `import_guard.test.ts`).
  */
-import type { TimingFunction } from '@freestylejs/ani-core'
+import type { TimingFunction } from '@freestylejs/ani-core/adapter'
 import { expectedBox, type OTrackSpec, settleOracle } from '../oracle'
 import type { Box } from './types'
 

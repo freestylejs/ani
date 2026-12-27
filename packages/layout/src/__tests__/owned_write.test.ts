@@ -5,7 +5,7 @@
 // ANI_DEV_LAYOUT_OWNED_WRITE once per participant, by measurement only: a
 // record's old value against the current one (explained by the write ledger),
 // and layout's active declarations against its last applied write.
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import {
     afterEach,
     beforeEach,

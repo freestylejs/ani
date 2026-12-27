@@ -1,8 +1,8 @@
 'use client'
 
 import type { FailReason } from '@freestylejs/ani-gesture'
+import { useAniEngine } from '@freestylejs/ani-react'
 import { useLongPress, useTap } from '@freestylejs/ani-react/gesture'
-import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type CSSProperties,
     type ReactNode,

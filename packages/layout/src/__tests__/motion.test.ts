@@ -1,4 +1,9 @@
-import { isAniError, TimingFunction, timing } from '@freestylejs/ani-core'
+import { isAniError } from '@freestylejs/ani-core'
+import {
+    BezierTimingFunction,
+    TimingFunction,
+    timing,
+} from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
 import { reducedLayoutMotion } from '../feature'
 import {
@@ -21,11 +26,8 @@ import { stretchedSpring } from './stretched_spring'
 
 /** e(τ) = √τ: an infinite initial slope no momentum term can cancel. */
 class SqrtTiming extends TimingFunction {
-    override step(time: number) {
-        return {
-            value: Math.sqrt(Math.max(0, Math.min(1, time))),
-            endOfAnimation: time >= 1,
-        }
+    ease(progress: number) {
+        return Math.sqrt(progress)
     }
 }
 
@@ -49,18 +51,10 @@ describe('motion: validation throws ANI_INVALID_OPTIONS synchronously', () => {
             { motion: { duration: Number.POSITIVE_INFINITY } },
         ],
         [
-            'stateful timing (the physical timing.spring is type: spring)',
-            {
-                motion: {
-                    timing: timing.spring({ duration: 0.6, bounce: 0.3 }),
-                },
-            },
-        ],
-        [
             'a bezier that starts vertically (CP3 trial J-014)',
             {
                 motion: {
-                    timing: timing.bezier({
+                    timing: new BezierTimingFunction({
                         p2: { x: 0, y: 1 },
                         p3: { x: 1, y: 1 },
                     }),
@@ -254,7 +248,7 @@ describe('motion: track option equality (J-016)', () => {
         }
         expect(sameTrackOptions(a, b)).toBe(true)
         const bezier = (x: number) =>
-            timing.bezier({ p2: { x, y: 0 }, p3: { y: 1, x: 0.58 } })
+            new BezierTimingFunction({ p2: { x, y: 0 }, p3: { y: 1, x: 0.58 } })
         expect(
             sameTrackOptions(
                 { motion: { timing: bezier(0.42) } },

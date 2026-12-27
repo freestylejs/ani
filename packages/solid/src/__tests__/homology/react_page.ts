@@ -4,14 +4,14 @@ import {
     useAni,
     useAniList,
     useAniValue,
-} from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { act, createElement as h, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'

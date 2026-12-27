@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import * as adapter from '~/adapter'
+import * as engine from '~/engine'
 import * as core from '~/index'
-import * as a from '~/index'
 import * as namespace from '~/motion/namespace'
-import * as next from '~/next'
 import * as testing from '~/testing'
 import * as values from '~/values'
 
@@ -29,51 +28,42 @@ describe('public api surface', () => {
         expect(Object.keys(values).sort()).toEqual(snapshot('core-values'))
         expect(Object.keys(testing).sort()).toEqual(snapshot('core-testing'))
         expect(Object.keys(namespace).sort()).toEqual(snapshot('core-ani'))
-        expect(Object.keys(next).sort()).toEqual(snapshot('core-next'))
-        expect(Object.keys(next.ani).sort()).toEqual(snapshot('core-ani'))
+        expect(Object.keys(engine).sort()).toEqual(snapshot('core-engine'))
+        expect(Object.keys(core.ani).sort()).toEqual(snapshot('core-ani'))
     })
 
     it('the adapter entry holds what sibling packages need and the root does not export it', () => {
         expect(Object.keys(adapter).sort()).toEqual([
+            'BezierTimingFunction',
+            'LinearTimingFunction',
             'Link',
             'ListLink',
             'MAX_SETTLE',
             'SETTLE_POSITION',
             'SETTLE_SPEED',
+            'TimingFunction',
             'askItems',
             'behind',
             'createAniError',
-            'createStyleSheet',
-            'createTimelineController',
             'dampingGap',
             'devKey',
             'devWarn',
             'endOf',
             'layoutWay',
-            'normalizeRepeatCount',
             'noteOwnedWrite',
             'ownedWritesOf',
+            'physics',
             'same',
             'sharedSpring',
             'styleNow',
             'styleOf',
             'styled',
-            'toIterationCount',
+            'timing',
             'watchLooks',
         ])
         for (const name of Object.keys(adapter)) {
             expect(Object.keys(core)).not.toContain(name)
         }
-    })
-
-    it('exposes the clock factory', () => {
-        expect(typeof core.createClock).toBe('function')
-        expect(a.createClock).toBe(core.createClock)
-    })
-
-    it('exposes the shared binding helpers through the adapter entry', () => {
-        expect(typeof adapter.createTimelineController).toBe('function')
-        expect(typeof adapter.createStyleSheet).toBe('function')
     })
 
     it('createClock returns an independent clock with a size', () => {
@@ -86,27 +76,5 @@ describe('public api surface', () => {
         expect(clock.size).toBe(0)
         expect(typeof clock.subscribe).toBe('function')
         expect(typeof clock.unsubscribe).toBe('function')
-    })
-
-    it('createStates controllers expose dispose()', () => {
-        const controller = a.createStates({
-            initial: 'idle',
-            initialValue: { x: 0 },
-            states: { idle: a.ani({ to: { x: 1 }, duration: 1 }) },
-            clock: core.createClock({
-                requestFrame: () => 1,
-                cancelFrame: () => undefined,
-                now: () => 0,
-            }),
-        })
-        expect(Object.keys(controller).sort()).toEqual(
-            expect.arrayContaining([
-                'dispose',
-                'onTransition',
-                'state',
-                'timeline',
-                'transitionTo',
-            ])
-        )
     })
 })

@@ -15,11 +15,11 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
-import * as coreNext from '@freestylejs/ani-core/next'
+import * as engineEntry from '@freestylejs/ani-core/engine'
 import * as testing from '@freestylejs/ani-core/testing'
 import * as gesture from '@freestylejs/ani-gesture'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout/next'
+import * as layout from '@freestylejs/ani-layout'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -41,8 +41,8 @@ import {
     type Modules,
     runFence,
 } from '../../../../core/src/__tests__/docs/fence_runner'
-import * as reactNext from '../../next/index'
-import * as reactLayout from '../../next/layout/index'
+import * as reactAni from '../../index'
+import * as reactLayout from '../../layout/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -53,12 +53,12 @@ const PAGES = 'packages/web/content/docs/recipes'
 
 const PUBLIC: Modules = {
     '@freestylejs/ani-core': core,
-    '@freestylejs/ani-core/next': coreNext,
+    '@freestylejs/ani-core/engine': engineEntry,
     '@freestylejs/ani-core/testing': testing,
     '@freestylejs/ani-gesture': gesture,
-    '@freestylejs/ani-layout/next': layout,
-    '@freestylejs/ani-react/next': reactNext,
-    '@freestylejs/ani-react/next/layout': reactLayout,
+    '@freestylejs/ani-layout': layout,
+    '@freestylejs/ani-react': reactAni,
+    '@freestylejs/ani-react/layout': reactLayout,
     react: React,
     'react/jsx-runtime': jsxRuntime,
 }
@@ -126,7 +126,7 @@ describe('drag-and-handoff.mdx: the published drag recipe', () => {
             'exports.scope = { group, lift, pan, card, board, hold: () => hold }'
         ).scope as {
             group: layout.LayoutGroup
-            lift: coreNext.AniValue<{ translateY: number }>
+            lift: core.AniValue<{ translateY: number }>
             pan: gesture.Pan
             card: HTMLElement
             board: HTMLElement
@@ -310,11 +310,11 @@ describe('spring-retarget.mdx: the published retarget recipe', () => {
 
     it('a retarget told to leave at rest does not carry it (the control the page names)', () => {
         const manual = testing.createManualClock()
-        const dot = coreNext.ani.value(
+        const dot = core.ani.value(
             { x: 0 },
             {
                 clock: manual.clock,
-                transition: coreNext.ani.spring({ duration: 0.8, bounce: 0.2 }),
+                transition: core.ani.spring({ duration: 0.8, bounce: 0.2 }),
             }
         )
         dot.to({ x: 100 })
@@ -340,9 +340,9 @@ describe('channels-and-engines.mdx: the published engine recipes', () => {
             loadFence(ROOT, page, 'dot-engine.ts'),
             PUBLIC,
             'exports.engine = engine'
-        ) as { engine: core.FrameEngine }
+        ) as { engine: engineEntry.FrameEngine }
         return {
-            engine: engine as core.FrameEngine & {
+            engine: engine as engineEntry.FrameEngine & {
                 moveTo(target: number): void
             },
             element: document.querySelector<HTMLElement>('#dot') as HTMLElement,
@@ -496,7 +496,7 @@ describe('swipe-row.mdx: the published swipe recipe', () => {
             loadFence(ROOT, `${PAGES}/swipe-row.mdx`, 'swipe-row.ts'),
             PUBLIC,
             'exports.pose = pose'
-        ) as { pose: coreNext.AniValue<{ translateX: number }> }
+        ) as { pose: core.AniValue<{ translateX: number }> }
         return { row, pose }
     }
     const at = (row: HTMLElement): number =>

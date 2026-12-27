@@ -6,7 +6,7 @@
 // animation, which scales the surface, never stretches them; presence opacity
 // goes on an inner layer, because presence on a `layoutId` participant itself
 // degrades its handoff and warns (ANI_DEV_LAYOUT_PRESENCE_OPACITY).
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -14,7 +14,7 @@ import {
     LayoutGroup,
     useLayout,
     usePresence,
-} from '../../next/layout'
+} from '../../layout/index'
 import { type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World

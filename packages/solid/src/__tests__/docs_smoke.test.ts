@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import type * as layout from '@freestylejs/ani-layout'
+import type * as layout from '@freestylejs/ani-layout/adapter'
 import { flush } from 'solid-js'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import {
@@ -28,8 +28,11 @@ import { mountSolidFence } from './docs_harness'
 
 const recorded = vi.hoisted(() => ({}) as { layout: LayoutRecorder })
 // the groups the adapter makes, seen by the scenario
-vi.mock('@freestylejs/ani-layout', async (original) => {
-    recorded.layout = recordLayoutGroups(await original<typeof layout>())
+vi.mock('@freestylejs/ani-layout/adapter', async (original) => {
+    recorded.layout = recordLayoutGroups(
+        await original<typeof layout>(),
+        'createEngineGroup'
+    )
     return recorded.layout.module
 })
 

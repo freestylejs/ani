@@ -1,7 +1,7 @@
 # Ani iOS interaction components
 
 ## Purpose and authority
-Independently implemented, reusable React components exercise Ani. Eight of them reconstruct the Motion examples requested on 2026-11-04 (the table rows with an official example slug); the others are studies with no reference. `IOS_EXAMPLES` in `lab.tsx` lists every example and is the one place its count lives. `packages/core/src/API.md`, `packages/layout/ARCHITECTURE.md` v4 and `packages/layout/NATIVE_QUALITY.md` remain the engine authorities. This document governs this product surface only. It does not define new projection mathematics or silently enlarge the layout solver's supported geometry.
+Independently implemented, reusable React components exercise Ani. Eight of them reconstruct the Motion examples requested on 2026-11-04 (the table rows with an official example slug); the others are studies with no reference. `IOS_EXAMPLES` in `lab.tsx` lists every example and is the one place its count lives. `packages/core/ARCHITECTURE.md`, `packages/layout/ARCHITECTURE.md` v4 and `packages/layout/NATIVE_QUALITY.md` remain the engine authorities. This document governs this product surface only. It does not define new projection mathematics or silently enlarge the layout solver's supported geometry.
 
 The main engineer owns implementation and tests; subagents are independent judges only.
 

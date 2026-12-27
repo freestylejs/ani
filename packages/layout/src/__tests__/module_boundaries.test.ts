@@ -50,7 +50,7 @@ const CORE_ALLOWED = new Set([
     'BezierTimingFunction',
     'LinearTimingFunction',
     'SpringTimingFunction',
-    'ReducedMotionPolicy',
+    'ReducedMotion',
     'createAniError',
     'DEV',
 ])

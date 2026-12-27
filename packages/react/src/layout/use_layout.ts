@@ -7,6 +7,10 @@ import {
 } from '@freestylejs/ani-binding'
 import type { LayoutOptions, LayoutReport } from '@freestylejs/ani-layout'
 import {
+    type EngineOptions,
+    layoutMotioned,
+} from '@freestylejs/ani-layout/adapter'
+import {
     type Ref,
     type RefCallback,
     version as reactVersion,
@@ -16,10 +20,16 @@ import {
     useState,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { useIsoLayoutEffect } from '../ani/owned'
+import { useIsoLayoutEffect } from '../owned'
 import { LayoutContext } from './context'
 
 export interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions {
+    /** The application's own ref, given the element too. */
+    ref?: Ref<E>
+}
+
+/** `UseLayoutOptions`, as the engine reads them. */
+interface Said<E extends HTMLElement> extends EngineOptions {
     ref?: Ref<E>
 }
 
@@ -38,9 +48,7 @@ function giveRef<E>(ref: Ref<E> | undefined, element: E): () => void {
 const supportsRefCleanup = Number.parseInt(reactVersion, 10) >= 19
 
 /** One `useLayout`, and the application's own ref. */
-class ReactParticipant<E extends HTMLElement> extends Participant<
-    UseLayoutOptions<E>
-> {
+class ReactParticipant<E extends HTMLElement> extends Participant<Said<E>> {
     #takeBack: (() => void) | null = null
     #ref: Ref<E> | undefined
 
@@ -70,8 +78,10 @@ class ReactParticipant<E extends HTMLElement> extends Participant<
 }
 
 /**
- * Makes the element a participant of the nearest `LayoutGroup`'s scope, or of
- * the implicit root scope of its document. Every render captures the
+ * The element moves to where layout puts it, from where it was:
+ * `<li ref={useLayout()} />`.
+ *
+ * It takes part in the nearest `LayoutGroup`, or in its document's own. Every render captures the
  * before-boxes; the commit's layout effect queues the scope's one flush. The
  * returned callback is stable while the scope is.
  */
@@ -80,7 +90,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
 ): RefCallback<E> {
     const context = useContext(LayoutContext)
     const [participant] = useState(() => new ReactParticipant<E>())
-    participant.render(options, context)
+    participant.render(layoutMotioned(options), context)
     useIsoLayoutEffect(() => participant.commit())
     return useMemo<RefCallback<E>>(
         () => (element) => {

@@ -5,7 +5,7 @@
 // StrictMode subtrees) on the real engine and the manual clock (ARCHITECTURE
 // §11.3, P2 task 2.A). Invariants I3–I9 and the presence channels of I2;
 // geometry is certified by the vanilla and browser tiers.
-import * as a from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
 import {
     type LayoutDiagnostic,
     type LayoutDriveHandle,
@@ -67,27 +67,21 @@ vi.mock('../../../../layout/src/dev', async (original) =>
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
 
-const MOTION = {
-    type: 'timing' as const,
-    duration: 0.25,
-    timing: a.timing.linear(),
-}
-const RESOLVER = {
-    blur: (value: number) => ({ key: 'filter', value: `blur(${value}px)` }),
-}
+const MOTION = ani.curve({ duration: 0.25, ease: 'linear' })
+const DRAW = ({ opacity, blur }: { opacity: number; blur: number }) => ({
+    opacity,
+    filter: `blur(${blur}px)`,
+})
 const ROW_MOTION = {
-    present: { opacity: 1, blur: 0 },
     initial: { opacity: 0, blur: 8 },
-    enter: a.ani({
-        to: { opacity: 1, blur: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
-    exit: a.ani({
-        to: { opacity: 0, blur: 8 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: ani.to(
+        { opacity: 1, blur: 0 },
+        ani.curve({ duration: 0.2, ease: 'linear' })
+    ),
+    exit: ani.to(
+        { opacity: 0, blur: 8 },
+        ani.curve({ duration: 0.2, ease: 'linear' })
+    ),
 }
 
 interface RItem {
@@ -240,7 +234,7 @@ async function runReactCase(
     const rendered = new Map<string, { filter: string; opacity: string }>()
     function Row({ name }: { name: string }): ReactNode {
         const presence = usePresence(ROW_MOTION, {
-            resolver: RESOLVER as never,
+            render: DRAW,
             clock: mc.clock,
         })
         const target = presence.ref as unknown
@@ -426,7 +420,7 @@ async function runReactCase(
     try {
         await act(async () =>
             root.render(
-                <LayoutGroup clock={mc.clock} motion={MOTION}>
+                <LayoutGroup clock={mc.clock} transition={MOTION}>
                     <Scene />
                 </LayoutGroup>
             )

@@ -17,14 +17,7 @@ import { bundleText, SCENARIOS } from '../../bench/size/measure.ts'
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /** The packages with a development build (`dist/dev`) and registered text. */
-const DEV_PACKAGES = [
-    'core',
-    'gesture',
-    'layout',
-    'react',
-    'solid',
-    'vue',
-] as const
+const DEV_PACKAGES = ['core', 'gesture', 'layout', 'react', 'solid'] as const
 type DevPackage = (typeof DEV_PACKAGES)[number]
 
 interface Row {
@@ -106,7 +99,7 @@ test('the registry has one row per AniDevWarningCode', () => {
             .matchAll(/'(ANI_DEV_[A-Z_]+)'/g),
     ].map((match) => match[1])
     assert.deepEqual(rows.map((row) => row.code).sort(), union.sort())
-    assert.equal(union.length, 31)
+    assert.equal(union.length, 32)
 })
 
 /** The source files of a package, tests excluded. */

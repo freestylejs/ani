@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
 import { DriveOutcome } from '../../drive_outcome'
 import { HeldSize } from '../../held_size'

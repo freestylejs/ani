@@ -1,17 +1,10 @@
 import {
-    type AnyPresenceOptions,
     PresenceBinding,
-    type PresenceEngine,
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
-import type { GroupableRecord } from '@freestylejs/ani-core'
-import { createStyleSheet, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
-import {
-    createPresence,
-    type PresenceMotion,
-    type PresenceOptions,
-} from '@freestylejs/ani-layout'
-import { resolveMaxExit } from '@freestylejs/ani-layout/adapter'
+import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import type { PresenceMotion, PresenceOptions } from '@freestylejs/ani-layout'
+import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import {
     type CSSProperties,
     type RefCallback,
@@ -20,7 +13,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { useIsoLayoutEffect } from '../../ani/owned'
+import { useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
 import { DEV } from '../env'
 
@@ -30,25 +23,6 @@ export interface UsePresenceResult<E extends HTMLElement> {
     isPresent: boolean
     /** Custom value passed through AnimatePresence. */
     custom: unknown
-}
-
-export type ReactPresenceEngine<M, O> = PresenceEngine<M, O, CSSProperties>
-
-const ENGINE: ReactPresenceEngine<
-    PresenceMotion<GroupableRecord>,
-    PresenceOptions
-> = {
-    create: (element, motion, options) =>
-        createPresence(element, motion, options),
-    // the same resolver the enter writes with, so the first painted frame
-    // (and SSR markup) carries the declarations the enter animates from
-    entering: (motion, options) =>
-        motion.initial &&
-        (createStyleSheet(
-            motion.initial as Record<string, number>,
-            options?.resolver
-        ) as CSSProperties),
-    enteringOf: (motion, options) => [motion.initial, options?.resolver],
 }
 
 /**
@@ -74,26 +48,20 @@ const useOwnedStyle: (
     : () => undefined
 
 /**
- * Creates a per-element presence handle bound to the surrounding
- * AnimatePresence. The returned style is undefined at rest; it carries
- * `motion.initial` for the first enter and popLayout positioning during exit.
+ * How an element inside `AnimatePresence` enters and leaves.
+ *
+ * ```tsx
+ * const toast = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } })
+ * return <div ref={toast.ref} style={toast.style} />
+ * ```
+ *
+ * It comes in from where `exit` ends unless `initial` says. Once it is in, its
+ * styles are the page's own again, so `enter` ends as the page has it. Both are
+ * read when the element mounts.
  */
-export function usePresence<
-    G extends GroupableRecord,
-    E extends HTMLElement = HTMLElement,
->(motion: PresenceMotion<G>, options?: PresenceOptions): UsePresenceResult<E> {
-    return usePresenceOf(ENGINE, motion as never, options)
-}
-
-/** `usePresence`, whatever engine moves the element. */
-export function usePresenceOf<
-    M,
-    O extends AnyPresenceOptions,
-    E extends HTMLElement = HTMLElement,
->(
-    engine: ReactPresenceEngine<M, O>,
-    motion: M,
-    options: O | undefined
+export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+    motion: PresenceMotion<G>,
+    options?: PresenceOptions<G>
 ): UsePresenceResult<E> {
     resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)
@@ -101,7 +69,7 @@ export function usePresenceOf<
     const [applyInitial, setApplyInitial] = useState(true)
     const [binding] = useState(
         () =>
-            new PresenceBinding<M, O, E>(engine, motion, options, () =>
+            new PresenceBinding<E>(motion, options, () =>
                 setApplyInitial(false)
             )
     )
@@ -120,10 +88,13 @@ export function usePresenceOf<
         binding.start()
     }, [binding, context?.present, context?.willEnter, context?.token])
 
+    // it enters once by the motion it has then
     const initialStyle = useMemo(
         () =>
-            context?.willEnter ? engine.entering(motion, options) : undefined,
-        [context?.willEnter, ...engine.enteringOf(motion, options)]
+            context?.willEnter
+                ? (enteringStyle(motion, options) as CSSProperties)
+                : undefined,
+        [context?.willEnter]
     )
     // measured in the render that exits, before React mutates the DOM
     const popping = context !== null && !context.present && context.popLayout

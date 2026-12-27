@@ -1,9 +1,10 @@
+import { type Clock, defaultClock } from '@freestylejs/ani-core'
 import {
-    type AnimationClockInterface,
-    type Clock,
-    defaultClock,
-} from '@freestylejs/ani-core'
-import type { PresenceHandle } from '@freestylejs/ani-layout'
+    createPresence,
+    type PresenceHandle,
+    type PresenceMotion,
+    type PresenceOptions,
+} from '@freestylejs/ani-layout'
 import { PresencePhaseClock } from './phase_clock'
 import { type PopReaders, popBox } from './pop_geometry'
 
@@ -42,26 +43,8 @@ export function popStyle(element: HTMLElement) {
     } as const
 }
 
-/** What `usePresence` needs of the engine that moves the element. */
-export interface PresenceEngine<M, O, S> {
-    create(element: HTMLElement, motion: M, options: O): PresenceHandle
-    /** The style of an element that is about to enter, `undefined` where nothing says. */
-    entering(motion: M, options: O | undefined): S | undefined
-    /** What the entering style is worked out from: it is again when one changes. */
-    enteringOf(motion: M, options: O | undefined): readonly [unknown, unknown]
-}
-
-export interface AnyPresenceOptions {
-    readonly clock?: AnimationClockInterface | undefined
-    readonly maxExit?: number | undefined
-}
-
 /** One `usePresence`: what its last render said, and the handle of its element. */
-export class PresenceBinding<
-    M,
-    O extends AnyPresenceOptions,
-    E extends HTMLElement,
-> {
+export class PresenceBinding<E extends HTMLElement> {
     context: PresenceContextValue | null = null
     groupClock: Clock | undefined
     /** The attached element, whether it has a handle or not. */
@@ -77,9 +60,8 @@ export class PresenceBinding<
     #detaching = false
 
     constructor(
-        readonly engine: Pick<PresenceEngine<M, O, unknown>, 'create'>,
-        public motion: M,
-        public options: O | undefined,
+        public motion: PresenceMotion,
+        public options: PresenceOptions | undefined,
         /** The enter finished: the initial style may go. */
         readonly entered: () => void
     ) {}
@@ -100,10 +82,10 @@ export class PresenceBinding<
             this.#phaseClock = new PresencePhaseClock(
                 this.groupClock ?? defaultClock
             )
-        this.#handle = this.engine.create(element, this.motion, {
+        this.#handle = createPresence(element, this.motion, {
             ...options,
             clock: this.#phaseClock ?? options?.clock,
-        } as O)
+        })
         this.#bound = element
         this.#registration = context.register(element.ownerDocument)
         this.start()

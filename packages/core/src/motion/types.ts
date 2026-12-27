@@ -44,9 +44,6 @@ export interface Tolerance {
     readonly speed?: number
 }
 
-/** What moves time on: `ani.clock`, a test's clock, or your own. */
-export type Clock = AnimationClockInterface
-
 export interface Options<G> {
     /** How it moves where a motion does not say. */
     readonly transition?: Transition | undefined
@@ -58,7 +55,8 @@ export interface Options<G> {
         | Tolerance
         | { readonly [K in keyof G]?: Tolerance }
         | undefined
-    readonly clock?: Clock | undefined
+    /** What moves time on: `ani.clock`, a test's clock, or your own. */
+    readonly clock?: AnimationClockInterface | undefined
 }
 
 /** One passage of a motion through a value, on a time of its own from 0. */

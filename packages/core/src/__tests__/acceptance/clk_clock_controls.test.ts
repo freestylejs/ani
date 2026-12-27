@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { AniError, createClock, rafTimeline } from '../../index'
+import { AniError, createClock } from '../../index'
+import { straight } from '../support/straight'
 
 /**
  * Clock fed by an injected frame source: only `frame()` / `advance()` move
@@ -48,15 +48,12 @@ type Setup = ReturnType<typeof setup>
 
 // 10 units per second
 function measure(s: Setup) {
-    const t = rafTimeline(
-        a.ani({ to: { x: 100 }, duration: 10, timing: a.timing.linear() }),
-        { clock: s.clock }
-    )
-    t.play({ from: { x: 0 } })
+    const t = straight(s.clock, 10)
+    t.play()
     return t
 }
 
-const x = (t: ReturnType<typeof measure>) => t.value!.x
+const x = (t: ReturnType<typeof measure>) => t.value.x
 
 describe('CLK: timeScale', () => {
     it('A1: timeScale scales the advance, from the next frame on', () => {

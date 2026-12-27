@@ -1,3 +1,10 @@
+import type {
+    AniList,
+    AniValue,
+    EachMotion,
+    Goal,
+    Options,
+} from '@freestylejs/ani-core'
 import {
     type Asked,
     askItems,
@@ -13,13 +20,6 @@ import {
     watchLooks,
 } from '@freestylejs/ani-core/adapter'
 import { list, value } from '@freestylejs/ani-core/ani'
-import type {
-    AniList,
-    AniValue,
-    EachMotion,
-    Goal,
-    Options,
-} from '@freestylejs/ani-core/next'
 import type { JSX } from '@solidjs/web'
 import {
     $PROXY,

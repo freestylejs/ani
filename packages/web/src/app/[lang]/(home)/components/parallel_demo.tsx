@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni, useAniList } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni, useAniList } from '@freestylejs/ani-react'
 import { useEffect, useRef, useState } from 'react'
 import { rand } from '@/lib/math/rand'
 import { APPEAR, HIDDEN } from './appear'

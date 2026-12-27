@@ -1,9 +1,10 @@
 /**
- * How Ani 3 says a layout movement: `transition`, a way of moving, and
+ * How an application says a layout movement: `transition`, a way of moving, and
  * `delay`. The engine goes on reading `motion`, which says the same.
  */
+
+import type { Transition } from '@freestylejs/ani-core'
 import { layoutWay } from '@freestylejs/ani-core/adapter'
-import type { Transition } from '@freestylejs/ani-core/next'
 import { DEV } from './env'
 import { invalidOptions, type LayoutMotion } from './motion'
 

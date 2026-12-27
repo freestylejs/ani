@@ -1,12 +1,12 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useId, useRef, useState } from 'react'
 import { Glyph, IosDevice } from './device'
 import {

@@ -1,26 +1,18 @@
 /**
- * A frame of the frame-clock drivers allocates no object per binding
- * (ARCHITECTURE C-12.1, C-12.4): `rafTimeline`, `rafGroup` and `follow` write a
- * binding without a resolver through the compiled value path. A binding whose
- * rounded values did not change writes nothing and allocates nothing; one
- * that writes allocates only the declaration text it writes.
+ * A frame allocates no object per element (ARCHITECTURE C-6.3): a value and a
+ * list draw an element whose keys are its styles from their numbers. One whose
+ * rounded numbers did not change writes nothing and allocates nothing; one
+ * that writes allocates only the text it writes.
  *
  * Method: the young-generation bytes per frame (AllocationProbe) of N bound
- * drivers, less the same frames of N unbound drivers, per binding. What a
- * driver computes is outside the difference (its numbers may be boxed where
- * a call is not inlined, C-4.5); what a binding adds is inside it. The frames
+ * values, less the same frames of N unbound ones, per element. What a
+ * value computes is outside the difference; what drawing adds is inside it. The frames
  * run on a frame source that keeps its one callback, so driving it allocates
- * nothing. A binding with a resolver keeps the sheet path, which builds a
- * record and a style object per frame: it is the control that fails each
- * bound.
+ * nothing. A `render` function builds a style object per frame: it is the
+ * control that fails each bound.
  */
 import { describe, expect, it } from 'vitest'
-import { follow } from '~/ani/raf/follow'
-import { rafGroup } from '~/ani/raf/group'
-import { rafTimeline } from '~/ani/raf/timeline'
-import { createClock } from '~/loop'
-import { ani } from '~/nodes'
-import { timing } from '~/timing'
+import { ani, createClock } from '~/index'
 import { AllocationProbe } from '../support/allocation_probe'
 
 const N = 32
@@ -33,19 +25,13 @@ const NO_OBJECT = 12
  */
 const TEXT_ONLY = 128
 
-type Resolved =
-    | {
-          resolver: {
-              translateX: (x: number) => { key: string; value: string }
-          }
-      }
+type Render =
+    | ((value: { translateX: number }) => { transform: string })
     | undefined
 
-const RESOLVED: Resolved = {
-    resolver: {
-        translateX: (x) => ({ key: 'transform', value: `translateX(${x}px)` }),
-    },
-}
+const RENDER: Render = ({ translateX }) => ({
+    transform: `translateX(${translateX}px)`,
+})
 
 /** A frame source that keeps its one pending callback. */
 function frames() {
@@ -77,74 +63,39 @@ const element = () => ({
     style: { transform: '', opacity: 0 } as unknown as CSSStyleDeclaration,
 })
 
-/** `moving`: the values change by more than their grid every frame. */
-function timelines(
-    bind: boolean,
-    moving: boolean,
-    options: Resolved = undefined
-) {
-    const d = frames()
-    const to = moving
+const START = { translateX: 0, opacity: 0 }
+const slow = ani.curve({ duration: 1e7, ease: 'linear' })
+/** `moving`: the numbers change by more than their grid every frame. */
+const goal = (moving: boolean) =>
+    moving
         ? { translateX: 3e9, opacity: 3e6 }
-        : { translateX: 0, opacity: 0 }
+        : { translateX: 1e-4, opacity: 1e-5 }
+
+function values(bind: boolean, moving: boolean, render?: Render) {
+    const d = frames()
     for (let n = 0; n < N; n++) {
-        const line = rafTimeline(
-            ani({ to, duration: 1e7, timing: timing.linear() }),
-            { clock: d.clock }
-        )
-        if (bind) line.bind(element(), options)
-        void line.play({ from: { translateX: 0, opacity: 0 } })
+        const value = ani.value(START, { clock: d.clock })
+        if (bind) value.bind(element() as never, render)
+        value.to(goal(moving), slow)
     }
     return d
 }
 
-function groups(bind: boolean, moving: boolean, options: Resolved = undefined) {
+function lists(bind: boolean, moving: boolean, render?: Render) {
     const d = frames()
-    const to = moving
-        ? { translateX: 3e9, opacity: 3e6 }
-        : { translateX: 0, opacity: 0 }
-    const group = rafGroup(
-        ani({ to, duration: 1e7, timing: timing.linear() }),
-        { clock: d.clock }
-    )
-    if (bind) for (let i = 0; i < N; i++) group.bindAt(i, element(), options)
-    // one runtime per target, so no two bindings share a sheet or a transform
-    void group.play({
-        from: (i) => ({ translateX: i * 1e-9, opacity: 0 }),
+    // no two items show the same numbers, so none shares another's look
+    const list = ani.list((i) => ({ translateX: i * 1e-9, opacity: 0 }), {
+        clock: d.clock,
         count: N,
     })
-    return d
-}
-
-function followers(
-    bind: boolean,
-    moving: boolean,
-    options: Resolved = undefined
-) {
-    const d = frames()
-    for (let n = 0; n < N; n++) {
-        // a slow spring, for longer than the measurement: far per frame
-        // (moving), or never half a grid step from its start (quiet)
-        const f = follow(
-            { translateX: 0, opacity: 0 },
-            {
-                clock: d.clock,
-                spring: { duration: 5000 },
-                tolerance: { position: 1e-9, speed: 1e-9 },
-            }
-        )
-        if (bind) f.bind(element(), options)
-        void f.set(
-            moving
-                ? { translateX: 1e12, opacity: 1e9 }
-                : { translateX: 1e-4, opacity: 1e-5 }
-        )
-    }
+    if (bind)
+        for (let i = 0; i < N; i++) list.bindAt(i, element() as never, render)
+    list.to(goal(moving), slow)
     return d
 }
 
 // Windows agree within 2 bytes per binding. The controls assert only that
-// the sheet path allocates more than a bound, and anything that corrupts a
+// a `render` allocates more than a bound, and anything that corrupts a
 // window (a scavenge inside it) reads low, so their least window is a sound
 // lower bound whether or not the windows agree.
 const probe = new AllocationProbe({
@@ -171,35 +122,34 @@ async function perBinding(
 }
 
 const drivers = [
-    ['rafTimeline', timelines],
-    ['rafGroup', groups],
-    ['follow', followers],
+    ['ani.value', values],
+    ['ani.list', lists],
 ] as const
 
-describe('frame allocation per binding (C-12.4)', () => {
+describe('frame allocation per element (C-6.3)', () => {
     for (const [name, make] of drivers) {
-        it(`${name}: a binding whose rounded values hold allocates nothing`, async () => {
+        it(`${name}: an element whose rounded numbers hold allocates nothing`, async () => {
             expect(await perBinding((bind) => make(bind, false))).toBeLessThan(
                 NO_OBJECT
             )
         }, 60_000)
 
-        it(`${name}: a moving binding allocates its declaration text only`, async () => {
+        it(`${name}: an element that moves allocates its text only`, async () => {
             expect(await perBinding((bind) => make(bind, true))).toBeLessThan(
                 TEXT_ONLY
             )
         }, 60_000)
 
-        it(`${name} control: a resolver binding (sheet path) fails both bounds`, async () => {
+        it(`${name} control: a render function fails both bounds`, async () => {
             expect(
                 await perBinding(
-                    (bind) => make(bind, false, RESOLVED),
+                    (bind) => make(bind, false, RENDER),
                     controlProbe
                 )
             ).toBeGreaterThan(NO_OBJECT)
             expect(
                 await perBinding(
-                    (bind) => make(bind, true, RESOLVED),
+                    (bind) => make(bind, true, RENDER),
                     controlProbe
                 )
             ).toBeGreaterThan(TEXT_ONLY)

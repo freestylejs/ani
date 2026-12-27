@@ -1,6 +1,6 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useEffect, useRef } from 'react'
 
 const GRID_SIZE = 100
@@ -354,7 +354,7 @@ export const HeartBeatingDemo = () => {
 export const heartBeatingCode = `
 // WebGL for high performance rendering
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useEffect, useRef } from 'react'
 
 const GRID_SIZE = 100

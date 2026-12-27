@@ -1,6 +1,6 @@
 # Solid API
 
-The adapter of Solid 2 is the one of React, name by name: `@freestylejs/ani-solid` is `@freestylejs/ani-react/next`, `/gesture` is `/gesture`, `/layout` is `/next/layout`. `__tests__/homology` holds it to that: the names are compared, and random programs are played by the same page in both, which must show the same elements with the same styles after every step. The page has a value with parts, a list with a count and drawing functions, layout with shared elements in a nested group, presence in all three modes, and `update` and `finish` of a group. `tests/browser/cases/solid.ts` does the same in a browser.
+The adapter of Solid 2 is the one of React, name by name: `@freestylejs/ani-solid` is `@freestylejs/ani-react`, `/gesture` is `/gesture`, `/layout` is `/layout`. `__tests__/homology` holds it to that: the names are compared, and random programs are played by the same page in both, which must show the same elements with the same styles after every step. The page has a value with parts, a list with a count and drawing functions, layout with shared elements in a nested group, presence in all three modes, and `update` and `finish` of a group. `tests/browser/cases/solid.ts` does the same in a browser.
 
 ## What is said in another way
 
@@ -31,7 +31,7 @@ A component of React runs again; one of Solid runs once. Everything below follow
 ## `useAni`
 
 ```ts
-import type { AniValue } from '@freestylejs/ani-core/next'
+import type { AniValue } from '@freestylejs/ani-core'
 import type { Initial, ValuesOf } from '@freestylejs/ani-core/adapter'
 import type { AniElement, Said, UseAniOptions } from '@freestylejs/ani-solid'
 
@@ -41,12 +41,12 @@ function useAni<const I extends Initial, P extends string = never>(
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement }
 ```
 
-An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §14.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
+An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §6.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
 
 ## `useAniList`
 
 ```ts
-import type { AniList } from '@freestylejs/ani-core/next'
+import type { AniList } from '@freestylejs/ani-core'
 import type { Initial, ValuesOf } from '@freestylejs/ani-core/adapter'
 import type { AniItems, Said, UseAniListOptions } from '@freestylejs/ani-solid'
 

@@ -5,8 +5,6 @@ const entries = [
     { index: 'src/index.ts' },
     { layout: 'src/layout/index.ts' },
     { gesture: 'src/gesture/index.ts' },
-    { next: 'src/next/index.ts' },
-    { 'next-layout': 'src/next/layout/index.ts' },
 ]
 
 // production (`dist`) folds `__ANI_DEV__` to false and drops every development
@@ -39,10 +37,8 @@ export default defineConfig((options) =>
                 minifySyntax: mode.dev === 'false',
                 // the names of members nobody else says, in a letter or two
                 ...(mode.dev === 'false' && { esbuildOptions: shorten }),
-                // the hook entries are client modules (React Server Components)
-                ...(name !== 'index' && {
-                    banner: { js: "'use client';" },
-                }),
+                // every entry holds hooks: client modules (React Server Components)
+                banner: { js: "'use client';" },
             }
         })
     )

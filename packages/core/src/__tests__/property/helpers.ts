@@ -1,89 +1,34 @@
 import { expect } from 'vitest'
-import type { ExecutionPlan, Groupable } from '~/ani/core'
-import { buildPlan } from '~/ani/core/plan_builder'
-import type { AnimationNode } from '~/nodes'
-import { SpringTimingFunction } from '~/timing'
-import type { AnimationRecord } from './gen'
 
-/**
- * Flattens a tree exactly like `TimelineBase` (stable chronological sort), with
- * every finite loop written out as `count` copies: the reference the engines'
- * loop handling is compared against.
- */
-export function sortedPlan<G extends Groupable>(
-    node: AnimationNode<G>
-): ExecutionPlan<G> {
-    return buildPlan(node, { expandAll: true }).plan
+export interface Rng {
+    readonly seed: number
+    /** Uniform in `[0, 1)`. */
+    unit(): number
+    /** Uniform in `[min, max)`. */
+    range(min: number, max: number): number
+    /** Uniform integer in `[min, max]`. */
+    int(min: number, max: number): number
+    pick<T>(values: readonly T[]): T
+    chance(probability: number): boolean
 }
 
-/** Total time span of a plan, computed like the keyframe compiler does. */
-export function planDuration(plan: ExecutionPlan<Groupable>): number {
-    let duration = 0
-    for (const segment of plan) {
-        if (segment.endTime > duration) duration = segment.endTime
+/** Small, fast, well distributed PRNG; returns the same stream per seed. */
+export function mulberry32(seed: number): Rng {
+    let state = seed >>> 0
+    const unit = (): number => {
+        state = (state + 0x6d2b79f5) | 0
+        let t = Math.imul(state ^ (state >>> 15), 1 | state)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
-    return duration
-}
-
-/**
- * Structural stand-in for a timeline value record: the engine hands out
- * `AniGroup` objects whose open string index reads `number | undefined`,
- * while the property tests snapshot them into plain `AnimationRecord`s.
- */
-export interface ValueRecord {
-    readonly [key: string]: number | undefined
-}
-
-/** A plain (mutable) copy of a timeline value record. */
-export function snapshot(value: ValueRecord): AnimationRecord {
-    const out: AnimationRecord = {}
-    for (const key of Object.keys(value)) {
-        out[key] = value[key]!
+    return {
+        seed,
+        unit,
+        range: (min, max) => min + (max - min) * unit(),
+        int: (min, max) => min + Math.floor(unit() * (max - min + 1)),
+        pick: (values) => values[Math.floor(unit() * values.length)]!,
+        chance: (probability) => unit() < probability,
     }
-    return out
-}
-
-/** Default settling tolerance of `timing.spring`. */
-export const DEFAULT_SETTLE_TOLERANCE = 1e-3
-
-export interface PlanOutcome {
-    /** Value every key holds after the run reached its end. */
-    final: AnimationRecord
-    /** Keys touched by a zero-length segment starting at t=0. */
-    zeroStartKeys: Set<string>
-    /** Keys whose spring is already settled at t=0. */
-    settledAtStartKeys: Set<string>
-}
-
-/** Final value per key: the `to` of the last-started segment touching it. */
-export function planOutcome(
-    plan: ExecutionPlan<AnimationRecord>,
-    from: AnimationRecord
-): PlanOutcome {
-    const final: AnimationRecord = { ...from }
-    const zeroStartKeys = new Set<string>()
-    const settledAtStartKeys = new Set<string>()
-    for (const segment of plan) {
-        const to = segment.node.props.to as AnimationRecord
-        const timing = segment.node.props.timing
-        for (const key of Object.keys(to)) {
-            final[key] = to[key]!
-            // a zero-length segment starting at 0 already reports its `to`
-            if (segment.startTime === 0 && segment.node.duration === 0) {
-                zeroStartKeys.add(key)
-            }
-            // a spring already within tolerance of `to` lands at t=0
-            if (
-                segment.startTime === 0 &&
-                segment.node.duration > 0 &&
-                timing instanceof SpringTimingFunction &&
-                Math.abs(from[key]! - to[key]!) <= DEFAULT_SETTLE_TOLERANCE
-            ) {
-                settledAtStartKeys.add(key)
-            }
-        }
-    }
-    return { final, zeroStartKeys, settledAtStartKeys }
 }
 
 const DEFAULT_PROPERTY_RUNS = 100

@@ -2,14 +2,14 @@
  * Layout options: types, validation, defaults, timing curves and the
  * reduced-motion clamp. Pure: no DOM, no clock.
  */
+import type { ReducedMotion } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
+    createAniError,
     LinearTimingFunction,
-    type ReducedMotionPolicy,
     type TimingFunction,
     timing,
-} from '@freestylejs/ani-core'
-import { createAniError } from '@freestylejs/ani-core/adapter'
+} from '@freestylejs/ani-core/adapter'
 import { DEV } from './env'
 
 /**
@@ -26,7 +26,7 @@ export interface LayoutTimingMotion {
     readonly duration?: number | undefined
     /** Seconds, for a node at rest when the change happens. Default: 0. */
     readonly delay?: number | undefined
-    /** A stateless core timing function. Default: `timing.easeOut()`. */
+    /** Default: `timing.easeOut()`. */
     readonly timing?: TimingFunction | undefined
     readonly bounce?: never
 }
@@ -131,7 +131,7 @@ function assertSeconds(value: number | undefined, name: string): void {
         throw invalidOptions(
             'range',
             DEV
-                ? `motion.${name} must be a finite number of seconds >= 0, received ${value}.`
+                ? `${name} must be a finite number of seconds >= 0, received ${value}.`
                 : ''
         )
     }
@@ -143,14 +143,14 @@ function assertSpringDuration({ type, duration }: LayoutMotion): void {
         throw invalidOptions(
             'range',
             DEV
-                ? 'a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0.'
+                ? 'a spring needs a duration > 0 seconds; a curve jumps with duration 0.'
                 : ''
         )
     }
 }
 
 /** One motion layer, on its own (§5.1); the merged result is checked by `validateMotionLayers`. */
-export function validateMotion(value: unknown, label = 'motion'): void {
+export function validateMotion(value: unknown): void {
     if (value === undefined) return
     const motion = value as LayoutMotion
     const { duration, delay, bounce, timing: fn } = motion
@@ -161,24 +161,16 @@ export function validateMotion(value: unknown, label = 'motion'): void {
         throw invalidOptions(
             'range',
             DEV
-                ? `${label}.bounce must be a finite number strictly inside (-1, 1), received ${bounce}.`
+                ? `bounce must be a finite number strictly inside (-1, 1), received ${bounce}.`
                 : ''
         )
     }
     if (fn === undefined) return
-    if (fn.stateful === true) {
-        throw invalidOptions(
-            'type',
-            DEV
-                ? `${label}.timing must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time. Use type: 'spring' with the same { duration, bounce }.`
-                : ''
-        )
-    }
     if (!Number.isFinite(curveOf(fn).slope0)) {
         throw invalidOptions(
             'range',
             DEV
-                ? `${label}.timing must start with a finite slope so a moving node keeps its velocity; a bezier with x1 = 0 and y1 ≠ 0 starts vertically.`
+                ? 'the curve of `transition` must start with a finite slope, so that a moving node keeps its velocity; a bezier with x1 = 0 and y1 ≠ 0 starts vertically.'
                 : ''
         )
     }
@@ -219,9 +211,9 @@ export function validateLayoutOptions(options: LayoutOptions = {}): void {
 }
 
 export function validateReducedMotion(
-    policy: ReducedMotionPolicy = 'jump',
+    policy: ReducedMotion = 'jump',
     allowZero = false
-): ReducedMotionPolicy {
+): ReducedMotion {
     if (typeof policy === 'string') return policy
     const max = policy.maxDuration
     if (Number.isFinite(max) && (max > 0 || (allowZero && max === 0)))
@@ -420,7 +412,7 @@ export function sameMotion(a: Motion, b: Motion): boolean {
 }
 
 /**
- * A stateless timing normalized to run exactly 0 → 1, with one-slot memos.
+ * A curve normalized to run exactly 0 → 1, with one-slot memos.
  * Every channel of a node, and every node a commit started together, reads
  * the curve at the same τ in a frame (and its slope at the same τ in a
  * capture), so the last τ answers most reads. A memo only returns what the
@@ -428,7 +420,6 @@ export function sameMotion(a: Motion, b: Motion): boolean {
  */
 class NormalizedCurve implements Curve {
     readonly #fn: TimingFunction
-    readonly #context = { dt: 0, from: 0, to: 1, duration: 1 }
     readonly #r0: number
     readonly #r1: number
     #valueTau = Number.NaN
@@ -439,8 +430,8 @@ class NormalizedCurve implements Curve {
 
     constructor(fn: TimingFunction) {
         this.#fn = fn
-        this.#r0 = this.#raw(0)
-        this.#r1 = this.#raw(1)
+        this.#r0 = fn.ease(0)
+        this.#r1 = fn.ease(1)
         const exact = rawSlope0(fn)
         this.slope0 =
             exact === null
@@ -448,14 +439,10 @@ class NormalizedCurve implements Curve {
                 : exact + this.#r0 + (1 - this.#r1)
     }
 
-    #raw(tau: number): number {
-        return this.#fn.step(tau, this.#context).value
-    }
-
     #evaluate(tau: number): number {
         if (tau <= 0) return 0
         if (tau >= 1) return 1
-        return this.#raw(tau) - this.#r0 * (1 - tau) + (1 - this.#r1) * tau
+        return this.#fn.ease(tau) - this.#r0 * (1 - tau) + (1 - this.#r1) * tau
     }
 
     value(tau: number): number {
@@ -482,7 +469,7 @@ class NormalizedCurve implements Curve {
     }
 }
 
-/** The normalized curve of a stateless timing (cached per instance). */
+/** The normalized curve of a timing (cached per instance). */
 export function curveOf(fn: TimingFunction): Curve {
     const cached = curves.get(fn)
     if (cached) return cached

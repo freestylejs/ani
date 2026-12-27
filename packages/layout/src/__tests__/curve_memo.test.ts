@@ -1,4 +1,8 @@
-import { TimingFunction, timing } from '@freestylejs/ani-core'
+import {
+    BezierTimingFunction,
+    TimingFunction,
+    timing,
+} from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
 import { curveOf } from '../motion'
 
@@ -12,8 +16,7 @@ import { curveOf } from '../motion'
 const SLOPE_STEP = 1e-6
 
 function referenceCurve(fn: TimingFunction) {
-    const context = { dt: 0, from: 0, to: 1, duration: 1 }
-    const raw = (tau: number): number => fn.step(tau, context).value
+    const raw = (tau: number): number => fn.ease(tau)
     const r0 = raw(0)
     const r1 = raw(1)
     const value = (tau: number): number => {
@@ -31,13 +34,10 @@ function referenceCurve(fn: TimingFunction) {
     return { value, slope }
 }
 
-/** A stateless timing that neither starts at 0 nor ends at 1 (the converged slope0 path). */
+/** A curve that neither starts at 0 nor ends at 1 (the converged slope0 path). */
 class Offset extends TimingFunction {
-    step(time: number) {
-        return {
-            value: 0.1 + 0.85 * Math.sin((time * Math.PI) / 2),
-            endOfAnimation: time >= 1,
-        }
+    ease(progress: number) {
+        return 0.1 + 0.85 * Math.sin((progress * Math.PI) / 2)
     }
 }
 
@@ -56,7 +56,10 @@ const timings = (): [string, TimingFunction][] => [
     ['linear', timing.linear()],
     [
         'bezier',
-        timing.bezier({ p2: { x: 0.2, y: 1.4 }, p3: { x: 0.4, y: -0.3 } }),
+        new BezierTimingFunction({
+            p2: { x: 0.2, y: 1.4 },
+            p3: { x: 0.4, y: -0.3 },
+        }),
     ],
     ['offset', new Offset()],
 ]
@@ -110,7 +113,7 @@ describe('curve memo (L1)', () => {
     it('evaluates the timing once for repeated reads at one τ, and a slope read leaves the value memo hit', () => {
         const fn = timing.easeOut()
         const curve = curveOf(fn)
-        const step = vi.spyOn(fn, 'step')
+        const step = vi.spyOn(fn, 'ease')
         curve.value(0.25)
         const once = step.mock.calls.length
         expect(once).toBe(1)

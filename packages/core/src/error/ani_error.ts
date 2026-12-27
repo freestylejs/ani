@@ -9,9 +9,7 @@ export type AniErrorCode =
     | 'ANI_INVALID_NODE'
     | 'ANI_UNREACHABLE_NODE'
     | 'ANI_INVALID_CONFIG'
-    | 'ANI_UNKNOWN_STATE'
     | 'ANI_INVALID_OPTIONS'
-    | 'ANI_REMOVED_API'
     | 'ANI_CODEC_MISMATCH'
     | 'ANI_SUBSCRIBER_QUARANTINED'
 
@@ -24,6 +22,7 @@ export type AniErrorCode =
 export type AniDevWarningCode =
     | 'ANI_DEV_CONFLICTING_WRITERS'
     | 'ANI_DEV_DISPOSED_USE'
+    | 'ANI_DEV_NOT_A_STYLE'
     | 'ANI_DEV_LAYOUT_UNCAPTURED'
     | 'ANI_DEV_LAYOUT_OWNED_WRITE'
     | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM'
@@ -58,9 +57,7 @@ const CODES: ReadonlySet<string> = /*@__PURE__*/ new Set<AniErrorCode>([
     'ANI_INVALID_NODE',
     'ANI_UNREACHABLE_NODE',
     'ANI_INVALID_CONFIG',
-    'ANI_UNKNOWN_STATE',
     'ANI_INVALID_OPTIONS',
-    'ANI_REMOVED_API',
     'ANI_CODEC_MISMATCH',
     'ANI_SUBSCRIBER_QUARANTINED',
 ])

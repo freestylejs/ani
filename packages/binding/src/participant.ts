@@ -1,4 +1,4 @@
-import type { LayoutOptions } from '@freestylejs/ani-layout'
+import type { EngineOptions } from '@freestylejs/ani-layout/adapter'
 import {
     existingScopes,
     type LayoutContextValue,
@@ -14,10 +14,10 @@ import {
  * they are there, as `undefined` too.
  */
 function resolve(
-    options: LayoutOptions,
+    options: EngineOptions,
     context: LayoutContextValue | null
-): LayoutOptions {
-    const to: { -readonly [K in keyof LayoutOptions]: LayoutOptions[K] } = {}
+): EngineOptions {
+    const to: { -readonly [K in keyof EngineOptions]: EngineOptions[K] } = {}
     const { layout, layoutId, layoutAnchor, layoutCrossfade } = options
     const { radius, promote } = options
     if (layout !== undefined) to.layout = layout
@@ -40,9 +40,9 @@ function resolve(
 
 /** Whether {@link resolve} would answer the same for both. */
 function resolvesAlike(
-    a: LayoutOptions,
+    a: EngineOptions,
     inA: LayoutContextValue | null,
-    b: LayoutOptions,
+    b: EngineOptions,
     inB: LayoutContextValue | null
 ): boolean {
     return (
@@ -63,17 +63,17 @@ function resolvesAlike(
 }
 
 /** One `useLayout`: what its last render said, and the element it registered. */
-export class Participant<O extends LayoutOptions> {
+export class Participant<O extends EngineOptions> {
     protected element: HTMLElement | null = null
     #scope: LayoutScope | null = null
     /** Takes the element out of its scope, pending the end of the task. */
     #remove: (() => void) | null = null
     /** The options its scope has. */
-    #registered: LayoutOptions = {}
+    #registered: EngineOptions = {}
     #touched: readonly LayoutScope[] = []
     protected options = {} as O
     #context: LayoutContextValue | null = null
-    #resolved: LayoutOptions | null = null
+    #resolved: EngineOptions | null = null
 
     /** Render: the before-boxes of the whole scope (§4.1). */
     render(options: O, context: LayoutContextValue | null): void {

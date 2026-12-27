@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
+import type { AniValue } from '@freestylejs/ani-core'
 import { StrictMode, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useFollow } from '../ani/use_follow'
-import { useTimeline } from '../ani/use_timeline'
+import { useAni, useAniEngine } from '../index'
 import { createManualClock } from './clock'
 import { act, mount } from './helpers'
 
@@ -27,7 +27,7 @@ class Probe {
  * keeps the second render's, so render-time candidates differ by version.
  */
 function Owner({ label, seen }: { label: string; seen: Probe[] }) {
-    const probe = useTimeline(() => new Probe(label), [label])
+    const probe = useAniEngine(() => new Probe(label), [label])
     useEffect(() => {
         seen.push(probe)
     }, [probe, seen])
@@ -43,7 +43,7 @@ describe('useOwned lifecycle (S2)', () => {
         vi.restoreAllMocks()
     })
 
-    it('StrictMode: set/jump from a mount effect reach one live follower, no ANI_DEV_DISPOSED_USE', async () => {
+    it('StrictMode: `set` and `to` from a mount effect reach one live value, no ANI_DEV_DISPOSED_USE', async () => {
         const warn = vi
             .spyOn(console, 'warn')
             .mockImplementation(() => undefined)
@@ -51,18 +51,16 @@ describe('useOwned lifecycle (S2)', () => {
             .spyOn(console, 'error')
             .mockImplementation(() => undefined)
         const mc = createManualClock()
-        const seen: unknown[] = []
-        let live: ReturnType<typeof useFollow<{ x: number }>>['follower']
+        const seen: AniValue<{ x: number }>[] = []
         function C() {
-            const { follower } = useFollow({ x: 0 }, { clock: mc.clock })
+            const card = useAni({ x: 0 }, { clock: mc.clock })
             useEffect(() => {
                 // the effect replays under StrictMode: both runs use the
-                // committed follower (render candidates differ on React 18)
-                live = follower
-                seen.push(follower)
-                follower.jump({ x: 42 })
-                void follower.set({ x: 100 })
-            }, [follower])
+                // committed value (render candidates differ on React 18)
+                seen.push(card)
+                card.set({ x: 42 })
+                card.to({ x: 100 })
+            }, [card])
             return null
         }
         const view = await mount(
@@ -71,10 +69,11 @@ describe('useOwned lifecycle (S2)', () => {
             </StrictMode>
         )
         expect(new Set(seen).size).toBe(1)
-        expect(live!.disposed).toBe(false)
-        // the mount-time jump survived the replay: the motion toward 100 started from 42
-        expect(live!.value.x).toBeGreaterThanOrEqual(42)
-        expect(live!.target.x).toBe(100)
+        const live = seen[0]!
+        expect(live.disposed).toBe(false)
+        // what the mount set survived the replay: it goes to 100 from 42
+        expect(live.value.x).toBeGreaterThanOrEqual(42)
+        expect(live.target.x).toBe(100)
         const messages = [...warn.mock.calls, ...error.mock.calls].map((c) =>
             String(c[0])
         )
@@ -82,7 +81,7 @@ describe('useOwned lifecycle (S2)', () => {
             messages.filter((m) => m.includes('ANI_DEV_DISPOSED_USE'))
         ).toEqual([])
         await view.unmount()
-        expect(live!.disposed).toBe(true)
+        expect(live.disposed).toBe(true)
     })
 
     it('StrictMode keeps one instance and disposes it once, after the unmount', async () => {

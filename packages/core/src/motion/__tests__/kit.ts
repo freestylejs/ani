@@ -1,6 +1,6 @@
 /** A clock turned by hand, elements that remember, and a browser that plays what it is given. */
 import { afterEach, expect, vi } from 'vitest'
-import { type FakeAnimation, WaapiFake } from '~/ani/waapi/__tests__/waapi_fake'
+import { type FakeAnimation, WaapiFake } from '~/__tests__/support/waapi_fake'
 import { isAniError } from '~/error'
 import { type CreateClockOptions, createClock } from '~/loop'
 import { physics } from '~/physics'

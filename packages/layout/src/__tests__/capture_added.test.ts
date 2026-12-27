@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { linkPresence } from '../presence_link'

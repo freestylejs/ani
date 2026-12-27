@@ -27,7 +27,6 @@ reached interface AniValue<G> extends Live<Readonly<G>>, Movable<G> { readonly v
 reached type AnyEach = EachMotion<any>;
 reached type AnyMotion = Motion<any>;
 reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
-reached type Clock = AnimationClockInterface;
 reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
 reached type Curve = (progress: number) => number;
 reached type Each<V> = V | ((index: number, count: number) => V);
@@ -45,7 +44,7 @@ reached interface Movable<G> { to(goal: Goal<G>, how?: Transition | Leaving<Spee
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
-reached interface Options<G> { readonly transition?: Transition | undefined; readonly engine?: Engine | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: Clock | undefined; }
+reached interface Options<G> { readonly transition?: Transition | undefined; readonly engine?: Engine | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
 reached type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 reached type Result<S> = Whole<S, Moves<S>>;
 reached type RunResult = 'ended' | 'interrupted' | 'disposed';

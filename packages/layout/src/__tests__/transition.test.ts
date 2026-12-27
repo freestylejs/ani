@@ -1,8 +1,8 @@
-import { timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
+import { BezierTimingFunction, timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
+import { viewTransition } from '../index'
 import { curveOf, resolveMotion, sameLayoutMotion } from '../motion'
-import { viewTransition } from '../next'
 import { motioned } from '../transition'
 
 const resolved = (options: Parameters<typeof motioned>[0]) =>
@@ -32,7 +32,10 @@ describe('`transition` and `delay` are what `motion` says', () => {
             [ani.curve({ duration: 1, ease: 'out' }), timing.easeOut()],
             [
                 ani.curve({ duration: 1, ease: [0.2, 0, 0, 1] }),
-                timing.bezier({ p2: { x: 0.2, y: 0 }, p3: { x: 0, y: 1 } }),
+                new BezierTimingFunction({
+                    p2: { x: 0.2, y: 0 },
+                    p3: { x: 0, y: 1 },
+                }),
             ],
         ] as const
         for (const [transition, old] of pairs)

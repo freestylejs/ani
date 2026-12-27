@@ -1,13 +1,14 @@
 /**
- * The same random motions in two engines, frame by frame: this one and the
- * timelines it replaces, a list and its items as values of their own, and the
- * browser's drawing and the frame clock's.
+ * The same random motions twice, frame by frame: a value and what the engines
+ * before it (`follow` and `rafTimeline` of Ani 2) drew, as recorded.json holds
+ * it, a list and its items as values of their own, and the browser's drawing
+ * and the frame clock's.
  */
 import { describe, expect, it } from 'vitest'
 import { announceSeeds, propertyRuns } from '~/__tests__/property/helpers'
-import * as before from '~/index'
 import { ani, type Motion, type Timeline } from '..'
 import { type Box, bench, box, curve, drawn, host, live, near } from './kit'
+import recorded from './recorded.json'
 
 const RUNS = propertyRuns(100)
 announceSeeds('motion_agreement', 1, RUNS)
@@ -50,13 +51,7 @@ function shownOn(element: Box): Values {
     return { translateX: translateX!, scale: scale!, opacity: opacity! }
 }
 
-const EASES = [
-    ['linear', before.timing.linear],
-    ['ease', before.timing.ease],
-    ['in', before.timing.easeIn],
-    ['out', before.timing.easeOut],
-    ['inOut', before.timing.easeInOut],
-] as const
+const EASES = ['linear', 'ease', 'in', 'out', 'inOut'] as const
 
 function target(r: Random): Partial<Values> {
     const to: Partial<Values> = {}
@@ -64,49 +59,24 @@ function target(r: Random): Partial<Values> {
     return Object.keys(to).length > 0 ? to : { translateX: r.upTo(400) }
 }
 
-/** A motion as it was written before, and as it is now. */
-interface Pair {
-    readonly old: before.AnimationNode<Partial<Values>>
-    readonly now: Motion<Values>
-}
-
-function pair(r: Random, depth: number): Pair {
+/** A motion of the things Ani 2 could say. */
+function plain(r: Random, depth: number): Motion<Values> {
     const kind = r.next()
     if (depth === 0 || kind < 0.4) {
         const to = target(r)
         const duration = 0.05 + r.upTo(0.5)
-        const [ease, timing] = r.pick(EASES)
-        return {
-            old: before.ani({ to, duration, timing: timing() }),
-            now: ani.to(to, curve({ duration, ease })) as Motion<Values>,
-        }
+        return ani.to(
+            to,
+            curve({ duration, ease: r.pick(EASES) })
+        ) as Motion<Values>
     }
     const parts = Array.from({ length: 2 + r.whole(2) }, () =>
-        pair(r, depth - 1)
+        plain(r, depth - 1)
     )
-    const olds = parts.map((part) => part.old)
-    const nows = parts.map((part) => part.now)
-    if (kind < 0.65)
-        return { old: before.sequence(olds), now: ani.sequence(nows) }
-    if (kind < 0.8) {
-        const offset = r.upTo(0.2)
-        return {
-            old: before.stagger(olds, { offset }),
-            now: ani.stagger(nows, offset),
-        }
-    }
-    if (kind < 0.9) {
-        const seconds = r.upTo(0.3)
-        return {
-            old: before.sequence([before.delay(seconds), olds[0]!]),
-            now: ani.delay(seconds, nows[0]!),
-        }
-    }
-    const turns = 1 + r.whole(3)
-    return {
-        old: before.loop(olds[0]!, turns),
-        now: ani.loop(nows[0]!, turns),
-    }
+    if (kind < 0.65) return ani.sequence(parts)
+    if (kind < 0.8) return ani.stagger(parts, r.upTo(0.2))
+    if (kind < 0.9) return ani.delay(r.upTo(0.3), parts[0]!)
+    return ani.loop(parts[0]!, 1 + r.whole(3))
 }
 
 function motion(r: Random, depth: number): Motion<Values> {
@@ -115,7 +85,7 @@ function motion(r: Random, depth: number): Motion<Values> {
               duration: 0.1 + r.upTo(0.6),
               bounce: r.upTo(1.2) - 0.6,
           })
-        : curve({ duration: 0.05 + r.upTo(0.6), ease: r.pick(EASES)[0] })
+        : curve({ duration: 0.05 + r.upTo(0.6), ease: r.pick(EASES) })
     const step = () => ani.to(target(r), how) as Motion<Values>
     const kind = r.next()
     if (depth === 0 || kind < 0.4) return step()
@@ -132,96 +102,93 @@ const each = (what: (seed: number) => void) => {
     for (let seed = 1; seed <= RUNS; seed++) what(seed)
 }
 
+/** The recorded frames of one seed: every tenth is there. */
+const shownAt = (frame: number) => (frame % 10 === 9 ? (frame - 9) / 10 : -1)
+const known = (
+    rows: readonly number[][],
+    what: (seed: number, row: readonly number[]) => void
+) =>
+    rows.forEach((row, at) => {
+        what(at + 1, row)
+    })
+
 describe('the same motion', () => {
-    it('is the one follow() makes, retargeted at random', () => {
-        each((seed) => {
+    it('is the one follow() made, retargeted at random', () => {
+        known(recorded.follow, (seed, row) => {
             const r = random(seed)
-            const [a, b] = [bench(), bench()]
-            const old = before.follow(START, { clock: a.clock })
+            const b = bench()
             const now = ani.value(START, { clock: b.clock })
             for (let i = 0; i < FRAMES; i++) {
-                if (r.chance(0.15)) {
-                    const to = target(r)
-                    old.set(to)
-                    now.to(to)
-                }
-                a.run(0.01)
+                if (r.chance(0.15)) now.to(target(r))
                 b.run(0.01)
-                for (const key of KEYS) {
-                    near(now.value[key], old.value[key]!, 1e-9)
-                    near(now.velocity[key], old.velocity[key]!, 1e-6)
-                }
+                const at = shownAt(i)
+                if (at >= 0)
+                    KEYS.forEach((key, k) => {
+                        const n = (at * KEYS.length + k) * 2
+                        near(now.value[key], row[n]!, 1e-9)
+                        near(now.velocity[key], row[n + 1]!, 1e-6)
+                    })
             }
         })
     })
 
-    it('is the one follow() makes when a finger lets go of it', () => {
+    it('is the one follow() made when a finger let go of it', () => {
         const first: number[] = []
-        for (const waited of [0, 4, 9]) {
-            const [a, b] = [bench(), bench()]
-            const spring = { duration: 0.5, bounce: 0 }
-            const old = before.follow({ x: 0 }, { clock: a.clock, spring })
-            const now = ani.value({ x: 0 }, { clock: b.clock })
+        recorded.release.forEach((row, k) => {
+            const b = bench()
+            const spring = ani.spring({ duration: 0.5, bounce: 0 })
+            const now = ani.value(
+                { x: 0 },
+                { clock: b.clock, transition: spring }
+            )
             // something else keeps the page drawing
-            for (const { clock } of [a, b])
-                ani.value({ x: 0 }, { clock }).to(ani.delay(9))
-            for (const { run } of [a, b]) run(0.05)
-            old.jump({ x: 1 })
+            ani.value({ x: 0 }, { clock: b.clock }).to(ani.delay(9))
+            b.run(0.05)
             now.set({ x: 1 })
-            a.wait(waited)
-            b.wait(waited)
-            old.set({ x: 100 }, { velocity: { x: 500 } })
+            b.wait([0, 4, 9][k]!)
             now.to({ x: 100 }, { velocity: { x: 500 } })
-            for (let i = 0; i < 20; i++) {
-                a.run(0.01)
+            for (const x of row) {
                 b.run(0.01)
-                near(now.value.x, old.value.x, 1e-9)
-                if (i === 0) first.push(now.value.x)
+                near(now.value.x, x, 1e-9)
             }
-        }
+            first.push(row[0]!)
+        })
         // from when the value was set, not from when it was let go
         expect(first[1]).toBeGreaterThan(first[0]!)
     })
 
-    it('is the one rafTimeline() makes, held, sought and scrubbed at random', () => {
-        each((seed) => {
+    it('is the one rafTimeline() made, held, sought and scrubbed at random', () => {
+        known(recorded.timeline, (seed, [duration, ...row]) => {
             const r = random(seed)
-            const { old, now } = pair(r, 3)
-            const [a, b] = [bench(), bench()]
-            const was = before.rafTimeline(old, { clock: a.clock })
+            const now = plain(r, 3)
+            const b = bench()
             const value = ani.value(START, { clock: b.clock })
             const is = value.timeline(ani.sequence([ani.set(START), now]))
-            near(is.duration, was.duration, 1e-9)
-            was.play({ from: START })
+            near(is.duration, duration!, 1e-9)
             is.play()
-            let undrive: (() => void) | null = null
+            let driven = false
             let progress = 0
             for (let i = 0; i < FRAMES; i++) {
                 const act = r.next()
                 if (act < 0.03) {
-                    if (undrive === null) was.pause()
                     is.pause()
-                    undrive?.()
-                    undrive = null
-                } else if (act < 0.06 && undrive === null) {
-                    const time = r.next() * was.duration
-                    was.pause()
-                    was.seek(time)
+                    driven = false
+                } else if (act < 0.06 && !driven) {
+                    const time = r.next() * duration!
                     is.pause()
                     is.seek(time)
                 } else if (act < 0.08) {
                     progress = r.next()
-                    undrive = was.drive(() => progress, { from: START })
+                    driven = true
                     is.scrub(() => progress)
                 }
-                a.run(0.01)
                 b.run(0.01)
-                const shown = was.value ?? {}
-                for (const key of KEYS)
-                    if (shown[key] !== undefined)
-                        near(value.value[key], shown[key], 1e-9)
+                const at = shownAt(i)
+                if (at >= 0)
+                    KEYS.forEach((key, k) => {
+                        near(value.value[key], row[at * KEYS.length + k]!, 1e-9)
+                    })
             }
-            was.dispose()
         })
     })
 

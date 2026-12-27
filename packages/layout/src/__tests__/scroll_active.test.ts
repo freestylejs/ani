@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
@@ -745,21 +746,11 @@ describe('§5.8 a degraded lead with a presence', () => {
         group.add(lead, { layoutId: 'card', radius: false })
         const presence = createPresence(
             lead,
+            { enter: { translateY: 0 }, exit: { translateY: 24 } },
             {
-                initial: { translateY: 24 },
-                present: { translateY: 0 },
-                enter: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: timing.linear(),
-                }),
-                exit: ani({
-                    to: { translateY: 24 },
-                    duration: 0.1,
-                    timing: timing.linear(),
-                }),
-            },
-            { clock: clock.clock }
+                transition: ani.curve({ duration: 0.1, ease: 'linear' }),
+                clock: clock.clock,
+            }
         )
         const entered = presence.enter()
         const run = group.flush()

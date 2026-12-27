@@ -8,13 +8,14 @@
     {
         "code": "ANI_DEV_DISPOSED_USE",
         "package": "core",
-        "subject": "the disposed object and method",
-        "fragments": ["on a disposed timeline is a no-op."],
-        "extra": [
-            "on a disposed group is a no-op.",
-            "on a disposed state machine is a no-op.",
-            "on a disposed follower is a no-op."
-        ]
+        "subject": "the disposed object",
+        "fragments": ["was used after dispose()"]
+    },
+    {
+        "code": "ANI_DEV_NOT_A_STYLE",
+        "package": "core",
+        "subject": "the element and the name",
+        "fragments": ["which is no CSS property: nothing is drawn."]
     },
     {
         "code": "ANI_DEV_LAYOUT_UNCAPTURED",

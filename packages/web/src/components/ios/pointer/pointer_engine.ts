@@ -5,7 +5,7 @@ import {
     type ChannelState,
     channel,
     FrameEngine,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/engine'
 import { type SwiftSpring, swiftSpring } from '../motion'
 import {
     driftOf,

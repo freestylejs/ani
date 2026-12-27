@@ -4,7 +4,8 @@
  * frame, and checks the invariants (design note §4). Platform-neutral: jsdom
  * supplies a rect model, the browser real layout (`Platform`).
  */
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { createManualClock } from '../../../../core/src/testing/index'
 import {
     createLayoutGroup,
@@ -14,6 +15,7 @@ import {
     type LayoutGroup,
     layoutRuntime,
     type PresenceHandle,
+    type PresenceMotion,
 } from '../../index'
 import { settleOracle } from '../oracle'
 import { EventLedger } from './events'
@@ -191,9 +193,8 @@ function authoredText(el: HTMLElement): string {
     return parts.join(' ')
 }
 
-const LIFT = {
-    lift: (value: number) => ({ key: 'outline-offset', value: `${value}px` }),
-}
+const DRAW = ({ lift, ...rest }: { lift?: number }) =>
+    lift === undefined ? rest : { 'outline-offset': `${lift}px` }
 
 function hash(text: string): string {
     let h = 0x811c9dc5
@@ -252,18 +253,13 @@ export async function runSequence(
     const shadowDoc = shadowDocs.get(platform.host.ownerDocument)!
     const group: LayoutGroup = createLayoutGroup({
         clock: mc.clock,
-        motion:
+        transition:
             motion.type === 'spring'
-                ? {
-                      type: 'spring',
+                ? ani.spring({
                       duration: motion.duration,
                       bounce: motion.bounce,
-                  }
-                : {
-                      type: 'timing',
-                      duration: motion.duration,
-                      timing: motion.timing,
-                  },
+                  })
+                : ani.curve({ duration: motion.duration, ease: 'linear' }),
     })
     const diagnostics: LayoutDiagnostic[] = []
     const stopDiagnostics = layoutRuntime.onDiagnostic((event) => {
@@ -323,32 +319,16 @@ export async function runSequence(
     }
 
     // ── scene ────────────────────────────────────────────────────────────
-    const presenceMotion =
+    // the crossfade owns opacity and layout owns translate: a paint-only key
+    // keeps the presence off both (G2)
+    const presenceMotion: PresenceMotion =
         ctx === 'K3'
-            ? {
-                  // the crossfade owns opacity and layout owns translate:
-                  // a paint-only key keeps the presence off both (G2)
-                  present: { lift: 0 },
-                  exit: ani({
-                      to: { lift: 1 },
-                      duration: 0.01,
-                      timing: timing.linear(),
-                  }),
-              }
-            : {
-                  present: { opacity: 1 },
-                  initial: { opacity: 0 },
-                  enter: ani({
-                      to: { opacity: 1 },
-                      duration: 0.2,
-                      timing: timing.linear(),
-                  }),
-                  exit: ani({
-                      to: { opacity: 0 },
-                      duration: 0.2,
-                      timing: timing.linear(),
-                  }),
-              }
+            ? { enter: { lift: 0 }, exit: { lift: 1 } }
+            : { enter: { opacity: 1 }, exit: { opacity: 0 } }
+    const presenceWay = ani.curve({
+        duration: ctx === 'K3' ? 0.01 : 0.2,
+        ease: 'linear',
+    })
 
     const containerOf = (item: Item): HTMLElement =>
         item.spec.parent ? items.get(item.spec.parent)!.el : root
@@ -452,10 +432,11 @@ export async function runSequence(
             : { radius: false }
         item.remove = group.add(item.el, options)
         if (item.spec.presence) {
-            item.presence = createPresence(item.el, presenceMotion as never, {
+            item.presence = createPresence(item.el, presenceMotion, {
+                transition: presenceWay,
                 clock: mc.clock,
                 maxExit: Infinity,
-                resolver: LIFT as never,
+                render: DRAW,
             })
         }
     }

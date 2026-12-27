@@ -17,7 +17,7 @@
  * the two, so a per-node record coming back fails while the writer's own
  * text stays free to change.
  */
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
 import { AllocationProbe } from '../../../../core/src/__tests__/support/allocation_probe'
 import { IDENTITY_MAP } from '../../geometry'

@@ -2,121 +2,56 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { AniError, isAniError } from '../../index'
+import { AniError, ani, createClock, isAniError } from '../../index'
 import { createManualClock } from '../../testing'
-
-const lin = a.timing.linear()
-const n = () => a.ani({ to: { x: 1 }, duration: 1, timing: lin })
-const clock = () => createManualClock().clock
-const line = () => a.rafTimeline(n(), { clock: clock() })
+import { BezierTimingFunction } from '../../timing'
 
 type Kind = typeof TypeError | typeof RangeError
+const NODE = 'ANI_INVALID_NODE'
+const CONFIG = 'ANI_INVALID_CONFIG'
+const OPTIONS = 'ANI_INVALID_OPTIONS'
+const step = { x: 1 }
+const value = () => ani.value({ x: 0 }, { clock: createManualClock().clock })
 const cases: Array<[string, string, Kind, () => unknown]> = [
-    [
-        'node duration',
-        'ANI_INVALID_NODE',
-        RangeError,
-        () => a.ani({ to: { x: 1 }, duration: -1 }),
-    ],
-    ['loop count', 'ANI_INVALID_NODE', RangeError, () => a.loop(n(), -1)],
-    [
-        'stagger offset',
-        'ANI_INVALID_NODE',
-        RangeError,
-        () => a.stagger([n()], { offset: -1 }),
-    ],
+    ['duration', NODE, RangeError, () => ani.curve({ duration: -1 })],
+    ['bounce', NODE, RangeError, () => ani.spring({ bounce: 1 })],
+    ['loop count', NODE, RangeError, () => ani.loop(step, -1)],
+    ['stagger offset', NODE, RangeError, () => ani.stagger([step], -1)],
     [
         'bezier points',
-        'ANI_INVALID_NODE',
+        NODE,
         RangeError,
-        () => a.timing.bezier({ p2: { x: 2, y: 0 }, p3: { x: 0, y: 0 } }),
+        () =>
+            new BezierTimingFunction({
+                p2: { x: 2, y: 0 },
+                p3: { x: 0, y: 0 },
+            }),
     ],
     [
         'unreachable',
         'ANI_UNREACHABLE_NODE',
         RangeError,
-        () => a.sequence([a.loop(n(), Number.POSITIVE_INFINITY), n()]),
+        () => ani.sequence([ani.loop(step), step]),
     ],
-    [
-        'play shape',
-        'ANI_INVALID_CONFIG',
-        TypeError,
-        () => line().play({ from: { y: 0 } } as never),
-    ],
-    [
-        'play delay',
-        'ANI_INVALID_CONFIG',
-        RangeError,
-        () => line().play({ from: { x: 0 }, delay: -1 }),
-    ],
-    [
-        'seek NaN',
-        'ANI_INVALID_CONFIG',
-        RangeError,
-        () => {
-            const t = line()
-            t.play({ from: { x: 0 } })
-            t.seek(Number.NaN)
-        },
-    ],
-    [
-        'group without count',
-        'ANI_INVALID_CONFIG',
-        RangeError,
-        () => a.rafGroup(n(), { clock: clock() }).play({ from: { x: 0 } }),
-    ],
-    [
-        'unknown state',
-        'ANI_UNKNOWN_STATE',
-        RangeError,
-        () =>
-            a
-                .createStates({
-                    initial: 'idle',
-                    initialValue: { x: 0 },
-                    states: { idle: n() },
-                    clock: clock(),
-                })
-                .transitionTo('nope' as never),
-    ],
-    [
-        'unknown initial state',
-        'ANI_UNKNOWN_STATE',
-        RangeError,
-        () =>
-            a.createStates({
-                initial: 'nope' as never,
-                initialValue: { x: 0 },
-                states: { idle: n() },
-            }),
-    ],
+    ['an unknown key', CONFIG, TypeError, () => value().to({ y: 0 } as never)],
+    ['seek NaN', CONFIG, RangeError, () => value().to(step).seek(Number.NaN)],
     [
         'clock configure',
-        'ANI_INVALID_OPTIONS',
+        OPTIONS,
         RangeError,
-        () => clock().configure({ maxDeltaTime: -1 }),
+        () => createClock().configure({ maxDeltaTime: -1 }),
     ],
     [
         'createClock',
-        'ANI_INVALID_OPTIONS',
+        OPTIONS,
         RangeError,
-        () => a.createClock({ lagThreshold: -1 }),
+        () => createClock({ lagThreshold: -1 }),
     ],
     [
-        'bindAt index',
-        'ANI_INVALID_OPTIONS',
+        'an item there is not',
+        OPTIONS,
         RangeError,
-        () =>
-            a
-                .rafGroup(n(), { clock: clock() })
-                .bindAt(-1, { style: {} } as never),
-    ],
-    [
-        'follow initial',
-        'ANI_INVALID_OPTIONS',
-        RangeError,
-        () => a.follow({ x: Number.NaN }),
+        () => ani.list({ x: 0 }, { count: 1 }).at(1),
     ],
 ]
 
@@ -165,6 +100,7 @@ describe('XERR: every thrown error carries a code', () => {
 const root = fileURLToPath(new URL('../../../../../', import.meta.url))
 const sources = [
     'packages/core/src',
+    'packages/binding/src',
     'packages/react/src',
     'packages/vue/src',
     'packages/solid/src',
@@ -216,9 +152,7 @@ describe('XERR: no uncoded throw is left', () => {
             'ANI_INVALID_NODE',
             'ANI_UNREACHABLE_NODE',
             'ANI_INVALID_CONFIG',
-            'ANI_UNKNOWN_STATE',
             'ANI_INVALID_OPTIONS',
-            'ANI_REMOVED_API',
             'ANI_CODEC_MISMATCH',
             'ANI_SUBSCRIBER_QUARANTINED',
         ]) {

@@ -1,27 +1,23 @@
 // Vue single-file components of the docs, compiled the way a Vue build does (P8 phase E, E-01).
 import * as core from '@freestylejs/ani-core'
-import * as coreNext from '@freestylejs/ani-core/next'
+import * as engine from '@freestylejs/ani-core/engine'
 import * as testing from '@freestylejs/ani-core/testing'
 import * as gesture from '@freestylejs/ani-gesture'
 import * as layout from '@freestylejs/ani-layout'
-import * as layoutNext from '@freestylejs/ani-layout/next'
 import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import type { Modules } from '../../../core/src/__tests__/docs/fence_runner'
 import * as ani from '../index'
-import * as aniNext from '../next/index'
 
 export const MODULES: Modules = {
     vue,
     '@freestylejs/ani-core': core,
-    '@freestylejs/ani-core/next': coreNext,
+    '@freestylejs/ani-core/engine': engine,
     '@freestylejs/ani-core/testing': testing,
     '@freestylejs/ani-vue': ani,
-    '@freestylejs/ani-vue/next': aniNext,
     '@freestylejs/ani-gesture': gesture,
     '@freestylejs/ani-layout': layout,
-    '@freestylejs/ani-layout/next': layoutNext,
 }
 
 /** The component a single-file-component fence defines, compiled the way a Vue build does. */

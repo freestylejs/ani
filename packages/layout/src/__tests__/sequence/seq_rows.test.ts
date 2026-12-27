@@ -655,7 +655,7 @@ describe('oracle independence', () => {
             imports.filter(
                 (p) =>
                     p !== '../oracle' &&
-                    p !== '@freestylejs/ani-core' &&
+                    p !== '@freestylejs/ani-core/adapter' &&
                     p !== './types'
             )
         ).toEqual([])

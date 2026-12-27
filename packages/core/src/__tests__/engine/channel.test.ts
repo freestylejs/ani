@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type ChannelMotion, channel, JUMP, physics } from '~/index'
+import { type ChannelMotion, channel, JUMP } from '~/engine'
+import { physics } from '~/physics'
 
 /**
  * The closed-form channel (ARCHITECTURE §4): legs on its owner's time, a

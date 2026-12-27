@@ -68,7 +68,6 @@ export default defineConfig({
                     functions: 85,
                     lines: 89,
                 },
-                'react/src/ani/**': packageFloor,
                 'react/src/layout/**': {
                     statements: 85,
                     branches: 70,
@@ -97,8 +96,8 @@ export default defineConfig({
             '@freestylejs/ani-core/testing': fileURLToPath(
                 new URL('./packages/core/src/testing/index.ts', import.meta.url)
             ),
-            '@freestylejs/ani-core/next': fileURLToPath(
-                new URL('./packages/core/src/next.ts', import.meta.url)
+            '@freestylejs/ani-core/engine': fileURLToPath(
+                new URL('./packages/core/src/engine/index.ts', import.meta.url)
             ),
             '@freestylejs/ani-core/ani': fileURLToPath(
                 new URL('./packages/core/src/motion/namespace.ts', import.meta.url)
@@ -111,9 +110,6 @@ export default defineConfig({
             ),
             '@freestylejs/ani-svelte': fileURLToPath(
                 new URL('./packages/svelte/src/index.ts', import.meta.url)
-            ),
-            '@freestylejs/ani-codemod': fileURLToPath(
-                new URL('./packages/codemod/src/index.ts', import.meta.url)
             ),
             '@freestylejs/ani-solid/layout': fileURLToPath(
                 new URL('./packages/solid/src/layout/index.ts', import.meta.url)
@@ -130,9 +126,6 @@ export default defineConfig({
             '@freestylejs/ani-react/layout': fileURLToPath(
                 new URL('./packages/react/src/layout/index.ts', import.meta.url)
             ),
-            '@freestylejs/ani-layout/next': fileURLToPath(
-                new URL('./packages/layout/src/next.ts', import.meta.url)
-            ),
             '@freestylejs/ani-layout/adapter': fileURLToPath(
                 new URL('./packages/layout/src/adapter.ts', import.meta.url)
             ),
@@ -148,15 +141,6 @@ export default defineConfig({
             ),
             '@freestylejs/ani-gesture': fileURLToPath(
                 new URL('./packages/gesture/src/index.ts', import.meta.url)
-            ),
-            '@freestylejs/ani-react/next/layout': fileURLToPath(
-                new URL(
-                    './packages/react/src/next/layout/index.ts',
-                    import.meta.url
-                )
-            ),
-            '@freestylejs/ani-react/next': fileURLToPath(
-                new URL('./packages/react/src/next/index.ts', import.meta.url)
             ),
             '@freestylejs/ani-react/gesture': fileURLToPath(
                 new URL('./packages/react/src/gesture/index.ts', import.meta.url)

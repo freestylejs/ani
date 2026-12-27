@@ -6,7 +6,7 @@
 // does not crossfade (diagnostic `focus-in-follower`, development warning
 // ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER); the author moves focus, in the same commit
 // (here from a layout effect), and the crossfade runs.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { useLayoutEffect, useRef } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -14,7 +14,7 @@ import {
     LayoutGroup,
     useLayout,
     usePresence,
-} from '../../next/layout'
+} from '../../layout/index'
 import { type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World

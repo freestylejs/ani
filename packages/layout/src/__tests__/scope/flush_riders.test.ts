@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as feature from '../../feature'
 import type { Box } from '../../geometry'

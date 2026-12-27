@@ -64,7 +64,7 @@ export const PACKAGES: readonly PackedPackage[] = [
             dual('/values', 'values'),
             dual('/testing', 'testing'),
             dual('/adapter', 'adapter'),
-            dual('/next', 'next'),
+            dual('/engine', 'engine'),
             dual('/ani', 'ani'),
         ],
         peers: {},
@@ -73,11 +73,7 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'layout',
         name: '@freestylejs/ani-layout',
-        entries: [
-            dual('', 'index'),
-            dual('/adapter', 'adapter'),
-            dual('/next', 'next'),
-        ],
+        entries: [dual('', 'index'), dual('/adapter', 'adapter')],
         peers: {},
         dev: true,
     },
@@ -88,8 +84,6 @@ export const PACKAGES: readonly PackedPackage[] = [
             dual('', 'index'),
             dual('/layout', 'layout'),
             dual('/gesture', 'gesture'),
-            dual('/next', 'next'),
-            dual('/next/layout', 'next-layout'),
         ],
         peers: { react: '^19.2.1', 'react-dom': '^19.2.1' },
         dev: true,
@@ -104,9 +98,9 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'vue',
         name: '@freestylejs/ani-vue',
-        entries: [dual('', 'index'), dual('/next', 'next')],
+        entries: [dual('', 'index')],
         peers: { vue: '^3.5.24' },
-        dev: true,
+        dev: false,
     },
     {
         dir: 'solid',
@@ -124,21 +118,10 @@ export const PACKAGES: readonly PackedPackage[] = [
     {
         dir: 'svelte',
         name: '@freestylejs/ani-svelte',
-        entries: [dual('', 'index'), dual('/next', 'next')],
+        entries: [dual('', 'index')],
         peers: { svelte: '^5.43.5' },
-        dev: true,
-        cjsFromNode: '22.12.0',
-    },
-    {
-        dir: 'codemod',
-        name: '@freestylejs/ani-codemod',
-        entries: [{ subpath: '', stem: 'index', cjs: false }],
-        peers: {},
-        // an ESM-only CLI with no `require` export: attw's CJSResolvesToESM is
-        // intended here, and this is the only package and rule it is ignored for
-        attwIgnore: ['cjs-resolves-to-esm'],
-        extraStems: ['cli'],
         dev: false,
+        cjsFromNode: '22.12.0',
     },
 ]
 

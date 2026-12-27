@@ -3,8 +3,11 @@
  * radii), top-down. Pure: no DOM, no clock.
  */
 
-import { physics, type Spring } from '@freestylejs/ani-core'
-import { sharedSpring } from '@freestylejs/ani-core/adapter'
+import {
+    physics,
+    type Spring,
+    sharedSpring,
+} from '@freestylejs/ani-core/adapter'
 import {
     type Box,
     carry,

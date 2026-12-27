@@ -1,8 +1,8 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni, useAniEngine } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
-import { useAni, useAniEngine } from '@freestylejs/ani-react/next'
 import { type ReactNode, useCallback, useId, useRef, useState } from 'react'
 import { Glyph, IosDevice } from './device'
 import { type CardElements, StackEngine } from './notifications/stack_engine'

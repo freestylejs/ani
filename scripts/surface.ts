@@ -41,26 +41,21 @@ const entry = (
     snapshot: string
 ): SurfaceEntry => ({ dir, subpath, stem, snapshot: `surface/${snapshot}.txt` })
 
-/** Every public entry of every published package (codemod has no importable surface). */
+/** Every public entry of every published package. */
 export const ENTRIES: readonly SurfaceEntry[] = [
     entry('core', '', 'index', 'core'),
     entry('core', '/values', 'values', 'core-values'),
     entry('core', '/testing', 'testing', 'core-testing'),
     entry('core', '/adapter', 'adapter', 'core-adapter'),
-    entry('core', '/next', 'next', 'core-next'),
+    entry('core', '/engine', 'engine', 'core-engine'),
     entry('core', '/ani', 'ani', 'core-ani'),
     entry('layout', '', 'index', 'layout'),
     entry('layout', '/adapter', 'adapter', 'layout-adapter'),
-    entry('layout', '/next', 'next', 'layout-next'),
     entry('react', '', 'index', 'react'),
     entry('react', '/layout', 'layout', 'react-layout'),
     entry('react', '/gesture', 'gesture', 'react-gesture'),
-    entry('react', '/next', 'next', 'react-next'),
-    entry('react', '/next/layout', 'next-layout', 'react-next-layout'),
     entry('vue', '', 'index', 'vue'),
-    entry('vue', '/next', 'next', 'vue-next'),
     entry('svelte', '', 'index', 'svelte'),
-    entry('svelte', '/next', 'next', 'svelte-next'),
     entry('solid', '', 'index', 'solid'),
     entry('solid', '/layout', 'layout', 'solid-layout'),
     entry('solid', '/gesture', 'gesture', 'solid-gesture'),

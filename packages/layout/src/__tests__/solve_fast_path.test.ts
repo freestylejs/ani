@@ -1,4 +1,4 @@
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
 import {
     type Box,

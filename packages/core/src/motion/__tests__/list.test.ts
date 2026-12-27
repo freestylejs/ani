@@ -1,5 +1,4 @@
 import { describe, it } from 'vitest'
-import * as a from '~/index'
 import { ani } from '..'
 import { bench, box, closed, code, is, line, near, open } from './kit'
 
@@ -126,17 +125,6 @@ describe('ani.list', () => {
     })
 
     it('a stagger is repeated as a whole', () => {
-        const A = bench(),
-            g = a.rafGroup(
-                a.ani({
-                    to: { x: 1 },
-                    duration: 0.2,
-                    timing: a.timing.linear(),
-                }),
-                { clock: A.clock, stagger: 0.1 }
-            )
-        const seen: number[][] = []
-        void g.play({ count: 3, from: { x: 0 }, repeat: 2 } as any)
         const b = bench(),
             l = ani.list({ x: 0 }, { count: 3, clock: b.clock }),
             t = l.to(
@@ -149,18 +137,15 @@ describe('ani.list', () => {
                 )
             )
         near(t.duration, 0.8)
-        for (let i = 0; i < 38; i++) {
-            A.run(0.02)
+        for (let i = 1; i <= 38; i++) {
             b.run(0.02)
-            const o = [0, 1, 2].map((k) => (g as any).valueAt(k)) as {
-                    x: number
-                }[],
-                w = l.value
-            if (!o[0]) break
-            seen.push(w.map((v) => v.x))
-            if (i !== 19) o.forEach((v, k) => near(w[k]!.x, v.x, 1e-6))
+            // where one turn meets the next, both are right
+            if (i === 20) continue
+            const at = (i * 0.02) % 0.4
+            l.value.forEach(({ x }, k) => {
+                near(x, Math.min(1, Math.max(0, (at - 0.1 * k) / 0.2)), 1e-6)
+            })
         }
-        if (seen.length < 30) throw Error('compared nothing')
     })
 
     it('a whole list is set, staggered in, and staggered out backwards in one definition', () => {

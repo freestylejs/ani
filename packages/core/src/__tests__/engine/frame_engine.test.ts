@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type ChannelMotion, channel, FrameEngine, JUMP } from '~/index'
+import { type ChannelMotion, channel, FrameEngine, JUMP } from '~/engine'
 import { createManualClock } from '~/testing'
 
 /**
@@ -219,7 +219,7 @@ describe('dispose stops for good (C-5.6)', () => {
         expect(box.drawn.length).toBe(drawn)
     })
 
-    it('a wake after dispose does nothing and warns once, naming useTimeline (development)', () => {
+    it('a wake after dispose does nothing and warns once, naming useAniEngine (development)', () => {
         const warn = vi
             .spyOn(console, 'warn')
             .mockImplementation(() => undefined)
@@ -233,6 +233,6 @@ describe('dispose stops for good (C-5.6)', () => {
             String(args[0]).includes('ANI_DEV_DISPOSED_USE')
         )
         expect(calls).toHaveLength(1)
-        expect(String(calls[0]![0])).toContain('useTimeline')
+        expect(String(calls[0]![0])).toContain('useAniEngine')
     })
 })

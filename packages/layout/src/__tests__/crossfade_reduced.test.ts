@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { ani } from '@freestylejs/ani-core'
 // H20 (§5.8, §6, §9.4): the two reduced-motion crossfade failures H19 found
 // in S-CARD. `'jump'` must end a pair as a completed fade (lead restored,
 // follower held invisible, inert, radius at the lead's endpoint), and
@@ -86,9 +85,9 @@ function expectBox(actual: Box, expected: Box, label: string): void {
 }
 
 /** A paint-only presence key (outline-offset in px). */
-const LIFT = {
-    lift: (value: number) => ({ key: 'outline-offset', value: `${value}px` }),
-}
+const LIFT = ({ lift }: { lift: number }) => ({
+    outlineOffset: `${lift}px`,
+})
 
 const CARD = { x: 16, y: 176, w: 358, h: 440 } as const
 const SHEET = { x: 0, y: 0, w: 390, h: 844 } as const
@@ -163,10 +162,10 @@ describe('H20 §9.4 jump: a handoff ends as a completed fade', () => {
         const cardPresence = createPresence(
             card,
             {
-                present: { lift: 0 },
-                exit: ani({ to: { lift: 8 }, duration: 0.2 }),
+                enter: { lift: 0 },
+                exit: { lift: 8 },
             },
-            { clock: clock.clock, resolver: LIFT }
+            { clock: clock.clock, render: LIFT }
         )
         group.capture()
         await group.flush()

@@ -1,11 +1,7 @@
 [
     {
         "package": "layout",
-        "fragment": "must be stateless; a stateful timing such as timing.spring cannot be evaluated at an arbitrary time."
-    },
-    {
-        "package": "layout",
-        "fragment": "a spring motion needs a duration > 0 seconds; a timing motion jumps with duration 0."
+        "fragment": "a spring needs a duration > 0 seconds; a curve jumps with duration 0."
     },
     {
         "package": "layout",
@@ -38,10 +34,6 @@
     {
         "package": "react",
         "fragment": "take: no layout scope owns the element. Register it with useLayout first."
-    },
-    {
-        "package": "vue",
-        "fragment": "must be a non-negative integer, received"
     },
     {
         "package": "solid",

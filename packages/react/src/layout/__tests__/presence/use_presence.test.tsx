@@ -5,7 +5,7 @@ import type {
     PresenceContextValue,
 } from '@freestylejs/ani-binding'
 import type { Clock } from '@freestylejs/ani-core'
-import * as a from '@freestylejs/ani-core'
+import { ani, type RunResult } from '@freestylejs/ani-core'
 import type {
     PresenceExitResult,
     PresenceHandle,
@@ -23,12 +23,8 @@ import {
 import { createLoggedManualClock, fakePresenceContext } from './support'
 
 const motion = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 let latest: UsePresenceResult<HTMLElement> | undefined
@@ -355,8 +351,8 @@ describe('usePresence seam', () => {
     })
 
     it('keeps initial style when a stale enter completion resolves after a newer phase', async () => {
-        const first = deferred<a.RunResult>()
-        const second = deferred<a.RunResult>()
+        const first = deferred<RunResult>()
+        const second = deferred<RunResult>()
         const handle = fakeHandle()
         handle.enter = vi
             .fn()
@@ -365,7 +361,7 @@ describe('usePresence seam', () => {
         vi.spyOn(layout, 'createPresence').mockReturnValue(handle)
         const enteringMotion = {
             initial: { opacity: 0 },
-            present: { opacity: 1 },
+            enter: { opacity: 1 },
             exit: motion.exit,
         }
         let style: ReturnType<typeof usePresence>['style']

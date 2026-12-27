@@ -9,7 +9,7 @@
  * independent oracle, so what the showcase shows is what is tested.
  */
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { type GestureEvent, usePan } from '@freestylejs/ani-react/gesture'
 import {
     AnimatePresence,
@@ -18,7 +18,7 @@ import {
     useLayout,
     useLayoutDrive,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,

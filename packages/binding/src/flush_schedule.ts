@@ -1,4 +1,5 @@
-import type { LayoutGroup, LayoutReport } from '@freestylejs/ani-layout'
+import type { LayoutReport } from '@freestylejs/ani-layout'
+import type { EngineGroup } from '@freestylejs/ani-layout/adapter'
 
 /**
  * The phase of one adapter scope's capture/flush cycle (ARCHITECTURE §7.3).
@@ -16,11 +17,11 @@ export type ScopePhase = 'idle' | 'mount-pending' | 'flush-queued' | 'flushing'
 /** What the schedule reads from, and asks of, the scope it runs. */
 export interface ScheduledScope {
     /** The core group, if one exists. */
-    readonly group: LayoutGroup | null
+    readonly group: EngineGroup | null
     /** A render may capture: a participant is registered or the group exists. */
     readonly capturable: boolean
     /** The core group, created if needed. */
-    live(): LayoutGroup
+    live(): EngineGroup
 }
 
 /**

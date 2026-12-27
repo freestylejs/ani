@@ -1,7 +1,13 @@
 /** What a value looks like, and what writes it on an element. */
-import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
-import { formOf, quantize } from '~/style/create_sheet'
+import {
+    devKey,
+    devWarn,
+    noteOwnedWrite,
+    noteWriter,
+    releaseWriter,
+} from '~/dev'
 import { decimal } from '~/style/decimal'
+import { formOf, quantize } from '~/style/keys'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -290,6 +296,7 @@ export class Painter {
             if (sheeted[name] === value) continue
             if (!(name in sheeted)) this.names++
             sheeted[name] = value
+            if (__ANI_DEV__) checkName(this, name, value)
             write(this, name, value)
         }
         if (given === this.names) return
@@ -308,9 +315,21 @@ export class Painter {
     }
 }
 
+/** A key of a value that no style has the name of: only a `render` can ask for one. */
+function checkName({ target }: Painter, name: string, value: unknown): void {
+    if (/^(translate|scale|rotate|skew)[XYZ]$|^skew$/.test(name))
+        devWarn(
+            'ANI_DEV_NOT_A_STYLE',
+            `a render function returned "${name}", which is no CSS property: nothing is drawn. Return \`transform: '${name}(${value})'\`.`,
+            devKey(target, name)
+        )
+}
+
 function write(painter: Painter, name: string, value: unknown): void {
     const { style } = painter
-    if (__ANI_DEV__) noteWriter(painter.target, painter, name)
+    if (__ANI_DEV__) {
+        noteWriter(painter.target, painter, name)
+    }
     // the two nearly every motion writes, each at a store of its own
     if (name === 'transform') style.transform = value
     else if (name === 'opacity') style.opacity = value

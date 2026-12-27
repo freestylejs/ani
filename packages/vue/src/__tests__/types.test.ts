@@ -1,69 +1,37 @@
-import * as a from '@freestylejs/ani-core'
-import {
-    type Follower,
-    type RafGroup,
-    type RafTimeline,
-    rafGroup,
-    rafTimeline,
-} from '@freestylejs/ani-core'
+import type { AniValue } from '@freestylejs/ani-core'
 import { describe, expectTypeOf, it } from 'vitest'
-import type { ComponentPublicInstance, ComputedRef, Ref, StyleValue } from 'vue'
-import {
-    useAni,
-    useAniGroup,
-    useAniRef,
-    useAniStates,
-    useFollow,
-    useTimeline,
-} from '../index'
-
-type G = { x: number }
-const node = a.ani({ to: { x: 1 }, duration: 1 })
-type Element_ = Element | ComponentPublicInstance | null
+import { type ComputedRef, ref } from 'vue'
+import { useAni, useAniEngine, useAniList, useAniValue } from '../index'
 
 // Compile-time contract (checked by `pnpm ts:typecheck`).
 describe('vue public types', () => {
-    it('composables keep the group type end to end', () => {
-        const check = (
-            timelineRef: Ref<RafTimeline<G>>,
-            groupRef: Ref<RafGroup<G>>
-        ) => {
-            const timeline = rafTimeline(node)
-            expectTypeOf(useAni(timeline, { x: 0 })).toEqualTypeOf<
-                readonly [Ref<G>, RafTimeline<G>]
+    it('a value keeps the type of its numbers', () => {
+        const check = () => {
+            const goal = ref({ x: 1 })
+            const card = useAni(
+                { x: 0, y: 0 },
+                { to: goal, parts: { dot: ({ x }) => ({ opacity: x }) } }
+            )
+            expectTypeOf(card).toExtend<AniValue<{ x: number; y: number }>>()
+            card.part('dot')
+            // @ts-expect-error -- no such part
+            card.part('dim')
+            useAni({ x: 0 }, { to: () => ({ x: 1 }) })
+            // @ts-expect-error -- a key it does not have
+            useAni({ x: 0 }, { to: () => ({ z: 1 }) })
+            expectTypeOf(useAniValue(card, (v) => v.x)).toEqualTypeOf<
+                ComputedRef<number>
             >()
-            // a ref of a timeline is accepted too
-            useAni(timelineRef, { x: 0 })
-
-            const bound = useAniRef(timelineRef, { initialValue: { x: 0 } })
-            expectTypeOf(bound.ref).toEqualTypeOf<(el: Element_) => void>()
-            expectTypeOf(bound.style).toEqualTypeOf<
-                ComputedRef<StyleValue | undefined>
-            >()
-
-            const list = useAniGroup(groupRef)
-            expectTypeOf(list.ref(0)).toEqualTypeOf<(el: Element_) => void>()
-            useAniGroup(rafGroup(node))
-
-            const { state, transitionTo, machine } = useAniStates({
-                initial: 'idle',
-                initialValue: { x: 0 },
-                states: { idle: node, active: node },
+            const rows = useAniList((i) => ({ x: i }), {
+                to: () => (i, count) => ({ x: i * count }),
             })
-            expectTypeOf(state.value).toEqualTypeOf<'idle' | 'active'>()
-            expectTypeOf(machine.state()).toEqualTypeOf<'idle' | 'active'>()
-            // @ts-expect-error unknown state
-            transitionTo('missing')
-
-            const { follower } = useFollow({ x: 0 })
-            expectTypeOf(follower).toEqualTypeOf<Follower<{ x: number }>>()
-
-            expectTypeOf(useTimeline(() => timeline)).toEqualTypeOf<
-                RafTimeline<G>
+            expectTypeOf(useAniValue(rows)).toEqualTypeOf<
+                ComputedRef<readonly Readonly<{ x: number }>[]>
             >()
-            // @ts-expect-error the factory must return something disposable
-            useTimeline(() => ({}))
+            expectTypeOf(
+                useAniEngine(() => ({ dispose: () => undefined, a: 1 })).a
+            ).toEqualTypeOf<number>()
         }
-        void check
+        expectTypeOf(check).toBeFunction()
     })
 })

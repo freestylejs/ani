@@ -1,7 +1,7 @@
 'use client'
 
 import { type Clock, createClock } from '@freestylejs/ani-core'
-import { useAniEngine } from '@freestylejs/ani-react/next'
+import { useAniEngine } from '@freestylejs/ani-react'
 import { type ReactNode, useState } from 'react'
 import {
     IosAppFolder,

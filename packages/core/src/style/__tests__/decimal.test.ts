@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { quantize } from '../create_sheet'
 import { decimal } from '../decimal'
+import { quantize } from '../keys'
 
 /** A fixed walk over the numbers: the same ones each run. */
 function* numbers(count: number): Generator<number> {

@@ -1,7 +1,7 @@
 /** One page, written once for React and once for Solid, and what may happen to it. */
 
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 export interface State {
     readonly goal: number

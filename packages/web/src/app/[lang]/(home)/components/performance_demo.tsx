@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import Link from 'fumadocs-core/link'
 import { Loader } from 'lucide-react'
 import { useEffect, useRef } from 'react'

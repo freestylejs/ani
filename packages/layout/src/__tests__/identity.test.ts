@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { isAniError, timing } from '@freestylejs/ani-core'
+import { isAniError } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { containsFlat, flatParent, flatTree } from '../dom'

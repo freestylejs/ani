@@ -1,72 +1,45 @@
 // @vitest-environment node
 
-import * as a from '@freestylejs/ani-core'
-import { rafGroup, rafTimeline } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
-import {
-    useAni,
-    useAniGroup,
-    useAniRef,
-    useAniStates,
-    useFollow,
-    useTimeline,
-    useWaapiFollow,
-} from '../ani'
+import { expect, it } from 'vitest'
+import { useAni, useAniEngine, useAniList, useAniValue } from '../index'
 import { createManualClock } from './clock'
 
-const node = () =>
-    a.ani({ to: { opacity: 1 }, duration: 1, timing: a.timing.linear() })
-
-describe('react SSR', () => {
-    it('renders every hook without window/document and retains no subscriptions', () => {
-        expect(typeof window).toBe('undefined')
-        const m = createManualClock()
-        function C() {
-            const timeline = useTimeline(() =>
-                rafTimeline(node(), { clock: m.clock })
-            )
-            const group = useTimeline(() =>
-                rafGroup(node(), { clock: m.clock })
-            )
-            const [v] = useAni(timeline, { opacity: 0.1 })
-            const single = useAniRef(timeline, {
-                initialValue: { opacity: 0.2 },
-            })
-            const many = useAniGroup(group, { initialValue: { opacity: 0.3 } })
-            const { state, ...states } = useAniStates({
-                initial: 'idle',
-                initialValue: { opacity: 0.4 },
-                states: { idle: node() },
-                clock: m.clock,
-            })
-            const chaser = useFollow({ translateX: 5 }, { clock: m.clock })
-            // C-11.14: inert construction, no Web Animations API on the server
-            const native = useWaapiFollow({ translateY: 7, opacity: 0.6 })
-            return (
-                <main>
-                    <p>{v.opacity}</p>
-                    <i ref={single.ref} style={single.style} />
-                    <b ref={many.ref(0)} style={many.style} />
-                    <u ref={states.ref} style={states.style}>
-                        {state}
-                    </u>
-                    <s ref={chaser.ref} style={chaser.style} />
-                    <em ref={native.ref} style={native.style} />
-                </main>
-            )
-        }
-        const html = renderToString(<C />)
-        expect(html).toContain('<i style="opacity:0.2">')
-        expect(html).toContain('<b style="opacity:0.3">')
-        expect(html).toContain('<u style="opacity:0.4">idle</u>')
-        expect(html).toContain('<s style="transform:translateX(5px)">')
-        expect(html).toContain(
-            '<em style="opacity:0.6;transform:translateY(7px)">'
+it('renders how everything starts without a window, and moves nothing', () => {
+    expect(typeof window).toBe('undefined')
+    const mc = createManualClock()
+    function Page() {
+        const card = useAni(
+            { opacity: 0.25, translateX: 8 },
+            {
+                to: { opacity: 1 },
+                // it asks for no Web Animations API on a server
+                engine: ani.browser,
+                clock: mc.clock,
+            }
         )
-        expect(typeof (globalThis as { Animation?: unknown }).Animation).toBe(
-            'undefined'
+        const rows = useAniList((i) => ({ opacity: i / 10 }), {
+            parts: { bar: ({ opacity }) => ({ width: `${opacity}px` }) },
+            clock: mc.clock,
+        })
+        const shown = useAniValue(card, (v) => v.opacity)
+        useAniEngine(() => ({ dispose: () => undefined }))
+        return (
+            <main>
+                <p ref={card.ref} style={card.style}>
+                    {shown}
+                </p>
+                <i ref={rows.ref(2)} style={rows.style(2)} />
+                <b {...rows.part('bar', 3)} />
+            </main>
         )
-        expect(m.clock.size).toBe(0)
-    })
+    }
+    const html = renderToString(<Page />)
+    expect(html).toContain(
+        '<p style="opacity:0.25;transform:translateX(8px)">0.25</p>'
+    )
+    expect(html).toContain('<i style="opacity:0.2">')
+    expect(html).toContain('<b style="width:0.3px">')
+    expect(mc.clock.size).toBe(0)
 })

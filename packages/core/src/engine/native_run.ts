@@ -1,4 +1,3 @@
-import { SAMPLE_RATE } from '~/ani/waapi/sampling'
 import { createAniError } from '~/error'
 import type { Sheet, SheetStyle, SheetWriter } from './sheet'
 
@@ -10,7 +9,14 @@ declare const __ANI_DEV__: boolean
  */
 export const NATIVE_HORIZON = 10
 
-/** The most a run's first frame advances, in ms: one 60 Hz frame (C-11.7). */
+/**
+ * The sampling step, in seconds: between keyframes the browser interpolates
+ * linearly, so the drawn path is a chain of chords whose error is about
+ * `|x″|·SAMPLE_RATE²/8`. At 1/120 s a 400 px spring of 0.5 s stays within 0.5 px.
+ */
+export const SAMPLE_RATE = 1 / 120
+
+/** The most a run's first frame advances, in ms: one 60 Hz frame (C-5.9). */
 const FIRST_FRAME_MS = 1000 / 60
 
 /** Bisection steps that place a discrete switch: below 1 µs over 10 s. */
@@ -107,7 +113,7 @@ export class NativeRun {
     readonly #horizon: number
     readonly #animations: Animation[] = []
     readonly #clock: Animation
-    /** `performance.now()` at the command: the first frame's origin (C-11.7). */
+    /** `performance.now()` at the command: the first frame's origin (C-5.9). */
     readonly #origin: number
     /** The most the first frame advances, in ms: one frame, or all of it for a chained run. */
     readonly #firstFrame: number
@@ -284,7 +290,7 @@ export class NativeRun {
 
     /**
      * Pauses every animation at τ = 0, so the command's frame shows the
-     * run's start (C-11.4), then writes the declarations the run keeps
+     * run's start (C-5.9), then writes the declarations the run keeps
      * constant: nothing is written for a run that could not activate.
      */
     activate(): void {
@@ -304,7 +310,7 @@ export class NativeRun {
         return start === null ? this.#endedAt : start + this.#horizon * 1000
     }
 
-    /** Starts the run at its first frame (C-11.7) and arms its landing. */
+    /** Starts the run at its first frame (C-5.9) and arms its landing. */
     start(host: NativeRunHost): void {
         this.#host = host
         this.#clock.finished.then(

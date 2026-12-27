@@ -1,12 +1,4 @@
-import type {
-    AnimationClockInterface,
-    AnimationNode,
-    Clock,
-    GroupableRecord,
-    ReducedMotionPolicy,
-    Resolver,
-    RunResult,
-} from '@freestylejs/ani-core'
+import type { Clock, ReducedMotion, RunResult } from '@freestylejs/ani-core'
 import type { LayoutMotion, LayoutOptions, LayoutTimingMotion } from './motion'
 import type { LayoutStatus, SnapReason } from './plan'
 
@@ -73,7 +65,7 @@ export interface LayoutGroupOptions {
     /** Defaults for every participant's `motion`, merged by kind (§5.1). */
     readonly motion?: LayoutMotion
     /** Default: `'jump'`. */
-    readonly reducedMotion?: ReducedMotionPolicy
+    readonly reducedMotion?: ReducedMotion
     /** Px a box must move to animate. Default: 1. */
     readonly threshold?: number
     /** Visible movers per flush; above it the whole flush snaps. Default: 300. */
@@ -240,35 +232,6 @@ export interface PresenceEntry<T> {
     readonly token: number
 }
 
-export interface PresenceMotion<G extends GroupableRecord> {
-    /** Resting values. The exit `from` when no enter ran. Never written on mount. */
-    readonly present: G
-    /** Required exit animation. */
-    readonly exit: AnimationNode<G>
-    /** First-mount enter and re-entry. Default: a fast jump to `present`. */
-    readonly enter?: AnimationNode<G>
-    /** `from` of the first enter. Default: `present`. */
-    readonly initial?: G
-}
-
-export interface PresenceOptions {
-    /**
-     * Drives the motion and exit watchdog (§9.6). Defaults to `defaultClock`
-     * for `createPresence`, or the enclosing group's clock then `defaultClock`
-     * for React `usePresence`. `undefined` is not given, so an optional clock
-     * is forwarded as is (also under `exactOptionalPropertyTypes`).
-     */
-    readonly clock?: AnimationClockInterface | undefined
-    readonly reducedMotion?: ReducedMotionPolicy
-    readonly resolver?: Resolver<Record<string, number>>
-    /**
-     * Exit watchdog limit in seconds of the clock's time (ARCHITECTURE §9.6):
-     * a finite number ≥ 0 or `Infinity` (disables). Default: the exit's
-     * duration + 1 s, or 10 s when it has no finite duration.
-     */
-    readonly maxExit?: number
-}
-
 export type PresenceExitResult =
     | 'exited'
     | 'timeout'
@@ -300,7 +263,7 @@ export interface ViewTransitionOptions {
     /** Timing-only; normally clamped to [0.1, 0.5]s. Reduced-motion caps take priority. */
     readonly motion?: ViewTransitionMotion
     /** Default: 'jump'. A maxDuration of zero also skips the native animation. */
-    readonly reducedMotion?: ReducedMotionPolicy
+    readonly reducedMotion?: ReducedMotion
     readonly clock?: Pick<Clock, 'reducedMotion'>
 }
 

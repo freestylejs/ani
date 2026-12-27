@@ -1,17 +1,17 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
-} from '@freestylejs/ani-layout/next'
-import { useAni } from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-layout'
+import { useAni } from '@freestylejs/ani-react'
 import {
     LayoutGroup,
     useLayout,
     useLayoutDrive,
     useLayoutGroup,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
