@@ -73,6 +73,8 @@ export class Run {
     pose = false
     /** What moves its time in place of the clock. */
     drive: Drive | null = null
+    /** Whether its value has it on the list of those on their way. */
+    place = 0
     answers: Answers | null = null
     /** Its length, once worked out for this start. */
     private length: number | null = null
@@ -256,6 +258,7 @@ export class Run {
     lose(moving: boolean): void {
         if (moving) this.left--
         this.cut = true
+        this.core.leaves(this)
         this.end('interrupted')
     }
 

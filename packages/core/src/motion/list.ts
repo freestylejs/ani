@@ -31,7 +31,7 @@ export class List extends Core {
         if (
             count > items.length &&
             early.size === 0 &&
-            this.runs.length === 0 &&
+            !this.busy &&
             this.listeners.length === 0
         )
             return this.grow(count)
@@ -96,25 +96,7 @@ export class List extends Core {
     /** One item, as a value of its own. */
     at(index: number): unknown {
         this.assertItem(index)
-        const list = this
-        const one = (of: unknown) => (of as readonly unknown[])[index]
-        return {
-            to: (goal: unknown, how?: unknown) => list.to(goal, how, index),
-            timeline: (motion: unknown, how?: unknown) =>
-                list.prepare(motion, how, index),
-            scrub: (motion: unknown, progress: () => number) =>
-                list.prepare(motion, STRAIGHT, index).scrub(progress),
-            set: (values: unknown) => list.set(values, index),
-            get value() {
-                return one(list.value)
-            },
-            get velocity() {
-                return one(list.velocity)
-            },
-            get target() {
-                return one(list.target)
-            },
-        }
+        return new One(this, index)
     }
 
     protected override open(): void {
@@ -153,6 +135,38 @@ export class List extends Core {
             lead.twins.push(item)
             this.paired = true
         }
+    }
+}
+
+/** One item of a list. */
+class One {
+    readonly to: (goal: unknown, how?: unknown) => Run
+    readonly timeline: (motion: unknown, how?: unknown) => Run
+    readonly scrub: (motion: unknown, progress: () => number) => Run
+    readonly set: (values: unknown) => void
+    private readonly list: List
+    private readonly index: number
+
+    constructor(list: List, index: number) {
+        this.list = list
+        this.index = index
+        this.to = (goal, how) => list.to(goal, how, index)
+        this.timeline = (motion, how) => list.prepare(motion, how, index)
+        this.scrub = (motion, progress) =>
+            list.prepare(motion, STRAIGHT, index).scrub(progress)
+        this.set = (values) => list.set(values, index)
+    }
+
+    get value(): unknown {
+        return this.list.valueAt(this.index)
+    }
+
+    get velocity(): unknown {
+        return this.list.velocityAt(this.index)
+    }
+
+    get target(): unknown {
+        return this.list.targetAt(this.index)
     }
 }
 

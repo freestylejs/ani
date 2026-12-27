@@ -60,7 +60,7 @@ const NOTHING: Style = /*@__PURE__*/ Object.freeze({})
 
 /** Whether the items `only` names stand where `asked` says and nothing holds them: most components start like that. */
 function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
-    if (core.runs.length > 0) return false
+    if (core.busy) return false
     const { items, still, seed } = core
     const from = firstOf(only)
     // items that start alike and never moved stand where the first does
