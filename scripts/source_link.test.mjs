@@ -121,6 +121,8 @@ test('no published manifest points at src', () => {
         } catch {
             continue
         }
+        // built into the packages that use it, and never published
+        if (manifest.private === true) continue
         const published = JSON.stringify({
             main: manifest.main,
             module: manifest.module,

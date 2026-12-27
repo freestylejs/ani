@@ -37,14 +37,6 @@ const given = <T extends object>(said: Said<T>): T =>
         DEV || typeof said === 'function' ? read(said) : (said as T)
     )
 
-/** Numbers of `popStyle` are pixels. */
-function popStyle(element: HTMLElement): JSX.CSSProperties {
-    const style: Record<string, string> = {}
-    for (const [key, value] of Object.entries(popStyleOf(element)))
-        style[key] = typeof value === 'number' ? `${value}px` : value
-    return toCssNames(style)
-}
-
 /**
  * How an element inside `AnimatePresence` enters and leaves.
  *
@@ -65,7 +57,6 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
     const group = useContext(LayoutContext)
     const motionNow = () => given(motion) as PresenceMotion
     const optionsNow = () => given(options) as PresenceOptions
-    const moves = motionNow()
     const said = optionsNow()
     resolveMaxExit(said.maxExit, 'usePresence')
 
@@ -73,7 +64,7 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
     const [entering, enter] = createSignal(true, { ownedWrite: true })
     const binding = new PresenceBinding<PresenceMotion, PresenceOptions, E>(
         ENGINE,
-        moves,
+        motionNow(),
         said,
         () => enter(false)
     )
@@ -98,7 +89,7 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
         }
     )
 
-    let entrance: JSX.CSSProperties | null = null
+    let entrance: { readonly token: number; readonly style: JSX.CSSProperties }
     /** What the element of an exit took with it. */
     let popped: { readonly token: number; readonly style: JSX.CSSProperties }
     const style = (): JSX.CSSProperties => {
@@ -108,12 +99,19 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
         if (!now.present && now.popLayout && element) {
             // measured before the page changes, as the element is about to leave it
             if (popped?.token !== now.token)
-                popped = { token: now.token, style: popStyle(element) }
+                popped = {
+                    token: now.token,
+                    style: toCssNames(popStyleOf(element)),
+                }
             return popped.style
         }
         if (!now.willEnter || !entering()) return NOTHING
-        entrance ??= toCssNames(enteringStyle(moves, said))
-        return entrance
+        if (entrance?.token !== now.token)
+            entrance = {
+                token: now.token,
+                style: toCssNames(enteringStyle(motionNow(), optionsNow())),
+            }
+        return entrance.style
     }
     if (DEV) noteStyle(binding, style)
 

@@ -47,7 +47,9 @@ In React, `AnimatePresence` holds on to the children it was given. In Solid a ch
 | `<For each={items()}>` | `<AnimatePresence each={items()}>` |
 | `<For each={items()} keyed={(item) => item.id}>` | `<AnimatePresence each={items()} keyed={(item) => item.id}>` |
 
-Children are given what `<Show>` and `<For>` give theirs.
+Children are given what `<Show>` and `<For>` give theirs: with `keyed`, `when` gives the value as it is; without it, an accessor. An item that is there twice is one child, as a key is in React.
+
+A child that leaves is alive: what it reads of your state is still what the state says now. What it was given as its item stays as it was last given.
 
 ```tsx
 import { AnimatePresence, LayoutGroup, useLayout, usePresence } from "@freestylejs/ani-solid/layout";
@@ -88,7 +90,7 @@ export function List() {
 -   **`onExitComplete(item)`** is told of the item whose child has left.
 -   **`custom`** reaches the children as `usePresence().custom`.
 
-`usePresenceControl()` is for an exit of your own: call `safeToRemove()` when it has ended.
+`usePresenceControl()` is for an exit of your own: call `safeToRemove()` when it has ended. Read it as the exit starts (`const { safeToRemove } = control`): it then ends that exit and no later one.
 
 ### Related
 

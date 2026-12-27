@@ -16,7 +16,7 @@ import {
     useContext,
 } from 'solid-js'
 import { read, type Said, useElement } from '../reading'
-import { ends, LayoutContext } from './context'
+import { beforeNext, ends, LayoutContext } from './context'
 
 export type UseLayoutOptions = LayoutOptions
 
@@ -41,14 +41,18 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
                 if (!ends(context && untrack(context).scope))
                     participant.touch()
                 participant.detach()
-                participant.commit()
+                // after all that go with it
+                queueMicrotask(() => participant.commit())
             }
         },
-        () =>
+        () => {
             participant.render(
                 layoutMotioned(read(options)),
                 context?.() ?? null
-            ),
+            )
+            if (typeof options === 'function')
+                beforeNext(() => participant.touch())
+        },
         () => participant.commit()
     )
 }
@@ -68,7 +72,11 @@ export function useLayoutTrigger(on: Accessor<unknown>): void {
             on()
             // a scope that exists: the nearest group's, or the live implicit roots
             const touched = existingScopes(context?.() ?? null, [])
-            for (const scope of touched) scope.touch()
+            const touch = () => {
+                for (const scope of touched) scope.touch()
+            }
+            touch()
+            beforeNext(touch)
             return touched
         },
         (touched) => {

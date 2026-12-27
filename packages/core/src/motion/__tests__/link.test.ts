@@ -106,6 +106,39 @@ describe('what a component says of a value', () => {
         expect(list.value).toHaveLength(0)
         link.dispose()
     })
+
+    it('parts said after their elements came each draw their own', () => {
+        const b = bench()
+        const link = new Link(ani.value({ x: 2 }, { clock: b.clock }), {}, true)
+        const [one, two] = [box(), box()]
+        link.attach(one as never, 0, 'one')
+        link.attach(two as never, 0, 'two')
+        link.say({
+            parts: {
+                one: ({ x }: { x: number }) => ({ width: `${x}px` }),
+                two: ({ x }: { x: number }) => ({ width: `${x * 10}px` }),
+            },
+        })
+        is([one.style.width, two.style.width], ['2px', '20px'])
+        link.dispose()
+    })
+
+    it('elements beyond the count a list was said to have are items once it has none', async () => {
+        const b = bench()
+        const list = ani.list({ x: 0 }, { clock: b.clock, transition: line(1) })
+        const to = () => ({ x: 1 })
+        const link = new ListLink(list, { to, count: 1 }, true)
+        for (let i = 0; i < 3; i++) link.attach(box() as never, i)
+        link.say({ to, count: 1 })
+        await later()
+        is(list.count, 1)
+        // another function that says the same of the items there were
+        link.say({ to: () => ({ x: 1 }) })
+        is(list.count, 3)
+        b.run(2)
+        is(list.value, [{ x: 1 }, { x: 1 }, { x: 1 }])
+        link.dispose()
+    })
 })
 
 describe('styled', () => {

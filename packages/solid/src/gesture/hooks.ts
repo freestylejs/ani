@@ -18,26 +18,49 @@ import {
     Tap,
     type TapOptions,
 } from '@freestylejs/ani-gesture'
-import { untrack } from 'solid-js'
+import { NotReadyError, untrack } from 'solid-js'
 import { read, type Said, useElement } from '../reading'
 
 function useRecognizer<O extends object, R extends Recognizer<unknown, O>>(
     Kind: new (options: O) => R,
     options: Said<O>
 ): R {
-    const recognizer = new Kind(untrack(() => read(options)))
-    const { attach } = recognizer
-    ;(recognizer as { attach: typeof attach }).attach = useElement(
+    let made: O | null = null
+    let recognizer = null as R | null
+    let thrown: unknown
+    const ref = useElement(
         (element) => {
             attach(element)
             return () => attach(null)
         },
-        () => read(options),
-        (now, first) => {
-            if (!first) recognizer.update(now)
+        () => {
+            try {
+                const now = read(options)
+                if (recognizer === null) {
+                    made = now
+                    recognizer = untrack(() => new Kind(now))
+                }
+                return now
+            } catch (error) {
+                thrown = error
+                throw error
+            }
+        },
+        // they may have changed before the page was there
+        (now) => {
+            if (now !== made) recognizer!.update(now)
+            made = null
         }
     )
-    return recognizer
+    if (recognizer === null) {
+        // options that wait for data are given once it is there
+        if (!(thrown instanceof NotReadyError)) throw thrown
+        recognizer = new Kind({} as O)
+    }
+    const own = recognizer
+    const { attach } = own
+    ;(own as { attach: typeof attach }).attach = ref
+    return own
 }
 
 /** A Pan (G-4.1) for one element: `const pan = usePan({ onChange }); <div ref={pan.attach} />`. */

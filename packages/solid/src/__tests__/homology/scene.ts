@@ -17,6 +17,12 @@ export interface State {
     readonly tab: string | null
     readonly mode: 'sync' | 'popLayout' | 'wait'
     readonly initial: boolean
+    /** Where two shared elements are: before the rest, after it, or nowhere. */
+    readonly place: 0 | 1 | 2
+    /** What draws the rows, and one part of each. */
+    readonly tint: number
+    /** How many rows have a value, where the page says. */
+    readonly count: number | undefined
 }
 
 /** What a page gives whoever plays with it. */
@@ -61,6 +67,21 @@ export const LOOKS = [
         }),
     },
 ]
+/** What the rows look like: as they are, or drawn by functions of the page. */
+export const drawOf = (tint: number) =>
+    tint === 0
+        ? {}
+        : {
+              render: ({ opacity }: { opacity: number }, i: number) => ({
+                  opacity,
+                  left: `${i * tint}px`,
+              }),
+              parts: {
+                  dot: ({ opacity }: { opacity: number }) => ({
+                      width: `${opacity * tint}px`,
+                  }),
+              },
+          }
 export const toOf = (picked: number) => (i: number) => ({
     opacity: i === picked ? 1 : 0.5,
 })
@@ -87,6 +108,9 @@ export const FIRST: State = {
     tab: 'one',
     mode: 'sync',
     initial: false,
+    place: 0,
+    tint: 0,
+    count: undefined,
 }
 
 export type Step =
@@ -119,7 +143,7 @@ export function programOf(seed: number, length: number) {
     const change = (state: State): State => {
         const next: { -readonly [K in keyof State]: State[K] } = { ...state }
         for (let n = 1 + below(3); n > 0; n--) {
-            const what = below(10)
+            const what = below(13)
             if (what === 0) next.goal = below(GOALS.length)
             else if (what === 1) next.way = below(WAYS.length)
             else if (what === 2) next.look = below(LOOKS.length)
@@ -129,12 +153,18 @@ export function programOf(seed: number, length: number) {
             else if (what === 6) next.items = items()
             else if (what === 7) next.tall = pick([...KEYS, null])
             else if (what === 8) next.custom = below(3)
-            else next.tab = pick(['one', 'two', null])
+            else if (what === 9) next.tab = pick(['one', 'two', null])
+            else if (what === 10) next.place = pick([0, 1, 2] as const)
+            // a page that draws its rows goes on to: React gives a part made again the style of before
+            else if (what === 11) next.tint = state.tint && 1 + below(2)
+            else next.count = pick([undefined, 1, 3, 4, 6])
         }
+        // React itself writes the style of an element that has no value to draw it
+        if (next.tint > 0 && (next.count ?? 4) < 4) next.count = undefined
         return next
     }
     const first: State = {
-        ...change(FIRST),
+        ...change({ ...FIRST, tint: below(3) }),
         mode: pick(['sync', 'popLayout', 'wait']),
         initial: random() < 0.5,
     }
@@ -148,8 +178,9 @@ export function programOf(seed: number, length: number) {
         } else if (what < 0.85)
             steps.push({
                 kind: 'frames',
-                count: 1 + below(12),
-                dt: pick([16, 50, 100]),
+                count: (1 + below(12)) * pick([1, 3, 6]),
+                // a clock learns how long a frame of the page is, from frames only one of them may have
+                dt: 16,
             })
         else if (what < 0.89)
             steps.push({ kind: 'card', goal: { opacity: random() } })
@@ -199,6 +230,26 @@ function boxOf(element: HTMLElement): DOMRect {
 
 export function layOut(): () => void {
     const { prototype } = HTMLElement
+    // what a browser says of transforms, without which nothing is moved by layout
+    const computed = window.getComputedStyle
+    const shimmed = (element: Element) => {
+        const style = computed.call(window, element)
+        const read = style.getPropertyValue
+        const { translate, scale, transform } = (element as HTMLElement).style
+        for (const [name, value] of Object.entries({
+            transform: transform || 'none',
+            transformOrigin: '0px 0px',
+            translate: translate || 'none',
+            scale: scale || 'none',
+            rotate: 'none',
+            getPropertyValue: (name: string) =>
+                name.endsWith('-radius') ? '0px' : read.call(style, name),
+        }))
+            Object.defineProperty(style, name, { configurable: true, value })
+        return style
+    }
+    window.getComputedStyle = shimmed
+    globalThis.getComputedStyle = shimmed
     const before = Object.getOwnPropertyDescriptor(
         Element.prototype,
         'getBoundingClientRect'
@@ -219,6 +270,8 @@ export function layOut(): () => void {
     sized('offsetWidth', () => 100)
     sized('offsetHeight', (el) => (el.dataset.tall === 'true' ? 50 : 20))
     return () => {
+        window.getComputedStyle = computed
+        globalThis.getComputedStyle = computed
         delete (prototype as Partial<HTMLElement>).getBoundingClientRect
         Object.defineProperty(
             Element.prototype,

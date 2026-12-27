@@ -1,6 +1,6 @@
 # Solid API
 
-The adapter of Solid 2 is the one of React, name by name: `@freestylejs/ani-solid` is `@freestylejs/ani-react/next`, `/gesture` is `/gesture`, `/layout` is `/next/layout`. `__tests__/homology` holds it to that: the names are compared, and random programs are played by the same page in both, which must show the same elements with the same styles after every step.
+The adapter of Solid 2 is the one of React, name by name: `@freestylejs/ani-solid` is `@freestylejs/ani-react/next`, `/gesture` is `/gesture`, `/layout` is `/next/layout`. `__tests__/homology` holds it to that: the names are compared, and random programs are played by the same page in both, which must show the same elements with the same styles after every step. The page has a value with parts, a list with a count and drawing functions, layout with shared elements in a nested group, presence in all three modes, and `update` and `finish` of a group. `tests/browser/cases/solid.ts` does the same in a browser.
 
 ## What is said in another way
 
@@ -16,11 +16,16 @@ A component of React runs again; one of Solid runs once. Everything below follow
 | Every render of a `LayoutGroup` or a `useLayout` looks at the page before it changes. | `<LayoutGroup on={state()}>`, `useLayoutTrigger(() => state())` or options that read it say what moves elements. Elements that come or go, and children of `AnimatePresence`, are seen without it. |
 | `AnimatePresence` holds on to the children it was given. | It makes them, as `<Show>` and `<For>` do: `when` with `keyed`, or `each` with `keyed`. |
 | `onExitComplete(key)` | `onExitComplete(item)` |
+| A child that leaves is the element that was rendered last. | It is alive, and reads what your state says now; its item stays as it was last given. |
+| `usePresence().style` says where the element is at every render. | It says how the element enters, and is `{}` once it is at rest: the engine writes the element. |
+| `UseLayoutOptions<E>` has the element's type for `ref`. | `UseLayoutOptions` has no `ref`, and `useLayout<E>()` has the type. |
+| `AnimatePresenceProps` | `AnimatePresenceProps<T>`, by the type of an item. |
 
 ## Ownership and timing
 
 - What a hook makes ends with the component. An element that goes before its component does lets go of its value, its gesture and its place in the layout as it leaves the page.
 - Options are asked for before the page changes, so layout sees where elements were. What they say is done after it has changed.
+- Options that wait for data (`async` memos) do not hold the component: the value is there with `initial`, and goes where they say once the data has come. `engine`, `clock`, `tolerance` and `reducedMotion` are read before that; a function that brings one of them late throws `ANI_INVALID_OPTIONS`.
 - On a server a hook gives the `style` everything starts with, and nothing moves. A page that Solid takes over goes on from there.
 
 ## `useAni`
@@ -36,7 +41,7 @@ function useAni<const I extends Initial, P extends string = never>(
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement }
 ```
 
-An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §14.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock` and `tolerance` are read once.
+An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §14.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
 
 ## `useAniList`
 

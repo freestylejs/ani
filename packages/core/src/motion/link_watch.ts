@@ -49,9 +49,10 @@ export function watchLooks(
         // one that moves what it draws is no reason to ask it again
         if (!asking && !core.disposed) asks()
     }
-    return (said = link.said) => {
+    return (next) => {
+        const said = next ?? link.said
         // items the component is about to let go are not drawn
-        const { count = Infinity } = said as { readonly count?: number }
+        const { count = Infinity } = (next ?? {}) as { readonly count?: number }
         const length = Math.min(core.items.length, count)
         asking = true
         if (

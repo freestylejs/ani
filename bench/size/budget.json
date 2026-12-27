@@ -178,42 +178,42 @@
     },
     "motion-solid": {
         "measured": {
-            "gzip": 19014,
-            "brotli": 17306
+            "gzip": 19572,
+            "brotli": 17818
         },
         "budget": {
-            "gzip": 19585,
-            "brotli": 17826
+            "gzip": 20160,
+            "brotli": 18353
         }
     },
     "motion-solid-all": {
         "measured": {
-            "gzip": 32202,
-            "brotli": 28606
+            "gzip": 32746,
+            "brotli": 29125
         },
         "budget": {
-            "gzip": 33169,
-            "brotli": 29465
+            "gzip": 33729,
+            "brotli": 29999
         }
     },
     "motion-solid-layout": {
         "measured": {
-            "gzip": 75581,
-            "brotli": 66660
+            "gzip": 75830,
+            "brotli": 66979
         },
         "budget": {
-            "gzip": 77849,
-            "brotli": 68660
+            "gzip": 78105,
+            "brotli": 68989
         }
     },
     "solid-gesture": {
         "measured": {
-            "gzip": 9983,
-            "brotli": 8994
+            "gzip": 10056,
+            "brotli": 9061
         },
         "budget": {
-            "gzip": 10283,
-            "brotli": 9264
+            "gzip": 10358,
+            "brotli": 9333
         }
     }
 }

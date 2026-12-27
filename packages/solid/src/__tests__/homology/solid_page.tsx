@@ -1,7 +1,13 @@
 /** @jsxImportSource @solidjs/web */
 import { render } from '@solidjs/web'
 import { createSignal, For, Show } from 'solid-js'
-import { type AniElement, useAni, useAniList, useAniValue } from '../../index'
+import {
+    type AniElement,
+    type AniItems,
+    useAni,
+    useAniList,
+    useAniValue,
+} from '../../index'
 import {
     AnimatePresence,
     LayoutGroup,
@@ -11,6 +17,7 @@ import {
 } from '../../layout'
 import { act } from '../act'
 import {
+    drawOf,
     FADE,
     GOALS,
     LOOKS,
@@ -39,6 +46,22 @@ function Row(props: {
         >
             {`${props.name} ${row.isPresent} ${String(row.custom)}`}
         </li>
+    )
+}
+
+function One(props: { name: string }) {
+    return <li ref={useLayout({ layoutId: props.name })}>{props.name}</li>
+}
+
+/** In a group of its own: its names are not the page's. */
+function Shared(props: { is: boolean }) {
+    return (
+        <LayoutGroup id="shared" transition={SOFT}>
+            <Show when={props.is}>
+                <One name="a" />
+                <One name="b" />
+            </Show>
+        </LayoutGroup>
     )
 }
 
@@ -80,8 +103,10 @@ function Page(props: PageProps) {
             to: toOf(props.state.picked),
             transition: WAYS[props.state.way]!,
             clock,
+            count: props.state.count,
+            ...(drawOf(props.state.tint) as object),
         })
-    )
+    ) as unknown as AniItems<'dot'>
     handles.list = rows as never
     return (
         <LayoutGroup
@@ -96,10 +121,15 @@ function Page(props: PageProps) {
                 <b {...card.part('dim')} />
             </Show>
             <For each={each(props.state.rows)}>
-                {(i) => <i ref={rows.ref(i)} style={rows.style(i)} />}
+                {(i) => (
+                    <i ref={rows.ref(i)} style={rows.style(i)}>
+                        <u {...rows.part('dot', i)} />
+                    </i>
+                )}
             </For>
             <Group handles={handles} />
             <ul>
+                <Shared is={props.state.place === 0} />
                 <AnimatePresence
                     each={rowsOf(props.state)}
                     keyed={(row) => row.name}
@@ -116,6 +146,7 @@ function Page(props: PageProps) {
                         />
                     )}
                 </AnimatePresence>
+                <Shared is={props.state.place === 1} />
             </ul>
             <AnimatePresence
                 when={props.state.tab}
@@ -123,7 +154,7 @@ function Page(props: PageProps) {
                 mode="wait"
                 onExitComplete={(name) => handles.log.push(name)}
             >
-                {(name) => <Tab name={name()} clock={clock} />}
+                {(name) => <Tab name={name} clock={clock} />}
             </AnimatePresence>
         </LayoutGroup>
     )

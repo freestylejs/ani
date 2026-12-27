@@ -42,5 +42,9 @@
     {
         "package": "vue",
         "fragment": "must be a non-negative integer, received"
+    },
+    {
+        "package": "solid",
+        "fragment": "is read as the component is made, and these options waited for data then."
     }
 ]

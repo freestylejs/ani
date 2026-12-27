@@ -67,6 +67,10 @@ export class PresenceList<T> {
     get entries(): readonly PresenceEntry<T>[] {
         return this.#entries
     }
+    /** For a render that may never be shown: what it worked out is taken back. */
+    set entries(entries: readonly PresenceEntry<T>[]) {
+        this.#entries = entries
+    }
 
     /** The children are `rawPairs`; `entries` are those of the render before. */
     render(

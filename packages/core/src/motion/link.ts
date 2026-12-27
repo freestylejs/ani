@@ -203,7 +203,7 @@ export class Link implements ComponentLink {
                 face.drawer = this.drawerOf(name, given)
                 for (const { painters, shape } of this.core.items)
                     for (const painter of painters)
-                        if (painter.render === null)
+                        if (painter.render === null && painter.part === name)
                             dress(painter, face.drawer, shape)
             }
         }
@@ -336,6 +336,7 @@ export class Link implements ComponentLink {
         // a component that comes back attaches its elements before it has a new value
         if (core.disposed) return () => undefined
         const painter = core.hang(index, target, this.face(name).drawer)
+        painter.part = name
         return () => core.unbind(painter)
     }
 

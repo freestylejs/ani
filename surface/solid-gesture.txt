@@ -13,6 +13,7 @@ type PointerKind = 'touch' | 'pen' | 'mouse';
 type Rotation = Rotation$1;
 interface RotationEvent extends GestureEvent { readonly rotation: number; readonly turn: number; readonly rotationVelocity: number; readonly focal: Point; }
 interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
+type Said<T> = T | Accessor<T>;
 type Tap = Tap$1;
 interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 function useLongPress(options?: Said<LongPressOptions> | undefined): LongPress
@@ -21,4 +22,3 @@ function usePinch(options?: Said<PinchOptions> | undefined): Pinch
 function useRotation(options?: Said<RotationOptions> | undefined): Rotation
 function useTap(options?: Said<TapOptions> | undefined): Tap
 type Velocity = Point;
-reached type Said<T> = T | Accessor<T>;

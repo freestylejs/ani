@@ -9,7 +9,7 @@ const CONTROL_MAX_EXIT = 10
 
 export interface PresenceControl {
     readonly isPresent: boolean
-    /** Of the exit there is as it is read: one that was turned back ends no later one. */
+    /** Of the exit there is as it is read, or of the one that comes: one that was turned back ends no later one. */
     readonly safeToRemove: () => void
 }
 
@@ -83,8 +83,10 @@ export function usePresenceControl(
             return context?.().present ?? true
         },
         get safeToRemove() {
-            const token = context ? untrack(context).token : 0
+            const now = context && untrack(context)
+            const read = now && !now.present ? now.token : null
             return () => {
+                const token = read ?? (context ? untrack(context).token : 0)
                 if (exit?.token === token) exit.watchdog.disarm()
                 report(token)
             }

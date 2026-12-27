@@ -28,7 +28,10 @@ export class ListLink extends Link {
     override say(said: SaidOfList, asked?: Asked): void {
         const { list } = this
         this.count = said.count
-        if (!list.disposed && said.count !== undefined) this.fit(said.count)
+        const { counts } = this
+        // elements that came while the component said fewer are items once it says no more
+        if (!list.disposed && (said.count !== undefined || counts > list.count))
+            this.fit(counts)
         super.say(said, asked)
     }
 
@@ -92,6 +95,7 @@ export class ListLink extends Link {
             list.resize(index + 1)
         this.recount()
         const painter = list.hang(index, target, this.face(name).drawer)
+        painter.part = name
         let attached = true
         return () => {
             if (!attached) return

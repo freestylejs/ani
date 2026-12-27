@@ -16,7 +16,7 @@ import {
     untrack,
     useContext,
 } from 'solid-js'
-import { LayoutContext, PresenceContext } from './context'
+import { beforeNext, LayoutContext, PresenceContext } from './context'
 
 interface AnyPresenceProps<T> {
     /** Default false: first-render children do not enter. */
@@ -34,9 +34,15 @@ interface AnyPresenceProps<T> {
 /** One child, there while `when` says something: as in `<Show>`. */
 export interface PresenceShowProps<T> extends AnyPresenceProps<T> {
     readonly when: T | undefined | null | false
-    /** Another value is another child: the one before leaves. */
-    readonly keyed?: boolean | undefined
+    readonly keyed?: false | undefined
     readonly children: JSX.Element | ((item: Accessor<T>) => JSX.Element)
+}
+
+/** Another value is another child: the one before leaves. */
+export interface PresenceKeyedShowProps<T> extends AnyPresenceProps<T> {
+    readonly when: T | undefined | null | false
+    readonly keyed: true
+    readonly children: JSX.Element | ((item: T) => JSX.Element)
 }
 
 /** A child an item: as in `<For>`. */
@@ -58,6 +64,7 @@ export interface PresenceKeyedForProps<T> extends AnyPresenceProps<T> {
 
 export type AnimatePresenceProps<T> =
     | PresenceShowProps<T>
+    | PresenceKeyedShowProps<T>
     | PresenceForProps<T>
     | PresenceKeyedForProps<T>
 
@@ -87,6 +94,9 @@ const sameContext = (
  * `<For>` do: `<AnimatePresence><Show>` would find them gone already.
  */
 export function AnimatePresence<T>(props: PresenceShowProps<T>): JSX.Element
+export function AnimatePresence<T>(
+    props: PresenceKeyedShowProps<T>
+): JSX.Element
 export function AnimatePresence<T>(props: PresenceForProps<T>): JSX.Element
 export function AnimatePresence<T>(props: PresenceKeyedForProps<T>): JSX.Element
 export function AnimatePresence<T>(
@@ -100,8 +110,13 @@ export function AnimatePresence<T>(
     /** The items, and where each is, or was as it left. */
     const items = new Map<PresenceKey, T>()
     const places = new Map<PresenceKey, number>()
+    /** Those the page shows: a change that waits for data is worked out from them again. */
+    let current: readonly PresenceEntry<T>[] = []
     const list = new PresenceList<T>(
-        () => leave(undefined),
+        (next) => {
+            current = next
+            leave(undefined)
+        },
         (key) => {
             const item = items.get(key) as T
             items.delete(key)
@@ -131,10 +146,15 @@ export function AnimatePresence<T>(
         })
         const { mode, initial } = props
         // as React does: a render that changed the entries is rendered again
-        for (;;) {
-            const { entries } = list
+        let entries = current
+        for (let i = 0; ; i++) {
             const next = list.render(entries, now, mode, initial)
-            if (next.entries === entries) return next
+            if (next.entries !== entries && i < 9) {
+                entries = next.entries
+                continue
+            }
+            list.entries = current
+            return next
         }
     })
 
@@ -143,11 +163,17 @@ export function AnimatePresence<T>(
             const now = rendered()
             // the before-boxes of the scopes its children live in (§4.1)
             const touched = existingScopes(layout?.() ?? null, list.documents)
-            for (const scope of touched) scope.touch()
+            const touch = () => {
+                for (const scope of touched) scope.touch()
+            }
+            touch()
+            beforeNext(touch)
             return { now, touched }
         },
         ({ now: { entries, waiting }, touched }) => {
             for (const scope of touched) scope.commit()
+            current = entries
+            list.entries = entries
             list.commit(entries)
             list.shown()
             if (!waiting) list.settled(entries)
@@ -173,11 +199,13 @@ export function AnimatePresence<T>(
             get children() {
                 return untrack(() => {
                     const { children } = props
-                    if (typeof children !== 'function') return children
+                    // as `<Show>` tells a function from an element that changes
+                    if (typeof children !== 'function' || children.length === 0)
+                        return children as JSX.Element
                     if ('when' in props)
-                        return (children as (item: Accessor<T>) => JSX.Element)(
-                            item
-                        )
+                        return (
+                            children as (item: T | Accessor<T>) => JSX.Element
+                        )(props.keyed ? item() : item)
                     const { key } = entry()
                     const index = (): number => {
                         rendered()

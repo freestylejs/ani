@@ -1,8 +1,10 @@
+export type { Said } from '../reading'
 export {
     AnimatePresence,
     type AnimatePresenceProps,
     type PresenceForProps,
     type PresenceKeyedForProps,
+    type PresenceKeyedShowProps,
     type PresenceShowProps,
 } from './animate_presence'
 export { LayoutGroup, type LayoutGroupProps } from './layout_group'

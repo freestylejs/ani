@@ -21,7 +21,7 @@ import {
     untrack,
     useContext,
 } from 'solid-js'
-import { LayoutContext, ownScope } from './context'
+import { beforeNext, LayoutContext, ownScope } from './context'
 import { moving } from './moving'
 
 /** Every option may also be `undefined` (the default), as props are. */
@@ -92,7 +92,6 @@ export function LayoutGroup(props: LayoutGroupProps): JSX.Element {
     }
     const first = untrack(scopeProps)
     const owned = parent === null ? new OwnedScope(first) : null
-    if (parent) warnNested(props, first)
     const scope = owned?.scope ?? untrack(parent!).scope
 
     const context = createMemo(
@@ -115,7 +114,11 @@ export function LayoutGroup(props: LayoutGroupProps): JSX.Element {
             context()
             const said = scopeProps()
             owned?.render(said)
-            if (hasDOM()) scope.touch()
+            if (parent) warnNested(props, said)
+            if (hasDOM()) {
+                scope.touch()
+                beforeNext(() => scope.touch())
+            }
             return said
         },
         (said) => {

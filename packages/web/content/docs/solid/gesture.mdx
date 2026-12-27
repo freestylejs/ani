@@ -3,7 +3,7 @@ title: Gestures
 description: Pan, Tap, LongPress, Pinch and Rotation on an element of a Solid component.
 ---
 
-`@freestylejs/ani-solid/gesture` has one hook a recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`. Each makes one instance of [`@freestylejs/ani-gesture`](/en/docs/reference/gesture) and gives it back. `ref={pan.attach}` binds it. When the element goes, the press it had ends with `onCancel`.
+`@freestylejs/ani-solid/gesture` has one hook a recognizer: `usePan`, `useTap`, `useLongPress`, `usePinch`, `useRotation`. Each makes one instance of [`@freestylejs/ani-gesture`](/en/docs/reference/gesture) and gives it back. `ref={pan.attach}` binds it. When the element goes, a gesture that had begun ends with `onCancel`, and a press that was not one yet with `onFail`.
 
 ### Example
 

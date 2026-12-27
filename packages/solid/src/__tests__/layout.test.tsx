@@ -248,7 +248,7 @@ describe('AnimatePresence', () => {
                         )
                         return (
                             <li ref={page.ref} style={page.style}>
-                                {tab()}
+                                {tab}
                             </li>
                         )
                     }}

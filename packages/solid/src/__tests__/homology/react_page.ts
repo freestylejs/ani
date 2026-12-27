@@ -1,5 +1,6 @@
 import {
     type AniElement,
+    type AniItems,
     useAni,
     useAniList,
     useAniValue,
@@ -15,6 +16,7 @@ import { act, createElement as h, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
+    drawOf,
     FADE,
     GOALS,
     LOOKS,
@@ -58,6 +60,20 @@ function Row({
     )
 }
 
+function One({ name }: { name: string }) {
+    return h('li', { ref: useLayout({ layoutId: name }) }, name)
+}
+
+/** In a group of its own: its names are not the page's. */
+function Shared({ is }: { is: boolean }): ReactNode {
+    return h(
+        LayoutGroup,
+        { id: 'shared', transition: SOFT } as never,
+        is ? h(One, { name: 'a' }) : null,
+        is ? h(One, { name: 'b' }) : null
+    )
+}
+
 function Tab({ name, clock }: { name: string; clock: PageProps['clock'] }) {
     const tab = usePresence(SLIDE, { transition: SOFT, clock })
     return h(
@@ -92,7 +108,9 @@ function Page({ state, clock, handles }: PageProps): ReactNode {
         to: toOf(state.picked),
         transition: WAYS[state.way]!,
         clock,
-    })
+        count: state.count,
+        ...(drawOf(state.tint) as object),
+    }) as unknown as AniItems<'dot'>
     handles.list = rows as never
     return h(
         LayoutGroup,
@@ -100,12 +118,17 @@ function Page({ state, clock, handles }: PageProps): ReactNode {
         h('div', { ref: card.ref, style: card.style }, String(half)),
         state.shown ? h('b', card.part('dim')) : null,
         ...each(state.rows).map((i) =>
-            h('i', { key: i, ref: rows.ref(i), style: rows.style(i) })
+            h(
+                'i',
+                { key: i, ref: rows.ref(i), style: rows.style(i) },
+                h('u', rows.part('dot', i))
+            )
         ),
         h(Group, { key: 'group', handles }),
         h(
             'ul',
             { key: 'list' },
+            h(Shared, { key: 'before', is: state.place === 0 }),
             h(
                 AnimatePresence,
                 {
@@ -117,7 +140,8 @@ function Page({ state, clock, handles }: PageProps): ReactNode {
                 rowsOf(state).map((row) =>
                     h(Row, { key: row.name, ...row, clock })
                 )
-            )
+            ),
+            h(Shared, { key: 'after', is: state.place === 1 })
         ),
         h(
             AnimatePresence,

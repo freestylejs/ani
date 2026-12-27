@@ -40,6 +40,8 @@ describe('public api surface', () => {
             'MAX_SETTLE',
             'SETTLE_POSITION',
             'SETTLE_SPEED',
+            'askItems',
+            'behind',
             'createAniError',
             'createStyleSheet',
             'createTimelineController',

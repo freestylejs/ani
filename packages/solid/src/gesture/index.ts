@@ -31,4 +31,5 @@ export type Pan = GesturePan
 export type Pinch = GesturePinch
 export type Rotation = GestureRotation
 export type Tap = GestureTap
+export type { Said } from '../reading'
 export { useLongPress, usePan, usePinch, useRotation, useTap } from './hooks'

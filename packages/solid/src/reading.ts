@@ -44,7 +44,7 @@ interface Given {
 export function useElement<E extends Element, T>(
     attach: (element: E) => () => void,
     asks: () => T,
-    says: (now: T, first: boolean) => void
+    says: (now: T) => void
 ): (element: E | null) => void {
     let given: Given | null = null
     let shown: Given | null = null
@@ -77,8 +77,8 @@ export function useElement<E extends Element, T>(
         },
         ({ now }) => {
             if (given !== shown) show(given!)
-            says(now, first)
             first = false
+            says(now)
         }
     )
     onCleanup(left)

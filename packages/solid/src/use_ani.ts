@@ -3,6 +3,7 @@ import {
     askItems,
     behind,
     type ComponentLink,
+    createAniError,
     type Initial,
     Link,
     ListLink,
@@ -30,9 +31,12 @@ import {
     NotReadyError,
     type Owner,
     onCleanup,
+    onSettled,
+    runWithOwner,
     untrack,
 } from 'solid-js'
 import { toCssNames } from './css'
+import { DEV } from './env'
 import { read, type Said, whenGone } from './reading'
 
 /** Shows a value on the element it is given. */
@@ -93,12 +97,43 @@ const ignore = (): void => undefined
  */
 function stays(goal: unknown): boolean {
     if (typeof goal !== 'object' || goal === null) return goal === undefined
+    // many components go to one goal
+    if (goal === stayed) return true
     if (Object.getPrototypeOf(goal) !== Object.prototype || $PROXY in goal)
         return false
-    for (const key in goal)
-        if (typeof (goal as Record<string, unknown>)[key] === 'object')
-            return false
+    for (const key in goal) {
+        const { get, value } = Object.getOwnPropertyDescriptor(goal, key) ?? {}
+        // a getter may answer something else, and an array be a store's
+        if (get !== undefined || typeof value === 'object') return false
+    }
+    stayed = goal
     return true
+}
+/** The last goal that stays. */
+let stayed: object | null = null
+
+/** The options that are read once, as the value is made. */
+const ONCE = ['engine', 'clock', 'tolerance', 'reducedMotion'] as const
+
+/** Only them, of options of which others wait for data. */
+function onceOf<O extends object>(options: Said<O>): O {
+    const given: Record<string, unknown> = {}
+    for (const name of ONCE)
+        given[name] = (options as Record<string, unknown>)[name]
+    return given as O
+}
+
+/** The value was made while its options waited for data. */
+function late(options: object): void {
+    const name = ONCE.find((one) => one in options)
+    if (name !== undefined)
+        throw createAniError(
+            TypeError,
+            'ANI_INVALID_OPTIONS',
+            DEV
+                ? `\`${name}\` is read as the component is made, and these options waited for data then. Read the data in \`to\` alone: \`{ ${name}, get to() { return ... } }\`.`
+                : ''
+        )
 }
 
 /** Something to say of a change that no signal says. */
@@ -126,11 +161,25 @@ function useLinked<O extends object>(
     /** The page is as the items are. */
     let ready = !each
     let failed = false
+    /** What the options threw before there was a value. */
+    let thrown: unknown
+    let early = false
     createEffect(
         () => {
             again?.[0]()
-            const now = read(options)
-            const own = (link ??= untrack(() => make(now)))
+            let now: O
+            try {
+                now = read(options)
+                link ??= untrack(() => make(now))
+            } catch (error) {
+                thrown = error
+                throw error
+            }
+            const own = link
+            if (early) {
+                early = false
+                late(now)
+            }
             const { to, transition, render, parts, count }: SaidOfAny = now
             const said = { to, transition, render, parts, count }
             if (!ready) return { said, goes: null, look: drawn }
@@ -167,14 +216,21 @@ function useLinked<O extends object>(
                     again![1](undefined)
                     return
                 }
+                // items that go are drawn as this says, once more
+                if (each) link!.commits(said)
                 link!.say(said, goes)
                 if (look === drawn) return
                 drawn = look
                 link!.redraw()
             })
     )
-    // what the options throw, or wait for, is the component's to throw
-    const made = (link ??= untrack(() => make(read(options))))
+    if (link === null) {
+        if (!(thrown instanceof NotReadyError)) throw thrown
+        // they wait for data, and the component does not: they are said once it is there
+        early = typeof options === 'function'
+        link = untrack(() => make(early ? ({} as O) : onceOf(options)))
+    }
+    const made = link as ComponentLink
     onCleanup(() => made.dispose())
     if (!each) return { link: made, moved: ignore }
 
@@ -228,27 +284,55 @@ function refOf(
         shown = element
         show(typeof index === 'function' ? untrack(index) : index)
         const maker = getOwner()
-        // a `ref` that was read elsewhere, and is given an element here
+        // a `ref` that was read elsewhere, and is given an element here: it goes with what
+        // made it, which can be watched only once the page has changed
         if (maker !== null && maker !== owner)
-            queueMicrotask(() =>
-                whenGone(maker, () => {
-                    if (shown === element) left()
-                })
+            runWithOwner(null, () =>
+                onSettled(() =>
+                    whenGone(maker, () => {
+                        if (shown === element) left()
+                    })
+                )
             )
     }
 }
 
-/** An element made again starts from where the value is by then. */
-const styleOf = (
+const freshStyle = (
+    link: ComponentLink,
+    at: number,
+    name?: string
+): JSX.CSSProperties => untrack(() => toCssNames(styleNow(link, at, name)))
+
+interface Styled {
+    readonly link: ComponentLink
+    readonly at: number
+    readonly name: string | undefined
+    readonly style: JSX.CSSProperties
+    readonly next: Styled | undefined
+}
+const STYLED = /*@__PURE__*/ new WeakMap<Owner, Styled>()
+
+/**
+ * An element made again starts from where the value is by then. One that is
+ * there is said the same each time: the engine writes it, and a change that
+ * waited for data would write where the value was.
+ */
+function styleOf(
     link: ComponentLink,
     index: ItemIndex,
     name?: string
-): JSX.CSSProperties =>
-    untrack(() =>
-        toCssNames(
-            styleNow(link, typeof index === 'function' ? index() : index, name)
-        )
-    )
+): JSX.CSSProperties {
+    const at = typeof index === 'function' ? untrack(index) : index
+    const reader = getOwner()
+    const known = reader === null ? undefined : STYLED.get(reader)
+    for (let one = known; one !== undefined; one = one.next)
+        if (one.link === link && one.at === at && one.name === name)
+            return one.style
+    const style = freshStyle(link, at, name)
+    if (reader !== null)
+        STYLED.set(reader, { link, at, name, style, next: known })
+    return style
+}
 
 const elementOf = (
     link: ComponentLink,
@@ -264,13 +348,23 @@ const elementOf = (
 })
 
 const LINK = /*@__PURE__*/ Symbol()
+const READER = /*@__PURE__*/ Symbol()
+const SEEN = /*@__PURE__*/ Symbol()
 interface Linked {
     [LINK]: ComponentLink
+    /** Who read the style last, and what it was given: a value has one element of its own. */
+    [READER]: Owner | null
+    [SEEN]: JSX.CSSProperties
 }
 /** One getter for every value: with one each, no two would be alike to the engine that runs them. */
 const STYLE = {
     get(this: Linked): JSX.CSSProperties {
-        return styleOf(this[LINK], 0)
+        const reader = getOwner()
+        if (reader === null || reader !== this[READER]) {
+            this[SEEN] = freshStyle(this[LINK], 0)
+            this[READER] = reader
+        }
+        return this[SEEN]
     },
 }
 
@@ -303,6 +397,7 @@ export function useAni<const I extends Initial, P extends string = never>(
     }
     // one by one: an engine makes the object faster than by a copy
     made[LINK] = link
+    made[READER] = null
     made.ref = refOf(link, home, 0)
     Object.defineProperty(made, 'style', STYLE)
     made.part = (name) => elementOf(link, home, 0, name)
