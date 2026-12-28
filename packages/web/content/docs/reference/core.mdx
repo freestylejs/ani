@@ -264,7 +264,7 @@ type Status = 'IDLE' | 'PLAYING';
 *type* · `import type { Style } from '@freestylejs/ani-core'`
 
 ```text
-type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: 'is no style: write it in `transform`' | undefined; };
+type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: NoStyle | undefined; };
 ```
 
 ## `Timeline`

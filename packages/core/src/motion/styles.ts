@@ -6,16 +6,8 @@
 import type { PLAIN_NAMES } from '~/style/keys'
 
 /** The names of CSS, as `element.style` has them. */
-type CssName = Exclude<
-    {
-        [K in keyof CSSStyleDeclaration]: K extends string
-            ? CSSStyleDeclaration[K] extends string
-                ? K
-                : never
-            : never
-    }[keyof CSSStyleDeclaration],
-    'cssText'
->
+type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>
+type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never }[keyof T]
 type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never
 type StyleName = CssName | Prefixed<CssName>
 type CustomName = `--${string}`
@@ -77,10 +69,9 @@ export type Style = {
 } & {
     readonly [K in NumberName | CustomName]?: string | number | undefined
 } & {
-    readonly [K in FunctionName]?:
-        | 'is no style: write it in `transform`'
-        | undefined
+    readonly [K in FunctionName]?: NoStyle | undefined
 }
+type NoStyle = 'is no style: write it in `transform`'
 
 /** What a render function returned that is no style. Names worked out as it runs are nobody's to tell. */
 export type OnlyStyles<S> = string extends keyof S

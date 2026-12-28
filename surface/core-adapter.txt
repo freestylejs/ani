@@ -57,7 +57,7 @@ reached interface AniValue<G> extends AniBrowserValue<G, Timeline>, Scrubbable<G
 reached type Axis = 'X' | 'Y' | 'Z';
 reached interface Coord { x: number; y: number; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
-reached type CssName = Exclude<{ [K in keyof CSSStyleDeclaration]: K extends string ? CSSStyleDeclaration[K] extends string ? K : never : never; }[keyof CSSStyleDeclaration], 'cssText'>;
+reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
 reached type CustomName = `--${string}`;
 reached type Drawer<V, S> = (value: Readonly<V>, index: number) => S & OnlyStyles<S>;
 reached type Drawer = Render | null;
@@ -77,6 +77,7 @@ reached interface Live<V> { readonly value: V; readonly target: V; readonly velo
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
+reached type NoStyle = 'is no style: write it in `transform`';
 reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached function perceptual(t: number, duration: number): number;
@@ -91,9 +92,10 @@ reached type Side = 'Top' | 'Right' | 'Bottom' | 'Left';
 reached type Speed<G> = { readonly [K in keyof G]?: G[K] extends number ? number : readonly number[]; };
 reached function spring(options: SpringOptions): Spring;
 reached type Status = 'IDLE' | 'PLAYING';
-reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: 'is no style: write it in `transform`' | undefined; };
+reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: NoStyle | undefined; };
 reached type StyleName = CssName | Prefixed<CssName>;
 reached interface Target { readonly style: object; }
+reached type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never; }[keyof T];
 reached interface Timeline extends Playback { scrub(progress: () => number): this; }
 reached type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
 reached type TransformName = FunctionName | 'translate' | 'scale' | 'rotate';

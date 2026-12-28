@@ -86,9 +86,8 @@ function drawn(element: HTMLElement, phone: boolean): void {
         { engine: phone ? undefined : ani.browser }
     )
     either.to({ x: 1 }).pause().play()
-    ani.keyframes(ani.sequence([ani.set({ x: 0 }), { x: 1 }]), ({ x }) => ({
-        opacity: x,
-    }))
+    const motion = ani.sequence([ani.set({ x: 0 }), { x: 1 }])
+    ani.keyframes(motion, ({ x }) => ({ opacity: x }))
 }
 
 function undrawn(element: HTMLElement, phone: boolean): void {

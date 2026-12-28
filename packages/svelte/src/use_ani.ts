@@ -167,13 +167,14 @@ function asksOf(
     stops: (() => void)[]
 ): void {
     let failed = false
-    const { said, again } = storeOf((now): Now | Failed => {
+    const tried = (now: readonly unknown[]): Now | Failed => {
         try {
             return ask(now)
         } catch (error) {
             return { error }
         }
-    }, given)
+    }
+    const { said, again } = storeOf(tried, given)
     link.again = again
     stops.push(
         said.subscribe((now) => {
@@ -214,19 +215,19 @@ function follow(
         const given = [to, transition, count]
         if (given.some((one) => typeof one === 'function'))
             asksOf(link, ask, given, stops)
-        else
+        else {
+            const all = stores.derived(given.map(readableOf), (now) => now)
             stops.push(
-                stores
-                    .derived(given.map(readableOf), (now) => now)
-                    .subscribe((now) => {
-                        const go = () => {
-                            const { said, goes } = ask(now)
-                            link.say(said, goes)
-                        }
-                        link.again = go
-                        go()
-                    })
+                all.subscribe((now) => {
+                    const go = () => {
+                        const { said, goes } = ask(now)
+                        link.say(said, goes)
+                    }
+                    link.again = go
+                    go()
+                })
             )
+        }
         if (render !== undefined || parts !== undefined) {
             let look = (): void => undefined
             const changed = watchLooks(link, () => look())

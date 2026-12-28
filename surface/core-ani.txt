@@ -33,7 +33,7 @@ reached type Axis = 'X' | 'Y' | 'Z';
 reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
 reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
-reached type CssName = Exclude<{ [K in keyof CSSStyleDeclaration]: K extends string ? CSSStyleDeclaration[K] extends string ? K : never : never; }[keyof CSSStyleDeclaration], 'cssText'>;
+reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
 reached type Curve = (progress: number) => number;
 reached type CustomName = `--${string}`;
 reached type Drawable<G, T> = [Undrawn<G>] extends [never] ? T : NeedsRender<Undrawn<G>>;
@@ -60,6 +60,7 @@ reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
+reached type NoStyle = 'is no style: write it in `transform`';
 reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
@@ -77,9 +78,10 @@ reached type Side = 'Top' | 'Right' | 'Bottom' | 'Left';
 reached type Speed<G> = { readonly [K in keyof G]?: G[K] extends number ? number : readonly number[]; };
 reached type Status = 'IDLE' | 'PLAYING';
 reached type Step = Leaf | object;
-reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: 'is no style: write it in `transform`' | undefined; };
+reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: NoStyle | undefined; };
 reached type StyleName = CssName | Prefixed<CssName>;
 reached interface Target { readonly style: object; }
+reached type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never; }[keyof T];
 reached interface Timeline extends Playback { scrub(progress: () => number): this; }
 reached type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
 reached interface Tolerance { readonly position?: number; readonly speed?: number; }
