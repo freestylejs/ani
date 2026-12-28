@@ -89,22 +89,21 @@ export type OnlyStyles<S> = string extends keyof S
 
 type IsAny<T> = 0 extends 1 & T ? true : false
 /** The keys of a value that are no styles by their own name: only a render function can draw them. */
-export type Undrawn<G> =
-    IsAny<G> extends true
-        ? never
-        : string extends keyof G
-          ? never
-          : {
-                [K in keyof G]-?: G[K] extends number
-                    ? K extends NumberName | TransformName | CustomName
-                        ? never
-                        : K
-                    : G[K] extends string
-                      ? K extends StyleName | CustomName
-                          ? never
-                          : K
+export type Undrawn<G> = IsAny<G> extends true
+    ? never
+    : string extends keyof G
+      ? never
+      : {
+            [K in keyof G]-?: G[K] extends number
+                ? K extends NumberName | TransformName | CustomName
+                    ? never
+                    : K
+                : G[K] extends string
+                  ? K extends StyleName | CustomName
+                      ? never
                       : K
-            }[keyof G]
+                  : K
+        }[keyof G]
 
 /** What stands in place of a value whose keys are no styles, where nobody says how to draw them. */
 export interface NeedsRender<K> {
