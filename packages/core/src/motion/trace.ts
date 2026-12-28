@@ -361,8 +361,8 @@ function boundsOf(shape: Shape): Bounds {
     const most = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     let least: number[] | null = null
     for (const { name, parts } of declarations) {
+        // an integer is drawn as the nearest one
         for (const { lane, close, steps } of parts)
-            // an integer is drawn as the nearest one
             limits[lane] = steps === 1 ? 0.5 : limitOf(close, name)
         const opaque = name === 'opacity'
         if (!opaque && !UPWARD.test(name)) continue
