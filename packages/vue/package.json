@@ -38,7 +38,7 @@
     },
     "peerDependencies": {
         "@freestylejs/ani-core": "^2.0.0",
-        "vue": ">=3.0.0"
+        "vue": ">=3.2.0"
     },
     "devDependencies": {
         "@freestylejs/ani-core": "workspace:^",
