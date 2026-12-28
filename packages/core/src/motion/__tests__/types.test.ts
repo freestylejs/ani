@@ -45,7 +45,7 @@ function taken(state: State, element: HTMLElement): void {
 
 /** A key a style has the name of is drawn as it is; any other by a render function. */
 function drawn(element: HTMLElement, phone: boolean): void {
-    ani.value({
+    const numbers = ani.value({
         opacity: 0,
         translateY: 8,
         scale: 1,
@@ -54,12 +54,14 @@ function drawn(element: HTMLElement, phone: boolean): void {
         zIndex: 1,
         WebkitLineClamp: 2,
         '--progress': 0,
-    }).bind(element)
-    ani.value({
+    })
+    numbers.bind(element)
+    const texts = ani.value({
         color: ani.color('red'),
         width: ani.length('50%'),
         '--accent': ani.color('red'),
-    }).bind(element)
+    })
+    texts.bind(element)
     const data = ani.value({ x: 0, p: [0, 0] })
     data.scrub({ x: 1 }, () => 0.5)
     data.bind(element, ({ x }) => ({
@@ -68,9 +70,10 @@ function drawn(element: HTMLElement, phone: boolean): void {
         rotate: `${x}deg`,
         '--x': x,
     }))
-    data.bind(element, ({ x }) =>
-        x > 1 ? { opacity: x } : { opacity: 1, width: 'auto' }
-    )
+    data.bind(element, ({ x }) => {
+        if (x > 1) return { opacity: x }
+        return { opacity: 1, width: 'auto' }
+    })
     ani.list({ opacity: 0 }).bind([element])
     ani.list({ x: 0 }).bind([element], ({ x }, i) => ({ opacity: x * i }))
     /** Whoever hands a render function on need not know the keys. */

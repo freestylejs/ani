@@ -216,7 +216,7 @@ type Offset = number | ((index: number, count: number) => number);
 *interface* · `import type { Options } from '@freestylejs/ani-core'`
 
 ```text
-interface Options<G, E extends Engine | undefined = Engine | undefined> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
+interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
 ```
 
 ## `Playback`

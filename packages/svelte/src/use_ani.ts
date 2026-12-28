@@ -109,14 +109,13 @@ function storeOf<T>(
     const asked = stores.writable({})
     const again = () => asked.set({})
     const { toStore, fromStore } = stores as Partial<typeof stores>
-    if (toStore === undefined || fromStore === undefined)
+    if (toStore === undefined || fromStore === undefined) {
+        const all = [asked, ...given.map(readableOf)]
         return {
-            said: stores.derived(
-                [asked, ...given.map(readableOf)],
-                ([, ...now]) => read(now)
-            ),
+            said: stores.derived(all, (now) => read(now.slice(1))),
             again,
         }
+    }
     const turn = fromStore(asked)
     const told = given.map((one) =>
         isReadable(one) ? fromStore(one) : { current: one }

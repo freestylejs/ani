@@ -70,7 +70,7 @@ function length(value: string): AniText
 *function* · `import { list } from '@freestylejs/ani-core/ani'`
 
 ```text
-function list<const I extends Initial, E extends Engine | undefined = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
+function list<const I extends Initial, E extends On = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
 ```
 
 ## `loop`
@@ -136,5 +136,5 @@ function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: T
 *function* · `import { value } from '@freestylejs/ani-core/ani'`
 
 ```text
-function value<const I extends Initial, E extends Engine | undefined = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
+function value<const I extends Initial, E extends On = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 ```

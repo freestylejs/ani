@@ -65,12 +65,9 @@ describe('errors, promises and lifetimes', () => {
     })
 
     it('an array of numbers drawn as a style says how to draw it', () => {
-        code(
-            () =>
-                // @ts-expect-error: an array is no style
-                ani.value({ c: [1, 2] }, { clock: bench().clock }).bind(box()),
-            'ANI_INVALID_OPTIONS'
-        )
+        const value = ani.value({ c: [1, 2] }, { clock: bench().clock })
+        // @ts-expect-error: an array is no style
+        code(() => value.bind(box()), 'ANI_INVALID_OPTIONS')
     })
 
     it('a definition written again on every render is the same target', () => {

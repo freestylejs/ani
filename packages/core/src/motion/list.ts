@@ -1,11 +1,11 @@
-import { Core, type CoreOptions, type Engine, unstyledError } from './core'
+import { Core, type CoreOptions, unstyledError } from './core'
 import { fail, report, shown } from './fault'
 import { STRAIGHT } from './how'
 import { alike } from './lane'
 import type { Painter, Render, Target } from './look'
 import type { Run } from './run'
 import type { Item } from './shape'
-import type { Initial, ListOn, Options, ValuesOf } from './types'
+import type { Initial, ListOn, On, Options, ValuesOf } from './types'
 
 declare const __ANI_DEV__: boolean
 
@@ -187,10 +187,7 @@ const movesLike = (a: Item, b: Item): boolean =>
     a.lanes.every((lane, i) => alike(lane, b.lanes[i]!))
 
 /** Values that move by one definition, each in its turn. */
-export function list<
-    const I extends Initial,
-    E extends Engine | undefined = undefined,
->(
+export function list<const I extends Initial, E extends On = undefined>(
     initial: I | ((index: number) => I),
     options: Options<ValuesOf<I>, E> & { readonly count?: number } = {}
 ): ListOn<E, ValuesOf<I>> {

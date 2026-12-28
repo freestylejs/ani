@@ -27,7 +27,7 @@ function isAniError(value: unknown): value is Error & { code: AniErrorCode; docs
 interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 type Offset = number | ((index: number, count: number) => number);
-interface Options<G, E extends Engine | undefined = Engine | undefined> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
+interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
 interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 interface ReducedMotionSource { readonly matches: boolean; }
@@ -56,6 +56,7 @@ reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<S
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NoStyle = 'is no style: write it in `transform`';
 reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
+reached type On = Engine | undefined;
 reached type OnlyStyles<S> = string extends keyof S ? unknown : { readonly [K in Exclude<keyof S, keyof Style>]: 'is no style'; };
 reached const PLAIN_NAMES: readonly ["animationIterationCount", "aspectRatio", "borderImageOutset", "borderImageSlice", "borderImageWidth", "columnCount", "columns", "fillOpacity", "flex", "flexGrow", "flexShrink", "floodOpacity", "fontWeight", "gridArea", "gridColumn", "gridColumnEnd", "gridColumnStart", "gridRow", "gridRowEnd", "gridRowStart", "lineClamp", "lineHeight", "opacity", "order", "orphans", "scale", "stopOpacity", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "strokeOpacity", "strokeWidth", "tabSize", "WebkitLineClamp", "widows", "zIndex", "zoom"]
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;

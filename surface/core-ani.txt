@@ -7,7 +7,7 @@ function delay<const S extends Step>(wait: number, motion: S & Fits<S, Leaf | An
 function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Frames
 function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
 function length(value: string): AniText
-function list<const I extends Initial, E extends Engine | undefined = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
+function list<const I extends Initial, E extends On = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
 function loop<const S extends Step>(motion: S & Fits<S, Leaf | AnyMotion>, times?: number | undefined): Whole<S, Moves<S>>
 function parallel<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
 function sequence<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
@@ -17,7 +17,7 @@ function stagger<const C extends readonly Step[]>(motions: C & AllFit<C>, offset
 function stagger<const S extends object>(motion: (index: number, count: number) => S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
 function stagger<const S extends object>(motion: S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
 function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: Transition | undefined): Whole<T, Moves<T>>
-function value<const I extends Initial, E extends Engine | undefined = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
+function value<const I extends Initial, E extends On = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 reached type All<C extends readonly unknown[]> = { [I in keyof C]: (value: Moves<C[I]>) => void; }[number] extends (value: infer V) => void ? V : never;
 reached type AllFit<C extends readonly unknown[]> = { readonly [I in keyof C]: Fits<C[I]>; };
 reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
@@ -64,8 +64,9 @@ reached type NoStyle = 'is no style: write it in `transform`';
 reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
+reached type On = Engine | undefined;
 reached type OnlyStyles<S> = string extends keyof S ? unknown : { readonly [K in Exclude<keyof S, keyof Style>]: 'is no style'; };
-reached interface Options<G, E extends Engine | undefined = Engine | undefined> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
+reached interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
 reached const PLAIN_NAMES: readonly ["animationIterationCount", "aspectRatio", "borderImageOutset", "borderImageSlice", "borderImageWidth", "columnCount", "columns", "fillOpacity", "flex", "flexGrow", "flexShrink", "floodOpacity", "fontWeight", "gridArea", "gridColumn", "gridColumnEnd", "gridColumnStart", "gridRow", "gridRowEnd", "gridRowStart", "lineClamp", "lineHeight", "opacity", "order", "orphans", "scale", "stopOpacity", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "strokeOpacity", "strokeWidth", "tabSize", "WebkitLineClamp", "widows", "zIndex", "zoom"]
 reached interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;

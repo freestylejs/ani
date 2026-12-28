@@ -45,8 +45,10 @@ export interface Tolerance {
     readonly speed?: number
 }
 
-/** `E`: the engine, or `undefined` for the clock. It decides whether the value can be scrubbed. */
-export interface Options<G, E extends Engine | undefined = Engine | undefined> {
+/** What draws: an engine, or `undefined` for the clock. It decides whether a value can be scrubbed. */
+export type On = Engine | undefined
+
+export interface Options<G, E extends On = On> {
     /** How it moves where a motion does not say. */
     readonly transition?: Transition | undefined
     /** `ani.browser`: the browser draws. Without it, every frame of the clock does. */
