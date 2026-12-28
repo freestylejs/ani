@@ -76,6 +76,7 @@ describe('presence import graph', () => {
             '../context',
             '../env',
             '@freestylejs/ani-binding',
+            '@freestylejs/ani-core',
             '@freestylejs/ani-core/adapter',
             '@freestylejs/ani-layout',
             '@freestylejs/ani-layout/adapter',

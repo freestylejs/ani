@@ -41,19 +41,19 @@ function useAni<const I extends Initial, P extends string = never>(
 ): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement }
 ```
 
-An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §6.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once.
+An `ani.value` with `ref`, `style` and `part(name)` (core `ARCHITECTURE.md` §6.6). `to`, `transition`, `render` and `parts` follow what they read; `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once. The signature is shortened: without a `render`, `ref` and `style` are there only where every key is a style; what `render` and `parts` return is held against the names of CSS; and with `engine: ani.browser` there is no `scrub`.
 
 ## `useAniList`
 
 ```ts
 import type { AniList } from '@freestylejs/ani-core'
 import type { Initial, ValuesOf } from '@freestylejs/ani-core/adapter'
-import type { AniItems, Said, UseAniListOptions } from '@freestylejs/ani-solid'
+import type { AniItems, AniParts, Said, UseAniListOptions } from '@freestylejs/ani-solid'
 
 function useAniList<const I extends Initial, P extends string = never>(
   initial: I | ((index: number) => I),
   options?: Said<UseAniListOptions<ValuesOf<I>, P>>
-): AniList<ValuesOf<I>> & AniItems<P>
+): AniList<ValuesOf<I>> & AniItems & AniParts<P>
 ```
 
 An `ani.list` with an item for each element. A function of the index is asked once the elements of a change are there, and only for the items there are.
