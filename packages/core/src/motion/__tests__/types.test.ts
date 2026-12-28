@@ -81,10 +81,11 @@ function drawn(element: HTMLElement, phone: boolean): void {
         value.bind({ style: {} }, render)
     }
     show(data, ({ x }) => ({ opacity: x }))
-    ani.value({ x: 0 }, { engine: phone ? undefined : ani.browser })
-        .to({ x: 1 })
-        .pause()
-        .play()
+    const either = ani.value(
+        { x: 0 },
+        { engine: phone ? undefined : ani.browser }
+    )
+    either.to({ x: 1 }).pause().play()
     ani.keyframes(ani.sequence([ani.set({ x: 0 }), { x: 1 }]), ({ x }) => ({
         opacity: x,
     }))
@@ -121,11 +122,12 @@ function undrawn(element: HTMLElement, phone: boolean): void {
     native.scrub({ x: 1 }, () => 1)
     // @ts-expect-error
     native.to({ x: 1 }).scrub(() => 1)
-    // @ts-expect-error: it may be the browser that draws
-    ani.value({ x: 0 }, { engine: phone ? ani.browser : undefined }).scrub(
-        { x: 1 },
-        () => 1
+    const either = ani.value(
+        { x: 0 },
+        { engine: phone ? ani.browser : undefined }
     )
+    // @ts-expect-error: it may be the browser that draws
+    either.scrub({ x: 1 }, () => 1)
     const row = ani.list({ x: 0 }, { engine: ani.browser }).at(0)
     // @ts-expect-error
     row.scrub({ x: 1 }, () => 1)

@@ -369,6 +369,8 @@ interface Linked {
     [READER]: Owner | null
     [SEEN]: JSX.CSSProperties
 }
+type Items = AniItems & AniParts<string>
+
 /** One getter for every value: with one each, no two would be alike to the engine that runs them. */
 const STYLE = {
     get(this: Linked): JSX.CSSProperties {
@@ -457,8 +459,7 @@ export function useAniList<
     )
     const home = getOwner()
     const made = link.core as {
-        -readonly [K in keyof (AniItems & AniParts<string>)]: (AniItems &
-            AniParts<string>)[K]
+        -readonly [K in keyof Items]: Items[K]
     }
     made.ref = (index) => refOf(link, home, index, undefined, moved)
     made.style = (index) => styleOf(link, index)
