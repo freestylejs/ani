@@ -119,7 +119,7 @@ function drawnAgain(value: object): void
 *interface* · `import type { Draws } from '@freestylejs/ani-core/adapter'`
 
 ```text
-interface Draws<V, R, S> { readonly render?: ((value: Readonly<V>, index: number) => R & OnlyStyles<R>) | undefined; readonly parts?: { readonly [K in keyof S]: ((value: Readonly<V>, index: number) => S[K] & OnlyStyles<S[K]>) | undefined; } | undefined; }
+interface Draws<V, R, S> { readonly render?: Drawer<V, R> | undefined; readonly parts?: Drawers<V, S> | undefined; }
 ```
 
 ## `endOf`

@@ -105,7 +105,7 @@ interface Live<V> {
     readonly disposed: boolean
 }
 
-interface Movable<G, T extends Playback> {
+interface Movable<G, T> {
     /** Goes there from wherever it is, however fast it moves: `timeline(...).play()`. */
     to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T
     /** The same motion, not playing yet. */
@@ -119,7 +119,7 @@ interface Scrubbable<G> {
 }
 
 /** A value the browser draws, from `ani.value` with `engine: ani.browser`. No input can scrub it. */
-export interface AniBrowserValue<G, T extends Playback = Playback>
+export interface AniBrowserValue<G, T = Playback>
     extends Live<Readonly<G>>,
         Movable<G, T> {
     /** The speed of each key, per second. */
@@ -138,9 +138,15 @@ export interface AniValue<G>
     extends AniBrowserValue<G, Timeline>,
         Scrubbable<G> {}
 
+type Rows<G> = readonly Readonly<G>[]
+/** What draws an item, held against the names of CSS one by one: `S` is what it returns. */
+type Drawer<V, S> = (value: Readonly<V>, index: number) => S & OnlyStyles<S>
+type Drawers<V, S> = {
+    readonly [K in keyof S]: Drawer<V, S[K]> | undefined
+}
+
 /** Values the browser draws, from `ani.list` with `engine: ani.browser`. No input can scrub them. */
-export interface AniBrowserList<G, T extends Playback = Playback>
-    extends Live<readonly Readonly<G>[]> {
+export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
     readonly velocity: readonly Required<Speed<G>>[]
     readonly count: number
     to(
@@ -160,18 +166,14 @@ export interface AniBrowserList<G, T extends Playback = Playback>
     /** Draws on elements in order, as the function says; the list grows to them. */
     bind<S extends Style>(
         targets: ArrayLike<Target>,
-        render:
-            | ((value: Readonly<G>, index: number) => S & OnlyStyles<S>)
-            | undefined
+        render: Drawer<G, S> | undefined
     ): () => void
     /** Draws on elements in order, each key as the style of its name; the list grows to them. */
     bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void
     bindAt<S extends Style>(
         index: number,
         target: Target,
-        render:
-            | ((value: Readonly<G>, index: number) => S & OnlyStyles<S>)
-            | undefined
+        render: Drawer<G, S> | undefined
     ): () => void
     bindAt(
         this: Drawable<G, unknown>,
@@ -214,21 +216,10 @@ export interface Shown<V, P extends string = never> {
     readonly parts?: { readonly [K in P]?: Draw<V> | undefined } | undefined
 }
 
-/** What a component draws, held against the names of CSS one by one: `R` is what `render` returns, `S` what each of `parts` does. */
+/** What a component draws: `R` is what `render` returns, `S` what each of `parts` does. */
 export interface Draws<V, R, S> {
-    readonly render?:
-        | ((value: Readonly<V>, index: number) => R & OnlyStyles<R>)
-        | undefined
-    readonly parts?:
-        | {
-              readonly [K in keyof S]:
-                  | ((
-                        value: Readonly<V>,
-                        index: number
-                    ) => S[K] & OnlyStyles<S[K]>)
-                  | undefined
-          }
-        | undefined
+    readonly render?: Drawer<V, R> | undefined
+    readonly parts?: Drawers<V, S> | undefined
 }
 
 /**

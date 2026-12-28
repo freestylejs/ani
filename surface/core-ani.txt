@@ -20,8 +20,8 @@ function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: T
 function value<const I extends Initial, E extends Engine | undefined = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 reached type All<C extends readonly unknown[]> = { [I in keyof C]: (value: Moves<C[I]>) => void; }[number] extends (value: infer V) => void ? V : never;
 reached type AllFit<C extends readonly unknown[]> = { readonly [I in keyof C]: Fits<C[I]>; };
-reached interface AniBrowserList<G, T extends Playback = Playback> extends Live<readonly Readonly<G>[]> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: ((value: Readonly<G>, index: number) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: ((value: Readonly<G>, index: number) => S & OnlyStyles<S>) | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
-reached interface AniBrowserValue<G, T extends Playback = Playback> extends Live<Readonly<G>>, Movable<G, T> { readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; }
+reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
+reached interface AniBrowserValue<G, T = Playback> extends Live<Readonly<G>>, Movable<G, T> { readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; }
 reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; }
 reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
 reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
@@ -37,6 +37,7 @@ reached type CssName = Exclude<{ [K in keyof CSSStyleDeclaration]: K extends str
 reached type Curve = (progress: number) => number;
 reached type CustomName = `--${string}`;
 reached type Drawable<G, T> = [Undrawn<G>] extends [never] ? T : NeedsRender<Undrawn<G>>;
+reached type Drawer<V, S> = (value: Readonly<V>, index: number) => S & OnlyStyles<S>;
 reached type Drawing = Readonly<Record<string, string | number>>;
 reached type Each<V> = V | ((index: number, count: number) => V);
 reached interface EachMotion<V> { readonly [EACH]: (value: V) => void; }
@@ -56,7 +57,7 @@ reached type LengthName = Uncapitalize<Extent | Side> | `${'min' | 'max'}${Exten
 reached type ListOn<E, G> = [E] extends [undefined] ? AniList<G> : AniBrowserList<G>;
 reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
-reached interface Movable<G, T extends Playback> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
+reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
@@ -69,6 +70,7 @@ reached interface Playback { readonly time: number; readonly duration: number; r
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;
 reached type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 reached type Result<S> = Whole<S, Moves<S>>;
+reached type Rows<G> = readonly Readonly<G>[];
 reached type RunResult = 'ended' | 'interrupted' | 'disposed';
 reached interface Scrubbable<G> { scrub(motion: Goal<G>, progress: () => number): Timeline; }
 reached type Side = 'Top' | 'Right' | 'Bottom' | 'Left';
