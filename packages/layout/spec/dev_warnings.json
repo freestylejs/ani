@@ -12,12 +12,6 @@
         "fragments": ["was used after dispose()"]
     },
     {
-        "code": "ANI_DEV_NOT_A_STYLE",
-        "package": "core",
-        "subject": "the element and the name",
-        "fragments": ["which is no CSS property: nothing is drawn."]
-    },
-    {
         "code": "ANI_DEV_LAYOUT_UNCAPTURED",
         "package": "layout",
         "subject": "participant",

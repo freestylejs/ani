@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { announceSeeds, propertyRuns } from '~/__tests__/property/helpers'
-import { ani, type Motion, type Timeline } from '..'
+import { ani, type Motion, type Playback, type Timeline } from '..'
 import { type Box, bench, box, curve, drawn, host, live, near } from './kit'
 import recorded from './recorded.json'
 
@@ -248,7 +248,7 @@ describe('the same motion', () => {
             const native = ani.value(START, { engine: page.engine })
             const frames = ani.value(START, { clock: b.clock })
             native.bind(element)
-            const lines: [Timeline, Timeline][] = []
+            const lines: [Playback, Timeline][] = []
             for (let i = 0; i < FRAMES; i++) {
                 const act = r.next()
                 const line = lines.at(-1)
@@ -290,7 +290,7 @@ describe('the same motion', () => {
             const list = ani.list(START, { engine: page.engine })
             const boxes = Array.from({ length: count }, box)
             list.bind(boxes)
-            const lines: Timeline[] = []
+            const lines: Playback[] = []
             for (let i = 0; i < FRAMES; i++) {
                 const act = r.next()
                 const at = r.whole(count)

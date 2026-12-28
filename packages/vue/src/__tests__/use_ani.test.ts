@@ -10,6 +10,7 @@ import {
     nextTick,
     reactive,
     ref,
+    shallowRef,
 } from 'vue'
 // @ts-expect-error -- the build with the compiler, which has no types
 import { compile } from 'vue/dist/vue.cjs.js'
@@ -116,6 +117,42 @@ describe('useAni of Vue', () => {
         unmount()
     })
 
+    it('`transition` as a getter or a ref: the next motion goes by it', async () => {
+        const mc = createManualClock()
+        const goal = ref({ opacity: 0 })
+        const quick = ref(false)
+        const way = shallowRef(line(2))
+        const { container, unmount } = mount(
+            of(
+                '<i :ref="a.ref" :style="a.style" /><i :ref="b.ref" :style="b.style" />',
+                () => ({
+                    a: useAni(
+                        { opacity: 0 },
+                        {
+                            to: goal,
+                            transition: () => line(quick.value ? 0.5 : 2),
+                            clock: mc.clock,
+                        }
+                    ),
+                    b: useAni(
+                        { opacity: 0 },
+                        { to: goal, transition: way, clock: mc.clock }
+                    ),
+                })
+            )
+        )
+        // the way alone moves nothing
+        quick.value = true
+        way.value = line(0.5)
+        await nextTick()
+        expect(mc.clock.size).toBe(0)
+        goal.value = { opacity: 1 }
+        await nextTick()
+        mc.frames(4, 100)
+        expect(opacities(container)).toEqual([0.8, 0.8])
+        unmount()
+    })
+
     it('an element that comes and goes', async () => {
         const mc = createManualClock()
         const shown = ref(true)
@@ -155,6 +192,43 @@ describe('useAni of Vue', () => {
 })
 
 describe('useAniList of Vue', () => {
+    it('`count` as a getter: rows it takes in later go where the others went', async () => {
+        const mc = createManualClock()
+        const many = ref(2)
+        let rows!: ReturnType<typeof useAniList<{ opacity: number }>>
+        const { container, unmount } = mount(
+            of(
+                '<i v-for="i in 4" :key="i" :ref="rows.ref(i - 1)" :style="rows.style(i - 1)" />',
+                () => {
+                    rows = useAniList(
+                        { opacity: 0 },
+                        {
+                            to: () => ({ opacity: 1 }),
+                            transition: line(1),
+                            count: () => many.value,
+                            clock: mc.clock,
+                        }
+                    )
+                    return { rows }
+                }
+            )
+        )
+        await nextTick()
+        mc.frames(10, 100)
+        expect(rows.count).toBe(2)
+        expect(opacities(container)).toEqual([1, 1, 0, 0])
+        many.value = 4
+        await nextTick()
+        mc.frames(10, 100)
+        expect(rows.count).toBe(4)
+        expect(opacities(container)).toEqual([1, 1, 1, 1])
+        many.value = 1
+        await nextTick()
+        expect(rows.count).toBe(1)
+        unmount()
+        expect(mc.clock.size).toBe(0)
+    })
+
     it('keyed rows that move, come and go', async () => {
         const mc = createManualClock()
         const items = ref(['a', 'b', 'c'])

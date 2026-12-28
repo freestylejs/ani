@@ -44,7 +44,7 @@ It reads hex, `rgb()`, `hsl()`, `oklab()`, `oklch()`, `transparent` and the name
 
 A length keeps the unit it starts with: `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. Every other text for that key has the same unit, or is `0`. Nothing is converted.
 
-Pixels need no `ani.length` where [the key is written in pixels anyway](/en/docs/core-api/value#drawing). A style that is not, like `letterSpacing`, does: `ani.length("2px")`.
+Pixels need no `ani.length`: [the number of a length is in pixels anyway](/en/docs/core-api/value#drawing). A style whose number has no unit does, like `lineHeight`: `ani.length("24px")`.
 
 ### Custom properties
 

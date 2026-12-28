@@ -1,16 +1,20 @@
 import type {
-    AniList,
-    AniValue,
     EachMotion,
+    Engine,
     Goal,
     Options,
+    Style,
 } from '@freestylejs/ani-core'
 import {
     type ComponentLink,
+    type Draws,
     type Initial,
     Link,
     ListLink,
+    type ListOn,
     type Shown,
+    type Shows,
+    type ValueOn,
     type ValuesOf,
 } from '@freestylejs/ani-core/adapter'
 import { list, value } from '@freestylejs/ani-core/ani'
@@ -27,15 +31,21 @@ export interface AniElement {
     readonly style: CSSProperties
 }
 
-export interface UseAniOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Options<G, E>,
         Shown<G, P> {
     /** Where it goes: moves whenever this says something else than before. */
     readonly to?: Goal<G> | undefined
 }
 
-export interface UseAniListOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniListOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Options<G, E>,
         Shown<G, P> {
     /** Where its items go: they move whenever this says something else than before. */
     readonly to?:
@@ -48,9 +58,12 @@ export interface UseAniListOptions<G, P extends string = never>
 }
 
 /** What the elements of a list are given, by the index of their item. */
-export interface AniItems<P extends string = never> {
+export interface AniItems {
     ref(index: number): ElementRef
     style(index: number): CSSProperties
+}
+/** What several elements of an item are given. */
+export interface AniParts<P extends string> {
     /** One of the elements of an item, by its name in `parts`. */
     part(name: P, index: number): AniElement
 }
@@ -126,10 +139,17 @@ function useLinked(
  * the component; the other options and `initial` are read once. `ref` is one
  * element's: several that show the value are its `parts`.
  */
-export function useAni<const I extends Initial, P extends string = never>(
+export function useAni<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I,
-    options: UseAniOptions<ValuesOf<I>, P> = {}
-): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
+    options: UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S> = {}
+): ValueOn<E, ValuesOf<I>> &
+    Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement } {
     return useLinked(
         () => {
             const made = value(initial, options as Options<ValuesOf<I>>)
@@ -155,7 +175,7 @@ export function useAni<const I extends Initial, P extends string = never>(
         options,
         initial,
         false
-    ) as ReturnType<typeof useAni<I, P>>
+    ) as unknown as ReturnType<typeof useAni<I, P, E, R, S>>
 }
 
 /**
@@ -169,16 +189,23 @@ export function useAni<const I extends Initial, P extends string = never>(
  * It has an item for each element; one that comes later goes where the others
  * went. `initial` may be a function of the index: each item is asked for once.
  */
-export function useAniList<const I extends Initial, P extends string = never>(
+export function useAniList<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I | ((index: number) => I),
-    options: UseAniListOptions<ValuesOf<I>, P> = {}
-): AniList<ValuesOf<I>> & AniItems<P> {
+    options: UseAniListOptions<ValuesOf<I>, P, E> &
+        Draws<ValuesOf<I>, R, S> = {}
+): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniItems> & AniParts<P> {
     return useLinked(
         () => {
             const made = list(initial, options as Options<ValuesOf<I>>)
             const link = new ListLink(made, options)
             const parts = new Map<string, (index: number) => AniElement>()
-            const bound = made as object as Given<AniItems<string>>
+            const bound = made as object as Given<AniItems & AniParts<string>>
             bound.ref = perIndex((index) => refOf(link, index))
             bound.style = (index) => link.style(index) as CSSProperties
             bound.part = (name, index) => {
@@ -194,5 +221,5 @@ export function useAniList<const I extends Initial, P extends string = never>(
         options,
         initial,
         true
-    ) as AniList<ValuesOf<I>> & AniItems<P>
+    ) as unknown as ReturnType<typeof useAniList<I, P, E, R, S>>
 }

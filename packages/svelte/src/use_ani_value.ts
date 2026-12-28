@@ -1,4 +1,4 @@
-import type { AniList, AniValue } from '@freestylejs/ani-core'
+import type { AniBrowserList, AniBrowserValue } from '@freestylejs/ani-core'
 import { same } from '@freestylejs/ani-core/adapter'
 import { type Readable, readable } from 'svelte/store'
 
@@ -16,16 +16,16 @@ type Source<V> = {
  * <p>{$percent}%</p>
  * ```
  */
-export function useAniValue<G>(value: AniValue<G>): Readable<Readonly<G>>
+export function useAniValue<G>(value: AniBrowserValue<G>): Readable<Readonly<G>>
 export function useAniValue<G, T>(
-    value: AniValue<G>,
+    value: AniBrowserValue<G>,
     select: (value: Readonly<G>) => T
 ): Readable<T>
 export function useAniValue<G>(
-    list: AniList<G>
+    list: AniBrowserList<G>
 ): Readable<readonly Readonly<G>[]>
 export function useAniValue<G, T>(
-    list: AniList<G>,
+    list: AniBrowserList<G>,
     select: (values: readonly Readonly<G>[]) => T
 ): Readable<T>
 export function useAniValue(

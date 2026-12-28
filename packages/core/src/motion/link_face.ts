@@ -3,7 +3,7 @@ import type { Core } from './core'
 import { type Asked, type ComponentLink, Link as LinkOfValue } from './link'
 import { ListLink as LinkOfList } from './link_list'
 import * as watch from './link_watch'
-import type { Style } from './look'
+import type { Drawing } from './look'
 
 type Linking = new (
     value: unknown,
@@ -22,7 +22,7 @@ export const styleNow: (
     link: ComponentLink,
     index?: number,
     name?: string
-) => Style = watch.styleNow as never
+) => Drawing = watch.styleNow as never
 
 /** Where the items of a list go by what the component is about to say. */
 export const askItems: (link: ComponentLink, said: object) => Asked =

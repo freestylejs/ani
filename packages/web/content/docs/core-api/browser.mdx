@@ -28,7 +28,7 @@ Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api
 ### What differs
 
 -   **`onUpdate` is not called on every frame.** It is called as a motion starts, when everything stopped, and on `set`.
--   **`scrub` throws.** An input moves a value on every frame, which is what the clock is for.
+-   **There is no `scrub`.** An input moves a value on every frame, which is what the clock is for. The types of such a value do not have it, and a call from JavaScript throws.
 -   **It draws elements only.** `bind` throws for a target with no `animate`.
 -   **A clock of your own does not drive it.** The browser's time does, so a `timeScale` or a manual clock has no effect. The clock still says whether motion is reduced.
 -   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values.

@@ -384,7 +384,18 @@ the tree once and kept on it; a pose needs none, so an app that only sends poses
 
 ### 6.4 Drawing (C-6.4)
 Without a `render` function each key is the style of its name, transform functions joined in one, on the grids of
-C-7.1; a number that did not move on its grid writes nothing,
+C-7.1. **One rule says what a number means** (`style/keys.ts`): it has no unit where its name is in `PLAIN_NAMES`, the
+list of React, or is a custom property, and is in px for every other style; a style CSS counts in integers is written as
+the nearest one. What draws goes by it, whoever gave the number: a key, a `render`, the first paint of a component, the
+browser's engine and `ani.keyframes`. A binding adds no unit of its own.
+
+**Whether something can be drawn is a matter of types** (`motion/styles.ts`), which read the same list. `bind(target)`
+without a function takes a value whose every key is a style, and a component's `ref` and `style` are there under the same
+condition; a `render` is held against the names of CSS one by one, so a slip or a transform function given as a style
+does not compile; a value on `ani.browser` has no `scrub`. Nothing of this is checked again at run time. What types
+cannot tell, names worked out as the program runs, passes.
+
+A number that did not move on its grid writes nothing,
 and neither does the first look of an element whose page already shows it. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
 own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.
@@ -427,8 +438,9 @@ when to say it, and how an element arrives and leaves.
    came with it. Functions of an index are asked for the items there are, never for one that left. When `to` is a
    function of the index, only the items it says something else of are sent.
 6. `render` and `parts` are the component's last ones, whether they come, change or go. New ones that draw something
-   else are drawn at once, without a motion, and nobody is told: no value changed. `transition` follows the component
-   where it says its options again (React, Solid) and is read once elsewhere. `engine`, `clock` and `tolerance` are read once.
+   else are drawn at once, without a motion, and nobody is told: no value changed. `transition` and `count` follow the
+   component everywhere: as it says its options again (React, Solid), or as a getter, a ref or a store (Vue, Svelte). A
+   new `transition` moves nothing by itself. `engine`, `clock` and `tolerance` are read once.
 7. Where a framework watches what a function reads (Vue, Svelte, Solid), `to`, `render` and `parts` may read state, and
    a goal may be a proxy that is changed in place: it is read, and kept, each time it is asked.
 8. Solid works out what everything reads before the page changes. There a goal is asked first (`ask`, `askItems`) and
@@ -445,9 +457,10 @@ browser's drawing with the frame clock's. `tests/browser/cases/motion.ts` holds 
 A number is rounded to its kind's grid before it is compared with the last one written, so a value that moves less than
 its grid writes nothing and allocates nothing in that frame. The grids (steps per unit) keep the drawn error at or below
 5e-4 px within 1000 px of the origin: lengths and translations 1e3 (0.001 px), `scale` 1e6 (1e-6 of a 1000 px box is
-0.001 px), angles 1e5 per degree (1e-5 deg at 1000 px is 1.7e-4 px), `opacity` 1e4 (below one 8-bit level), other numbers
-and custom properties 1e6. A value whose scaled magnitude reaches 2^52, and every non-finite value, passes through
-unrounded. The grid is the frame clock's: what `ani.browser` samples stays on the closed form to 1e-9.
+0.001 px), angles 1e5 per degree (1e-5 deg at 1000 px is 1.7e-4 px), `opacity` 1e4 (below one 8-bit level), what CSS
+counts in integers 1, other numbers and custom properties 1e6. A value whose scaled magnitude reaches 2^52, and every non-finite value, passes through
+unrounded. The grid is the frame clock's: what `ani.browser` samples stays on the closed form to 1e-9, but for integers,
+whose keyframes a browser drops where they have a fraction.
 
 ## 8. Reduced motion (C-8.1)
 | Consumer | Policy |
@@ -458,7 +471,7 @@ unrounded. The grid is the frame clock's: what `ani.browser` samples stays on th
 ## 9. Diagnostics (C-9.1)
 Every development warning goes through `devWarn(code, message, key)`: a coded message with a docs anchor, printed once per
 key; production builds carry no message text. A warning states a measured fact (an observed write, a disposed object
-used, a conflicting writer); a heuristic is never printed.
+used, a conflicting writer); a heuristic is never printed. What a type can stop is no warning (§6.4).
 
 ## 10. Surface and versions (C-10.1)
 This is the one release rule of every package. Layout §7.1, gesture G-11.2, `CONTRIBUTING.md` and the gates refer to it

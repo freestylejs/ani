@@ -188,7 +188,7 @@ export function Card() {
 
 -   **Reduced motion.** When the user asks for it, a value goes to its end at once. Keep motion that carries information with `reducedMotion: 'ignore'`. See [Reduced motion](/en/docs/guides/reduced-motion).
 -   **Ownership.** `useAni` disposes its value with the component. A value you made with `ani.value` is yours to dispose.
--   **Names.** `{ x: 1 }` is not a style. Use the names of CSS: `translateX`, `rotate`, `borderRadius`.
+-   **Names.** `{ x: 1 }` is not a style, and the types say so. Use the names of CSS: `translateX`, `rotate`, `borderRadius`. A number is in pixels where CSS wants a length. See [Drawing](/en/docs/core-api/value#drawing).
 
 ### Next
 

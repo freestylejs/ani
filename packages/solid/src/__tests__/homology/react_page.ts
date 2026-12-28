@@ -1,6 +1,7 @@
 import {
     type AniElement,
     type AniItems,
+    type AniParts,
     useAni,
     useAniList,
     useAniValue,
@@ -110,7 +111,7 @@ function Page({ state, clock, handles }: PageProps): ReactNode {
         clock,
         count: state.count,
         ...(drawOf(state.tint) as object),
-    }) as unknown as AniItems<'dot'>
+    }) as unknown as AniItems & AniParts<'dot'>
     handles.list = rows as never
     return h(
         LayoutGroup,

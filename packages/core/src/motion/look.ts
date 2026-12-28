@@ -1,19 +1,13 @@
 /** What a value looks like, and what writes it on an element. */
-import {
-    devKey,
-    devWarn,
-    noteOwnedWrite,
-    noteWriter,
-    releaseWriter,
-} from '~/dev'
+import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
-import { formOf, quantize } from '~/style/keys'
+import { cssOf, formOf, quantize } from '~/style/keys'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
-/** Styles by camelCase name, or by custom property. */
-export type Style = Readonly<Record<string, string | number>>
+/** What is written: styles by camelCase name, or by custom property. */
+export type Drawing = Readonly<Record<string, string | number>>
 
 /** One number of a declaration, and what is written around it. */
 export interface Part {
@@ -113,7 +107,7 @@ function partOf(part: Part, near: number): string {
     return (part.text = part.open + decimal(near) + part.close)
 }
 
-/** A declaration's text from numbers already on their grid. */
+/** A declaration's text: from numbers on their grids, or, for keyframes, from the ones between. */
 export function textOf(
     d: Declaration,
     values: ArrayLike<number>
@@ -121,7 +115,11 @@ export function textOf(
     const { parts } = d
     const first = parts[0]!
     if (d.decode !== null) return d.decode(values)
-    if (d.bare) return values[first.lane]!
+    if (d.bare) {
+        const value = values[first.lane]!
+        // a keyframe with a fraction of an integer is dropped by the browser
+        return first.steps === 1 ? Math.round(value) : value
+    }
     let text = partOf(first, values[first.lane]!)
     for (let i = 1; i < parts.length; i++)
         text += partOf(parts[i]!, values[parts[i]!.lane]!)
@@ -145,11 +143,14 @@ export interface Look {
     readonly texts: readonly (string | number)[]
     /** The texts as an element says them. */
     readonly read: readonly string[]
-    readonly style: Style
+    readonly style: Drawing
 }
 
+/** What a render function gives, before it is known what of it is CSS. */
+export type Given = Readonly<Record<string, string | number | undefined>>
+
 /** The styles an application draws from the values, in place of one a key. */
-export type Render = (value: Values, index: number) => Style
+export type Render = (value: Values, index: number) => Given
 
 interface Assignable {
     transform: unknown
@@ -285,18 +286,18 @@ export class Painter {
     }
 
     /** Shows styles the application drew. */
-    sheet(style: Style): void {
+    sheet(style: Given): void {
         this.sheeted ??= {}
         const { sheeted } = this
         let given = 0
         for (const name in style) {
-            const value = style[name]
-            if (value === undefined) continue
+            const said = style[name]
+            if (said === undefined) continue
             given++
+            const value = cssOf(name, said)
             if (sheeted[name] === value) continue
             if (!(name in sheeted)) this.names++
             sheeted[name] = value
-            if (__ANI_DEV__) checkName(this, name, value)
             write(this, name, value)
         }
         if (given === this.names) return
@@ -327,16 +328,6 @@ export class Painter {
     release(): void {
         if (__ANI_DEV__) releaseWriter(this.target, this)
     }
-}
-
-/** A key of a value that no style has the name of: only a `render` can ask for one. */
-function checkName({ target }: Painter, name: string, value: unknown): void {
-    if (/^(translate|scale|rotate|skew)[XYZ]$|^skew$/.test(name))
-        devWarn(
-            'ANI_DEV_NOT_A_STYLE',
-            `a render function returned "${name}", which is no CSS property: nothing is drawn. Return \`transform: '${name}(${value})'\`.`,
-            devKey(target, name)
-        )
 }
 
 function write(painter: Painter, name: string, value: unknown): void {

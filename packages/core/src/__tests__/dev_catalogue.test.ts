@@ -35,12 +35,6 @@ describe('development warning catalogue: ani-core', () => {
             value.to({ x: 1 })
             return { fire: () => void value.to({ x: 2 }) }
         },
-        // subject: the element and the name
-        ANI_DEV_NOT_A_STYLE() {
-            const value = ani.value({ x: 0 })
-            value.bind(element(), ({ x }) => ({ translateY: x }))
-            return { fire: () => value.set({ x: 8 }) }
-        },
     })
 })
 
@@ -52,8 +46,7 @@ describe('development warning catalogue: core registry rows', () => {
         expect(core.sort()).toEqual([
             'ANI_DEV_CONFLICTING_WRITERS',
             'ANI_DEV_DISPOSED_USE',
-            'ANI_DEV_NOT_A_STYLE',
         ])
-        expect(unionCodes()).toHaveLength(32)
+        expect(unionCodes()).toHaveLength(31)
     })
 })

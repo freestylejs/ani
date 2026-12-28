@@ -56,6 +56,7 @@ describe('public api surface', () => {
             'physics',
             'same',
             'sharedSpring',
+            'sheetOf',
             'styleNow',
             'styleOf',
             'styled',

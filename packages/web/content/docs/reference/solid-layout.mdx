@@ -143,7 +143,8 @@ function useLayoutTrigger(on: Accessor<unknown>): void
 *function* · `import { usePresence } from '@freestylejs/ani-solid/layout'`
 
 ```text
-function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: Said<PresenceMotion<G>>, options?: Said<PresenceOptions<G>> | undefined): UsePresenceResult<E>
+function usePresence<G, E extends HTMLElement, R extends Style>(motion: Said<PresenceMotion<G>>, options: Said<PresenceOptions<G> & PresenceRender<G, R>>): UsePresenceResult<E>
+function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: Said<PresenceMotion<G> & Drawable<G, unknown>>, options?: Said<PresenceOptions<G>> | undefined): UsePresenceResult<E>
 ```
 
 ## `usePresenceControl`

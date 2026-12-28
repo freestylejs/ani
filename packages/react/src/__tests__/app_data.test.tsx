@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Functions written in a render that read what the component has by then.
 
-import { type AniList, ani } from '@freestylejs/ani-core'
+import { type AniList, ani, type Style } from '@freestylejs/ani-core'
 import { memo, useEffect, useReducer, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
@@ -206,10 +206,7 @@ describe('late rows', () => {
 describe('what draws it', () => {
     it('comes, changes and goes', async () => {
         const mc = createManualClock()
-        type Draw = (
-            v: { opacity: number },
-            i: number
-        ) => Record<string, string>
+        type Draw = (v: { opacity: number }, i: number) => Style
         let card!: { set(v: { opacity: number }): void }
         function Card({ render, more }: { render?: Draw; more?: boolean }) {
             const own = useAni(
@@ -320,13 +317,16 @@ describe('what is the same', () => {
         const mc = createManualClock()
         let run: { readonly status: string } | null = null
         function Card({ to }: { to?: object }) {
-            const card = useAni({ x: 0 }, { to: to as never, clock: mc.clock })
-            run ??= card.to({ x: 100 }).seek(0).pause()
+            const card = useAni(
+                { translateX: 0 },
+                { to: to as never, clock: mc.clock }
+            )
+            run ??= card.to({ translateX: 100 }).seek(0).pause()
             return <i ref={card.ref} />
         }
         const view = await mount(<Card />)
         expect(run!.status).toBe('PAUSED')
-        await view.rerender(<Card to={{ x: 0 }} />)
+        await view.rerender(<Card to={{ translateX: 0 }} />)
         expect(run!.status).toBe('IDLE')
         await view.unmount()
     })

@@ -1,6 +1,7 @@
 export {
     type AniElement,
     type AniItems,
+    type AniParts,
     type Said,
     type UseAniListOptions,
     type UseAniOptions,

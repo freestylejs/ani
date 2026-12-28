@@ -3,8 +3,17 @@ import {
     type PresenceContextValue,
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
-import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
-import type { PresenceMotion, PresenceOptions } from '@freestylejs/ani-layout'
+import type { Style } from '@freestylejs/ani-core'
+import {
+    type Drawable,
+    noteOwnedWrite,
+    sheetOf,
+} from '@freestylejs/ani-core/adapter'
+import type {
+    PresenceMotion,
+    PresenceOptions,
+    PresenceRender,
+} from '@freestylejs/ani-layout'
 import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createSignal, untrack, useContext } from 'solid-js'
@@ -43,14 +52,23 @@ const given = <T extends object>(said: Said<T>): T =>
  * styles are the page's own again, so `enter` ends as the page has it. Both are
  * read when the element mounts.
  */
-export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+export function usePresence<G, E extends HTMLElement, R extends Style>(
     motion: Said<PresenceMotion<G>>,
-    options: Said<PresenceOptions<G>> = {}
+    options: Said<PresenceOptions<G> & PresenceRender<G, R>>
+): UsePresenceResult<E>
+/** Without a `render` each key is the style of its name, so each has to be one. */
+export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+    motion: Said<PresenceMotion<G> & Drawable<G, unknown>>,
+    options?: Said<PresenceOptions<G>>
+): UsePresenceResult<E>
+export function usePresence<E extends HTMLElement>(
+    motion: Said<PresenceMotion>,
+    options: Said<PresenceOptions> = {}
 ): UsePresenceResult<E> {
     const context = useContext(PresenceContext)
     const group = useContext(LayoutContext)
-    const motionNow = () => given(motion) as PresenceMotion
-    const optionsNow = () => given(options) as PresenceOptions
+    const motionNow = () => given(motion)
+    const optionsNow = () => given(options)
     const said = optionsNow()
     resolveMaxExit(said.maxExit, 'usePresence')
 
@@ -95,7 +113,7 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
                     // an entrance cut short: what it is drawing stays its own to write
                     style: {
                         ...(entering() ? entrance?.style : undefined),
-                        ...toCssNames(popStyleOf(element)),
+                        ...toCssNames(sheetOf(popStyleOf(element))),
                     },
                 }
             return popped.style

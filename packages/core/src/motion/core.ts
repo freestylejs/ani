@@ -20,7 +20,7 @@ import { fail, report, SET } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
-import { Painter, type Render, type Style, type Target } from './look'
+import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
@@ -842,7 +842,7 @@ export class Core {
         }
         let first: Painter | null = null
         let render: Render | null = null
-        let style: Style | null = null
+        let style: Given | null = null
         for (let i = -1; i < (twins?.length ?? 0); i++) {
             const own = i < 0 ? painters : twins![i]!.painters
             for (let k = 0; k < own.length; k++) {

@@ -11,8 +11,11 @@ import {
 } from '@freestylejs/ani-core'
 import {
     createAniError,
+    type Drawable,
+    type Drawing,
     drawnAgain,
     endOf,
+    type OnlyStyles,
     styleOf,
 } from '@freestylejs/ani-core/adapter'
 import { value } from '@freestylejs/ani-core/ani'
@@ -50,6 +53,11 @@ export interface PresenceOptions<G = any> extends Options<G> {
     readonly maxExit?: number | undefined
 }
 
+/** Options with a function that draws, held against the names of CSS: `R` is what it returns. */
+export interface PresenceRender<G, R extends Style> {
+    readonly render: ((value: G) => R & OnlyStyles<R>) | undefined
+}
+
 /** What the element starts an entrance with, and what it is like once it is there. */
 export function presenceEnds(
     { initial = {}, enter, exit }: PresenceMotion,
@@ -85,7 +93,7 @@ export function presenceEnds(
 export function enteringStyle(
     motion: PresenceMotion,
     options: PresenceOptions = {}
-): Style {
+): Drawing {
     return styleOf(
         presenceEnds(motion, options.transition).from,
         (options.render as never) ?? null,
@@ -98,15 +106,26 @@ export function enteringStyle(
  * unmounted, and nothing written until it enters or leaves. An exit that is
  * turned back goes on from where it is, as fast as it moves.
  */
-export function createPresence<G = any>(
+export function createPresence<G, R extends Style>(
     element: HTMLElement,
     motion: PresenceMotion<G>,
-    options: PresenceOptions<G> = {}
+    options: PresenceOptions<G> & PresenceRender<G, R>
+): PresenceHandle
+/** Without a `render` each key is the style of its name, so each has to be one. */
+export function createPresence<G = any>(
+    element: HTMLElement,
+    motion: PresenceMotion<G> & Drawable<G, unknown>,
+    options?: PresenceOptions<G>
+): PresenceHandle
+export function createPresence(
+    element: HTMLElement,
+    motion: PresenceMotion,
+    options: PresenceOptions = {}
 ): PresenceHandle {
     const { maxExit: limit, render, ...rest } = options
     const maxExit = resolveMaxExit(limit, 'createPresence')
     const clock = rest.clock ?? defaultClock
-    const ends = presenceEnds(motion as PresenceMotion, rest.transition)
+    const ends = presenceEnds(motion, rest.transition)
 
     let moving: AniValue<any> | null = null
     const life = new PresenceLife(

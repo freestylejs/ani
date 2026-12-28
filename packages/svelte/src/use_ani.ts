@@ -1,19 +1,25 @@
 import type {
-    AniList,
-    AniValue,
     EachMotion,
+    Engine,
     Goal,
     Options,
+    Style,
+    Transition,
 } from '@freestylejs/ani-core'
 import {
     type Asked,
+    askItems,
     type ComponentLink,
+    type Draws,
     type Initial,
     Link,
     ListLink,
+    type ListOn,
     type Shown,
+    type Shows,
     styled,
     styleNow,
+    type ValueOn,
     type ValuesOf,
     watchLooks,
 } from '@freestylejs/ani-core/adapter'
@@ -40,15 +46,27 @@ export interface AniPart {
     style(index: number): string
 }
 
-export interface UseAniOptions<G, P extends string = never>
-    extends Options<G>,
+interface Following {
+    /** How it moves where a motion does not say, as a getter or a store too: what moves next goes by what it says then. */
+    readonly transition?: Said<Transition | undefined> | Transition | undefined
+}
+export interface UseAniOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Omit<Options<G, E>, keyof Following>,
+        Following,
         Shown<G, P> {
     /** Where it goes: moves whenever this says something else than before. Svelte 4 takes a store. */
     readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined
 }
 
-export interface UseAniListOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniListOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Omit<Options<G, E>, keyof Following>,
+        Following,
         Shown<G, P> {
     /** Where its items go: they move whenever this says something else than before. Svelte 4 takes a store. */
     readonly to?:
@@ -61,21 +79,30 @@ export interface UseAniListOptions<G, P extends string = never>
         | Goal<G>
         | EachMotion<G>
         | undefined
-    /** How many items. Without it, as many as elements have a `ref`. */
-    readonly count?: number | undefined
+    /** How many items, as a getter or a store too. Without it, as many as elements have a `ref`. */
+    readonly count?: Said<number | undefined> | number | undefined
 }
 
 /** What the elements of a list are given, by the index of their item. */
-export interface AniItems<P extends string = never> extends AniPart {
+export type AniItems = AniPart
+/** What several elements of each item are given. */
+export interface AniParts<P extends string> {
     /** One of the elements of each item, by its name in `parts`. */
     part(name: P): AniPart
 }
 
+const readableOf = (given: unknown): stores.Readable<unknown> =>
+    isReadable(given) ? given : stores.readable(given)
+
 /**
  * A function that reads the component's state, as a store that also asks it
- * again when it is told to. Svelte 4 reads the state once.
+ * again when it is told to. `given`: stores it is handed what they say of, and
+ * anything else as it is. Svelte 4 reads the state once.
  */
-function storeOf<T>(read: () => T): {
+function storeOf<T>(
+    read: (given: readonly unknown[]) => T,
+    given: readonly unknown[] = []
+): {
     readonly said: stores.Readable<T>
     readonly again: () => void
 } {
@@ -83,15 +110,50 @@ function storeOf<T>(read: () => T): {
     const again = () => asked.set({})
     const { toStore, fromStore } = stores as Partial<typeof stores>
     if (toStore === undefined || fromStore === undefined)
-        return { said: stores.derived(asked, read), again }
+        return {
+            said: stores.derived(
+                [asked, ...given.map(readableOf)],
+                ([, ...now]) => read(now)
+            ),
+            again,
+        }
     const turn = fromStore(asked)
+    const told = given.map((one) =>
+        isReadable(one) ? fromStore(one) : { current: one }
+    )
     const said = toStore(() => {
         void turn.current
-        return read()
+        return read(told.map((one) => one.current))
     })
     return { said, again }
 }
 
+interface SaidOfAny extends Shown<any, any> {
+    readonly to?: unknown
+    readonly transition?: unknown
+    readonly count?: unknown
+}
+
+/** What a getter says now; a store was asked before. */
+const read = (said: unknown): unknown =>
+    typeof said === 'function' ? said() : said
+
+/** The options as they are at first: what a value starts from. */
+const atFirst = <O extends SaidOfAny>(options: O) => {
+    const now = (said: unknown): unknown =>
+        isReadable(said) ? stores.get(said) : read(said)
+    return {
+        ...options,
+        transition: now(options.transition),
+        count: now(options.count),
+    }
+}
+
+/** What the component says, and where that goes. */
+interface Now {
+    readonly said: object
+    readonly goes: Asked
+}
 type Failed = { readonly error: unknown }
 
 /**
@@ -100,23 +162,24 @@ type Failed = { readonly error: unknown }
  */
 function asksOf(
     link: ComponentLink,
-    to: () => unknown,
+    ask: (given: readonly unknown[]) => Now,
+    given: readonly unknown[],
     stops: (() => void)[]
 ): void {
     let failed = false
-    const { said, again } = storeOf((): Asked | Failed => {
+    const { said, again } = storeOf((now): Now | Failed => {
         try {
-            return link.ask(to())
+            return ask(now)
         } catch (error) {
             return { error }
         }
-    })
+    }, given)
     link.again = again
     stops.push(
         said.subscribe((now) => {
             if (!('error' in now)) {
                 failed = false
-                link.go(now)
+                link.say(now.said, now.goes)
             } else if (failed)
                 queueMicrotask(() => {
                     throw now.error
@@ -129,30 +192,46 @@ function asksOf(
     )
 }
 
-/** Follows the component: `to`, and whatever its functions read. */
+/** Follows the component: `to`, `transition` and `count`, and whatever its functions read. `each`: a list. */
 function follow(
     link: ComponentLink,
-    { to, render, parts }: { to?: unknown } & Shown<any, any>
+    { to, transition, count, render, parts }: SaidOfAny,
+    each: boolean
 ): void {
+    const ask = (now: readonly unknown[]): Now => {
+        const said = {
+            to: read(now[0]),
+            transition: read(now[1]),
+            count: read(now[2]),
+            render,
+            parts,
+        }
+        return { said, goes: each ? askItems(link, said) : link.ask(said.to) }
+    }
     // once the elements are there; never on a server
     onMount(() => {
         const stops: (() => void)[] = []
-        if (typeof to === 'function') asksOf(link, to as () => unknown, stops)
-        else {
-            const goal = isReadable(to) ? to : stores.readable(to)
+        const given = [to, transition, count]
+        if (given.some((one) => typeof one === 'function'))
+            asksOf(link, ask, given, stops)
+        else
             stops.push(
-                goal.subscribe((now) => {
-                    const go = () => link.go(link.ask(now))
-                    link.again = go
-                    go()
-                })
+                stores
+                    .derived(given.map(readableOf), (now) => now)
+                    .subscribe((now) => {
+                        const go = () => {
+                            const { said, goes } = ask(now)
+                            link.say(said, goes)
+                        }
+                        link.again = go
+                        go()
+                    })
             )
-        }
         if (render !== undefined || parts !== undefined) {
-            let ask = (): void => undefined
-            const changed = watchLooks(link, () => ask())
-            const { said, again } = storeOf(changed)
-            ask = again
+            let look = (): void => undefined
+            const changed = watchLooks(link, () => look())
+            const { said, again } = storeOf(() => changed())
+            look = again
             let before = 0
             stops.push(
                 said.subscribe((now) => {
@@ -216,21 +295,30 @@ interface Given {
  * <div use:card.ref style={card.style}></div>
  * ```
  *
- * It moves without rendering.
+ * It moves without rendering. `to`, `transition`, `render` and `parts` follow
+ * the state they read; the other options and `initial` are read once.
  */
-export function useAni<const I extends Initial, P extends string = never>(
+export function useAni<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I,
-    options: UseAniOptions<ValuesOf<I>, P> = {}
-): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, options as Options<ValuesOf<I>>)
-    const link = new Link(made, options, true)
-    follow(link, options)
+    options: UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S> = {}
+): ValueOn<E, ValuesOf<I>> &
+    Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement } {
+    const first = atFirst(options)
+    const made = value(initial, first as Options<ValuesOf<I>>)
+    const link = new Link(made, first, true)
+    follow(link, options, false)
     const own = elementOf(link)
     styled(made, () => own.style)
     const bound = made as object as Given
     bound.ref = own.ref
     bound.part = byName((name) => elementOf(link, name))
-    return made as unknown as ReturnType<typeof useAni<I, P>>
+    return made as unknown as ReturnType<typeof useAni<I, P, E, R, S>>
 }
 
 /**
@@ -244,14 +332,22 @@ export function useAni<const I extends Initial, P extends string = never>(
  * It has an item for each element; one that comes later goes where the others
  * went. `initial` may be a function of the index.
  */
-export function useAniList<const I extends Initial, P extends string = never>(
+export function useAniList<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I | ((index: number) => I),
-    options: UseAniListOptions<ValuesOf<I>, P> = {}
-): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, options as Options<ValuesOf<I>>)
-    const link = new ListLink(made, options, true)
-    follow(link, options)
+    options: UseAniListOptions<ValuesOf<I>, P, E> &
+        Draws<ValuesOf<I>, R, S> = {}
+): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniItems> & AniParts<P> {
+    const first = atFirst(options)
+    const made = list(initial, first as Options<ValuesOf<I>>)
+    const link = new ListLink(made, first, true)
+    follow(link, options, true)
     return Object.assign(made, partOf(link), {
         part: byName((name) => partOf(link, name)),
-    }) as unknown as AniList<ValuesOf<I>> & AniItems<P>
+    }) as unknown as ReturnType<typeof useAniList<I, P, E, R, S>>
 }

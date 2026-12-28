@@ -67,6 +67,7 @@ describe('errors, promises and lifetimes', () => {
     it('an array of numbers drawn as a style says how to draw it', () => {
         code(
             () =>
+                // @ts-expect-error: an array is no style
                 ani.value({ c: [1, 2] }, { clock: bench().clock }).bind(box()),
             'ANI_INVALID_OPTIONS'
         )
@@ -207,7 +208,7 @@ describe('errors, promises and lifetimes', () => {
         m.to({ x: 10 }, line(0.1))
         b.run(0.2)
         is(m.value, { x: 10, y: 20 })
-        is(e.style.left, '20')
+        is(e.style.left, '20px')
     })
 
     it('awaiting a target it already has does not hold the page', async () => {
@@ -251,7 +252,7 @@ describe('errors, promises and lifetimes', () => {
         m.to({ x: 10 }, line(0.1))
         b.run(0.2)
         is(m.value.x, 10)
-        is(f.style.left, '10')
+        is(f.style.left, '10px')
         if (n < 10) throw Error(`${n} updates`)
         void later().then(() => {
             if (seen.length === 0) throw Error('told nobody')

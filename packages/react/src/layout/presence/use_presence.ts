@@ -2,8 +2,13 @@ import {
     PresenceBinding,
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
-import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
-import type { PresenceMotion, PresenceOptions } from '@freestylejs/ani-layout'
+import type { Style } from '@freestylejs/ani-core'
+import { type Drawable, noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import type {
+    PresenceMotion,
+    PresenceOptions,
+    PresenceRender,
+} from '@freestylejs/ani-layout'
 import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import {
     type CSSProperties,
@@ -59,9 +64,18 @@ const useOwnedStyle: (
  * styles are the page's own again, so `enter` ends as the page has it. Both are
  * read when the element mounts.
  */
-export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+export function usePresence<G, E extends HTMLElement, R extends Style>(
     motion: PresenceMotion<G>,
+    options: PresenceOptions<G> & PresenceRender<G, R>
+): UsePresenceResult<E>
+/** Without a `render` each key is the style of its name, so each has to be one. */
+export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+    motion: PresenceMotion<G> & Drawable<G, unknown>,
     options?: PresenceOptions<G>
+): UsePresenceResult<E>
+export function usePresence<E extends HTMLElement>(
+    motion: PresenceMotion,
+    options?: PresenceOptions
 ): UsePresenceResult<E> {
     resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)

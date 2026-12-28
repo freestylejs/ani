@@ -1,4 +1,4 @@
-import type { AniList, AniValue } from '@freestylejs/ani-core'
+import type { AniBrowserList, AniBrowserValue } from '@freestylejs/ani-core'
 import { same } from '@freestylejs/ani-core/adapter'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 
@@ -17,14 +17,14 @@ type Readable<V> = {
  *
  * To move an element, spread `ref` and `style` of `useAni`: that renders nothing.
  */
-export function useAniValue<G>(value: AniValue<G>): Readonly<G>
+export function useAniValue<G>(value: AniBrowserValue<G>): Readonly<G>
 export function useAniValue<G, T>(
-    value: AniValue<G>,
+    value: AniBrowserValue<G>,
     select: (value: Readonly<G>) => T
 ): T
-export function useAniValue<G>(list: AniList<G>): readonly Readonly<G>[]
+export function useAniValue<G>(list: AniBrowserList<G>): readonly Readonly<G>[]
 export function useAniValue<G, T>(
-    list: AniList<G>,
+    list: AniBrowserList<G>,
     select: (values: readonly Readonly<G>[]) => T
 ): T
 export function useAniValue(

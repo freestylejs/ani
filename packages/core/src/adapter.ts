@@ -23,10 +23,20 @@ export {
     styleNow,
     watchLooks,
 } from './motion/link_face'
-export type { Style } from './motion/look'
+export type { Drawing } from './motion/look'
 export { same } from './motion/node'
+export type { Drawable, OnlyStyles } from './motion/styles'
 export { layoutWay } from './motion/timing'
-export type { Draw, Initial, Shown, ValuesOf } from './motion/types'
+export type {
+    Draw,
+    Draws,
+    Initial,
+    ListOn,
+    Shown,
+    Shows,
+    ValueOn,
+    ValuesOf,
+} from './motion/types'
 export type { SettleTolerance, Spring, SpringOptions } from './physics'
 export { physics } from './physics'
 export {
@@ -36,6 +46,7 @@ export {
     SETTLE_SPEED,
 } from './physics/regime'
 export { sharedSpring } from './physics/registry'
+export { sheetOf } from './style/keys'
 export {
     BezierTimingFunction,
     LinearTimingFunction,

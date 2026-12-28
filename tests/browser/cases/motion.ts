@@ -3,7 +3,7 @@
 // picture is compared while its timelines are held, where a late frame changes
 // nothing; what goes on by itself is compared within what one late frame can
 // change.
-import { ani, type Engine, type Timeline } from '@freestylejs/ani-core'
+import { ani, type Engine, type Playback } from '@freestylejs/ani-core'
 import { createContainer, expectClose, expectEqual, frames } from './assert'
 
 const ENGINES: [string, { engine?: Engine }][] = [
@@ -54,7 +54,7 @@ function same(value: Partial<Seen>, element: HTMLElement, name: string): void {
 
 /** Holds `line`, compares, and lets it go on. */
 async function heldSame(
-    line: Timeline,
+    line: Playback,
     value: { value: Partial<Seen> },
     element: HTMLElement,
     name: string

@@ -1,8 +1,8 @@
-import { Core, type CoreOptions } from './core'
+import { Core, type CoreOptions, type Engine } from './core'
 import { STRAIGHT } from './how'
 import type { Render, Target } from './look'
 import type { Run } from './run'
-import type { AniValue, Initial, Options, ValuesOf } from './types'
+import type { Initial, Options, ValueOn, ValuesOf } from './types'
 
 /** One set of keys that move together or apart. */
 export class Value extends Core {
@@ -20,14 +20,14 @@ export class Value extends Core {
 }
 
 /** A value that moves: it is given definitions, and draws itself on what it is bound to. */
-export function value<const I extends Initial>(
-    initial: I,
-    options: Options<ValuesOf<I>> = {}
-): AniValue<ValuesOf<I>> {
+export function value<
+    const I extends Initial,
+    E extends Engine | undefined = undefined,
+>(initial: I, options: Options<ValuesOf<I>, E> = {}): ValueOn<E, ValuesOf<I>> {
     return new Value(
         initial,
         1,
         options as CoreOptions,
         true
-    ) as unknown as AniValue<ValuesOf<I>>
+    ) as unknown as ValueOn<E, ValuesOf<I>>
 }

@@ -45,20 +45,17 @@ Leave the events to the framework. Handlers call `card.to(...)` themselves.
 An element should look right before any script runs: in the server's markup, and in the first frame. `bind` draws on anything that has a `style`, so a plain object collects the styles:
 
 ```ts
-import { type AniValue, ani, type Style } from "@freestylejs/ani-core";
+import { ani } from "@freestylejs/ani-core";
 
-export function styleOf<G>(
-  value: AniValue<G>,
-  render?: (value: Readonly<G>) => Style
-): Style {
+export function styleOf(draw: (target: { style: object }) => () => void) {
   const style: Record<string, string | number> = {};
-  value.bind({ style }, render)(); // draws it, and lets go
+  draw({ style })(); // draws it, and lets go
   return style;
 }
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 
-styleOf(card); // { opacity: 0, transform: "translateY(24px)" }
+styleOf((target) => card.bind(target)); // { opacity: 0, transform: "translateY(24px)" }
 ```
 
 -   Put these styles in the markup once. After that the value writes them. A framework that writes the `style` again on each render would undo a motion.

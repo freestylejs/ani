@@ -5,6 +5,7 @@
  */
 import { BASIS, BE1, BE2, BU, BW, type DampingRegime } from '~/physics/regime'
 import { decimal } from '~/style/decimal'
+import { camel, cssOf } from '~/style/keys'
 import { AT, DUE, ENDS, EPSILON, type Lane, RATE, TO, V0, X0 } from './lane'
 import { type Render, textsOf } from './look'
 import type { Item, Shape } from './shape'
@@ -202,7 +203,11 @@ export function framesOf(
                 item.record((slot) => a[slot]!),
                 index
             )
-            for (const name in style) frame[camel(name)] = style[name]
+            for (const name in style) {
+                const said = style[name]
+                // the name Web Animations knows a style by
+                if (said !== undefined) frame[camel(name)] = cssOf(name, said)
+            }
         }
         frames.push(frame)
     }
@@ -356,7 +361,9 @@ function boundsOf(shape: Shape): Bounds {
     const most = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     let least: number[] | null = null
     for (const { name, parts } of declarations) {
-        for (const { lane, close } of parts) limits[lane] = limitOf(close, name)
+        for (const { lane, close, steps } of parts)
+            // an integer is drawn as the nearest one
+            limits[lane] = steps === 1 ? 0.5 : limitOf(close, name)
         const opaque = name === 'opacity'
         if (!opaque && !UPWARD.test(name)) continue
         least ??= new Array<number>(count).fill(-Number.POSITIVE_INFINITY)
@@ -365,12 +372,6 @@ function boundsOf(shape: Shape): Bounds {
     }
     return [shape, limits, most, least]
 }
-
-/** The name Web Animations knows a style by. */
-const camel = (name: string): string =>
-    !name.includes('-') || name.startsWith('--')
-        ? name
-        : name.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())
 
 /** How often a fitted curve is held against the movement: at least so many times, and so many seconds apart. */
 const PROBES = 5

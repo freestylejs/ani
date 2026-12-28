@@ -71,7 +71,7 @@ describe('XDEV: production and development builds', () => {
             .mockImplementation(() => undefined)
         const { ani } = await load(prodFile())
         const value = ani.value({ x: 0 })
-        value.bind({ style: {} }, ({ x }) => ({ translateY: x }))
+        value.bind({ style: {} }, ({ x }) => ({ opacity: x }))
         value.dispose()
         value.to({ x: 1 })
         expect(spy).not.toHaveBeenCalled()

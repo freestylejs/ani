@@ -1,18 +1,24 @@
 import type {
-    AniList,
-    AniValue,
     EachMotion,
+    Engine,
     Goal,
     Options,
+    Style,
+    Transition,
 } from '@freestylejs/ani-core'
 import {
+    askItems,
     type ComponentLink,
+    type Draws,
     type Initial,
     Link,
     ListLink,
+    type ListOn,
     type Shown,
+    type Shows,
     styled,
     styleNow,
+    type ValueOn,
     type ValuesOf,
     watchLooks,
 } from '@freestylejs/ani-core/adapter'
@@ -46,15 +52,27 @@ export interface AniElement {
 /** Something the component says. A function is always a getter of it. */
 export type Said<T> = (() => T) | Readonly<Ref<T>>
 
-export interface UseAniOptions<G, P extends string = never>
-    extends Options<G>,
+interface Following {
+    /** How it moves where a motion does not say, as a getter or a ref too: what moves next goes by what it says then. */
+    readonly transition?: Said<Transition | undefined> | Transition | undefined
+}
+export interface UseAniOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Omit<Options<G, E>, keyof Following>,
+        Following,
         Shown<G, P> {
     /** Where it goes, as a getter or a ref: moves whenever that says something else than before. */
     readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined
 }
 
-export interface UseAniListOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniListOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Omit<Options<G, E>, keyof Following>,
+        Following,
         Shown<G, P> {
     /** Where its items go, as a getter or a ref: they move whenever that says something else than before. */
     readonly to?:
@@ -67,14 +85,17 @@ export interface UseAniListOptions<G, P extends string = never>
         | Goal<G>
         | EachMotion<G>
         | undefined
-    /** How many items. Without it, as many as elements have a `ref`. */
-    readonly count?: number | undefined
+    /** How many items, as a getter or a ref too. Without it, as many as elements have a `ref`. */
+    readonly count?: Said<number | undefined> | number | undefined
 }
 
 /** What the elements of a list are given, by the index of their item. */
-export interface AniItems<P extends string = never> {
+export interface AniItems {
     ref(index: number): (element: ElementRef) => void
     style(index: number): StyleValue
+}
+/** What several elements of an item are given. */
+export interface AniParts<P extends string> {
     /** One of the elements of an item, by its name in `parts`. */
     part(name: P, index: number): AniElement
 }
@@ -89,24 +110,47 @@ const isPlain = (value: unknown): boolean =>
     value !== null &&
     Object.getPrototypeOf(value) === Object.prototype
 
-/** Follows the component: `to`, and whatever its functions read. */
+/** What a getter or a ref says now. */
+const read = (said: unknown): unknown =>
+    typeof said === 'function' ? said() : unref(said)
+
+interface SaidOfAny extends Shown<any, any> {
+    readonly to?: unknown
+    readonly transition?: unknown
+    readonly count?: unknown
+}
+
+/** The options as they are at first: what a value starts from. */
+const atFirst = <O extends SaidOfAny>(options: O) => ({
+    ...options,
+    transition: toRaw(read(options.transition)),
+    count: read(options.count),
+})
+
+/** Follows the component: `to`, `transition` and `count`, and whatever its functions read. `each`: a list. */
 function follow(
     link: ComponentLink,
-    { to, render, parts }: { to?: unknown } & Shown<any, any>
+    { to, transition, count, render, parts }: SaidOfAny,
+    each: boolean
 ): void {
     const counted = shallowRef(0)
     link.again = () => counted.value++
     const asked = () => {
         void counted.value
-        return link.ask(
-            definition(typeof to === 'function' ? to() : unref(to as never))
-        )
+        const said = {
+            to: definition(read(to)),
+            transition: toRaw(read(transition)),
+            count: read(count),
+            render,
+            parts,
+        }
+        return { said, goes: each ? askItems(link, said) : link.ask(said.to) }
     }
     const stops: (() => void)[] = []
     const start = (): void => {
         stops.push(
             // it has nothing to say when a getter of the application threw
-            watch(asked, (now) => now && link.go(now), {
+            watch(asked, (now) => now && link.say(now.said, now.goes), {
                 immediate: true,
                 flush: 'post',
             })
@@ -195,18 +239,27 @@ interface Given {
  * <div :ref="card.ref" :style="card.style" />
  * ```
  *
- * It moves without rendering. `ref` is one element's: several that show the
- * value are its `parts`. Outside a component or a scope, call its
+ * It moves without rendering. `to`, `transition`, `render` and `parts` follow
+ * the state they read; the other options and `initial` are read once. `ref` is
+ * one element's: several that show the value are its `parts`. Outside a component or a scope, call its
  * `dispose()`.
  */
-export function useAni<const I extends Initial, P extends string = never>(
+export function useAni<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I,
-    options: UseAniOptions<ValuesOf<I>, P> = {}
-): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
-    const made = value(initial, options as Options<ValuesOf<I>>)
-    const link = new Link(made, options, true)
+    options: UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S> = {}
+): ValueOn<E, ValuesOf<I>> &
+    Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement } {
+    const first = atFirst(options)
+    const made = value(initial, first as Options<ValuesOf<I>>)
+    const link = new Link(made, first, true)
     const refAt = refsOf(link)
-    follow(link, options)
+    follow(link, options, false)
     // Vue writes the style again with every patch: it is what it is by then
     styled(made, () => styleNow(link))
     const bound = made as object as Given
@@ -215,7 +268,7 @@ export function useAni<const I extends Initial, P extends string = never>(
         ref: refAt(0, name),
         style: styleNow(link, 0, name),
     })
-    return markRaw(made) as unknown as ReturnType<typeof useAni<I, P>>
+    return markRaw(made) as unknown as ReturnType<typeof useAni<I, P, E, R, S>>
 }
 
 /**
@@ -229,14 +282,22 @@ export function useAni<const I extends Initial, P extends string = never>(
  * It has an item for each element; one that comes later goes where the others
  * went. `initial` may be a function of the index.
  */
-export function useAniList<const I extends Initial, P extends string = never>(
+export function useAniList<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I | ((index: number) => I),
-    options: UseAniListOptions<ValuesOf<I>, P> = {}
-): AniList<ValuesOf<I>> & AniItems<P> {
-    const made = list(initial, options as Options<ValuesOf<I>>)
-    const link = new ListLink(made, options, true)
+    options: UseAniListOptions<ValuesOf<I>, P, E> &
+        Draws<ValuesOf<I>, R, S> = {}
+): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniItems> & AniParts<P> {
+    const first = atFirst(options)
+    const made = list(initial, first as Options<ValuesOf<I>>)
+    const link = new ListLink(made, first, true)
     const refAt = refsOf(link)
-    follow(link, options)
+    follow(link, options, true)
     return markRaw(
         Object.assign(made, {
             ref: (index: number) => refAt(index),
@@ -246,5 +307,5 @@ export function useAniList<const I extends Initial, P extends string = never>(
                 style: styleNow(link, index, name),
             }),
         })
-    ) as unknown as AniList<ValuesOf<I>> & AniItems<P>
+    ) as unknown as ReturnType<typeof useAniList<I, P, E, R, S>>
 }

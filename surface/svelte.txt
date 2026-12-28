@@ -1,13 +1,15 @@
 interface AniElement { readonly ref: Action<HTMLElement>; readonly style: string; }
-interface AniItems<P extends string = never> extends AniPart { part(name: P): AniPart; }
+type AniItems = AniPart;
 interface AniPart { readonly ref: Action<HTMLElement, number>; style(index: number): string; }
+interface AniParts<P extends string> { part(name: P): AniPart; }
 type Said<T> = (() => T) | stores.Readable<T>;
-function useAni<const I extends Initial, P extends string = never>(initial: I, options?: UseAniOptions<ValuesOf<I>, P> | undefined): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement; }
+function useAni<const I extends Initial, P extends string = never, E extends Engine | undefined = undefined, R extends Style = never, S extends { readonly [K in P]?: Style; } = { readonly [K in P]?: Style | undefined; }>(initial: I, options?: (UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>) | undefined): ValueOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement; }
 function useAniEngine<T extends { dispose(): void; }>(create: () => T): T
-function useAniList<const I extends Initial, P extends string = never>(initial: I | ((index: number) => I), options?: UseAniListOptions<ValuesOf<I>, P> | undefined): AniList<ValuesOf<I>> & AniItems<P>
-interface UseAniListOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Said<Goal<G> | EachMotion<G> | ((index: number, count: number) => Goal<G>) | undefined> | Goal<G> | EachMotion<G> | undefined; readonly count?: number | undefined; }
-interface UseAniOptions<G, P extends string = never> extends Options<G>, Shown<G, P> { readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined; }
-function useAniValue<G>(value: AniValue<G>): Readable<Readonly<G>>
-function useAniValue<G, T>(value: AniValue<G>, select: (value: Readonly<G>) => T): Readable<T>
-function useAniValue<G>(list: AniList<G>): Readable<readonly Readonly<G>[]>
-function useAniValue<G, T>(list: AniList<G>, select: (values: readonly Readonly<G>[]) => T): Readable<T>
+function useAniList<const I extends Initial, P extends string = never, E extends Engine | undefined = undefined, R extends Style = never, S extends { readonly [K in P]?: Style; } = { readonly [K in P]?: Style | undefined; }>(initial: I | ((index: number) => I), options?: (UseAniListOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>) | undefined): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniPart> & AniParts<P>
+interface UseAniListOptions<G, P extends string = never, E extends Engine | undefined = Engine | undefined> extends Omit<Options<G, E>, keyof Following>, Following, Shown<G, P> { readonly to?: Said<Goal<G> | EachMotion<G> | ((index: number, count: number) => Goal<G>) | undefined> | Goal<G> | EachMotion<G> | undefined; readonly count?: Said<number | undefined> | number | undefined; }
+interface UseAniOptions<G, P extends string = never, E extends Engine | undefined = Engine | undefined> extends Omit<Options<G, E>, keyof Following>, Following, Shown<G, P> { readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined; }
+function useAniValue<G>(value: AniBrowserValue<G, Playback>): Readable<Readonly<G>>
+function useAniValue<G, T>(value: AniBrowserValue<G, Playback>, select: (value: Readonly<G>) => T): Readable<T>
+function useAniValue<G>(list: AniBrowserList<G, Playback>): Readable<readonly Readonly<G>[]>
+function useAniValue<G, T>(list: AniBrowserList<G, Playback>, select: (values: readonly Readonly<G>[]) => T): Readable<T>
+reached interface Following { readonly transition?: Said<Transition | undefined> | Transition | undefined; }

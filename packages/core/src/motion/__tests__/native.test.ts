@@ -91,7 +91,11 @@ describe('ani.browser', () => {
 
     it('only the frame clock follows an input', () => {
         const m = ani.value({ x: 0 }, { engine: host().engine })
+        // @ts-expect-error: no input scrubs what the browser draws
         code(() => m.scrub({ x: 1 }, () => 0), 'ANI_INVALID_OPTIONS')
+        const run = m.to({ x: 1 })
+        // @ts-expect-error
+        code(() => run.scrub(() => 0), 'ANI_INVALID_OPTIONS')
     })
 
     it('a list speaks the same grammar', () => {
@@ -434,7 +438,7 @@ describe('ani.browser', () => {
         h.pass(1000)
         is(m.value.x, 5)
         is([live(e), live(f)], [0, 0])
-        is([e.style.left, f.style.left], ['5', '5'])
+        is([e.style.left, f.style.left], ['5px', '5px'])
     })
 
     it('an item taken away in flight stays where it is', () => {

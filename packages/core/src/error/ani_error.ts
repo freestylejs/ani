@@ -22,7 +22,6 @@ export type AniErrorCode =
 export type AniDevWarningCode =
     | 'ANI_DEV_CONFLICTING_WRITERS'
     | 'ANI_DEV_DISPOSED_USE'
-    | 'ANI_DEV_NOT_A_STYLE'
     | 'ANI_DEV_LAYOUT_UNCAPTURED'
     | 'ANI_DEV_LAYOUT_OWNED_WRITE'
     | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM'

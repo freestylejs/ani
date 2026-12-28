@@ -21,6 +21,7 @@ export {
     createPresence,
     type PresenceMotion,
     type PresenceOptions,
+    type PresenceRender,
 } from './presence'
 export { layoutRuntime } from './runtime'
 export type {

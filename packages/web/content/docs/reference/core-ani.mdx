@@ -53,7 +53,8 @@ function delay<const S extends Step>(wait: number, motion: S & Fits<S, Leaf | An
 *function* · `import { keyframes } from '@freestylejs/ani-core/ani'`
 
 ```text
-function keyframes<V>(motion: Motion<V>, render?: ((value: Readonly<V>) => Readonly<Record<string, string | number>>) | undefined): { readonly duration: number; readonly keyframes: readonly Readonly<Record<string, string | number>>[]; }
+function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Frames
+function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
 ```
 
 ## `length`
@@ -69,7 +70,7 @@ function length(value: string): AniText
 *function* · `import { list } from '@freestylejs/ani-core/ani'`
 
 ```text
-function list<const I extends Initial>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>> & { readonly count?: number | undefined; }) | undefined): AniList<ValuesOf<I>>
+function list<const I extends Initial, E extends Engine | undefined = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
 ```
 
 ## `loop`
@@ -135,5 +136,5 @@ function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: T
 *function* · `import { value } from '@freestylejs/ani-core/ani'`
 
 ```text
-function value<const I extends Initial>(initial: I, options?: Options<ValuesOf<I>> | undefined): AniValue<ValuesOf<I>>
+function value<const I extends Initial, E extends Engine | undefined = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 ```

@@ -1,4 +1,4 @@
-import type { AniList, AniValue } from '@freestylejs/ani-core'
+import type { AniBrowserList, AniBrowserValue } from '@freestylejs/ani-core'
 import { same } from '@freestylejs/ani-core/adapter'
 import {
     type ComputedRef,
@@ -22,16 +22,18 @@ type Readable<V> = {
  * const percent = useAniValue(card, (v) => Math.round(v.opacity * 100))
  * ```
  */
-export function useAniValue<G>(value: AniValue<G>): ComputedRef<Readonly<G>>
+export function useAniValue<G>(
+    value: AniBrowserValue<G>
+): ComputedRef<Readonly<G>>
 export function useAniValue<G, T>(
-    value: AniValue<G>,
+    value: AniBrowserValue<G>,
     select: (value: Readonly<G>) => T
 ): ComputedRef<T>
 export function useAniValue<G>(
-    list: AniList<G>
+    list: AniBrowserList<G>
 ): ComputedRef<readonly Readonly<G>[]>
 export function useAniValue<G, T>(
-    list: AniList<G>,
+    list: AniBrowserList<G>,
     select: (values: readonly Readonly<G>[]) => T
 ): ComputedRef<T>
 export function useAniValue(

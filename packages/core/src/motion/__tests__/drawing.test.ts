@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest'
 import { ani } from '..'
-import { bench, box, is, line, near } from './kit'
+import { bench, box, host, is, line, near } from './kit'
 
 describe('drawing', () => {
     it('a render function draws all keys at once', () => {
@@ -64,5 +64,83 @@ describe('drawing', () => {
         m.to({ opacity: 1 })
         b.run(1)
         is(e.style.opacity, '0')
+    })
+})
+
+describe('what a number means', () => {
+    /** A key, a number, and what CSS is given. */
+    const table = [
+        ['gap', 8, '8px'],
+        ['fontSize', 12.5, '12.5px'],
+        ['maxHeight', 40, '40px'],
+        ['borderTopLeftRadius', 4, '4px'],
+        ['insetInlineStart', 2, '2px'],
+        ['letterSpacing', -0.5, '-0.5px'],
+        ['lineHeight', 1.5, '1.5'],
+        ['fontWeight', 450.5, '450.5'],
+        ['strokeDashoffset', 0.25, '0.25'],
+        ['--gap', 8, '8'],
+        ['zIndex', 2.6, '3'],
+        ['order', -1.2, '-1'],
+    ] as const
+
+    it('is the same as a key, from a render function, first and later', () => {
+        for (const [key, number, text] of table) {
+            const b = bench()
+            const own = box()
+            const said = box()
+            const m = ani.value({ [key]: 0 }, { clock: b.clock })
+            m.bind(own)
+            m.bind(said, (v) => ({ [key]: v[key]! }))
+            m.to({ [key]: number }, line(0.1))
+            b.run(0.2)
+            is([key, own.style[key], said.style[key]], [key, text, text])
+
+            const start = ani.value({ [key]: number }, { clock: b.clock })
+            const first = box()
+            start.bind(first)
+            is([key, first.style[key]], [key, text])
+        }
+    })
+
+    it('is the same as the browser draws it, and as keyframes', () => {
+        for (const [key, number, text] of table) {
+            const page = host()
+            const own = box()
+            const said = box()
+            const m = ani.value({ [key]: 0 }, { engine: page.engine })
+            m.bind(own)
+            m.bind(said, (v) => ({ [key]: v[key]! }))
+            m.to({ [key]: number }, line(0.1))
+            page.pass(10)
+            for (const element of [own, said]) {
+                const last = element.runs[0]!.frames.at(-1) as Record<
+                    string,
+                    unknown
+                >
+                is([key, String(last[key])], [key, text])
+            }
+            const { keyframes } = ani.keyframes(
+                ani.sequence([
+                    ani.set({ [key]: 0 }),
+                    ani.to({ [key]: number }, line(0.1)),
+                ])
+            )
+            is([key, String(keyframes.at(-1)![key])], [key, text])
+        }
+    })
+
+    it('a whole number is never drawn with a fraction on its way', () => {
+        const b = bench()
+        const e = box()
+        const m = ani.value({ zIndex: 0 }, { clock: b.clock })
+        m.bind(e)
+        m.to({ zIndex: 5 }, line(1))
+        const seen = new Set<string>()
+        for (let i = 0; i < 100; i++) {
+            b.run(0.01)
+            seen.add(e.style.zIndex!)
+        }
+        is([...seen], ['0', '1', '2', '3', '4', '5'])
     })
 })

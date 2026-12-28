@@ -150,12 +150,6 @@ Move the keys in one value, or put the second value on an element inside of the 
 
 Stop using it, or dispose it later. In a component, `useAni`, `useAniList` and `useAniEngine` dispose what they made at the right time.
 
-## ANI_DEV_NOT_A_STYLE
-
-**Development builds only.** A `render` or `bind` function returned a key of a value, such as `translateY` or `scaleX`, which is no CSS property, so nothing is drawn. Printed once per element and name.
-
-Return real CSS: `transform: 'translateY(8px)'`. Without a function, the keys of a value are written for you.
-
 **Layout warnings.** The warnings below come from `@freestylejs/ani-layout` and the `layout` entries of `@freestylejs/ani-react` and `@freestylejs/ani-solid`. Like every `ANI_DEV_*` warning they are **development builds only**, printed once per code and subject, and they never change what the engine does: the matching diagnostic (`layoutRuntime.onDiagnostic`) reports the same event in production.
 
 ## ANI_DEV_LAYOUT_UNCAPTURED

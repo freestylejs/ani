@@ -70,7 +70,7 @@ export function Chaser() {
 
 ### Several elements, one value
 
-`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may use what the component knows: when a render says something else, it is drawn at once.
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS, and a number means what it means [as a key](/en/docs/core-api/value#drawing): pixels for a length. A name CSS does not have does not compile, and neither does `ref` or `style` where a key is no style and there is no `render`. Both may use what the component knows: when a render says something else, it is drawn at once.
 
 ```tsx
 import { useAni } from "@freestylejs/ani-react";

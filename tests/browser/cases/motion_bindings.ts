@@ -3,8 +3,8 @@
 // the same card with both engines, and what the page shows is what the value
 // says.
 import {
-    type AniList,
-    type AniValue,
+    type AniBrowserList,
+    type AniBrowserValue,
     ani,
     type Engine,
 } from '@freestylejs/ani-core'
@@ -32,7 +32,7 @@ import { createContainer, expectClose, expectEqual, frames } from './assert'
 const closed = { opacity: 0.2, translateY: 40 }
 const open = { opacity: 1, translateY: 0 }
 const soft = ani.spring({ duration: 0.3, bounce: 0.2 })
-type Card = AniValue<{ opacity: number; translateY: number }>
+type Card = AniBrowserValue<{ opacity: number; translateY: number }>
 
 interface Mounted {
     readonly card: Card
@@ -226,7 +226,7 @@ function page() {
 export async function MB2(): Promise<string> {
     for (const engine of [undefined, ani.browser]) {
         const view = page()
-        let list!: AniList<typeof closed>
+        let list!: AniBrowserList<typeof closed>
         function Rows({ count }: { count: number }) {
             const rows = useAniList(closed, {
                 to: ani.stagger(ani.to(open, soft), 0.02),

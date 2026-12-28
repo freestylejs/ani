@@ -1,5 +1,6 @@
 function createLayoutGroup(options?: LayoutGroupOptions | undefined): LayoutGroup
-function createPresence<G = any>(element: HTMLElement, motion: PresenceMotion<G>, options?: PresenceOptions<G> | undefined): PresenceHandle
+function createPresence<G, R extends Style>(element: HTMLElement, motion: PresenceMotion<G>, options: PresenceOptions<G> & PresenceRender<G, R>): PresenceHandle
+function createPresence<G = any>(element: HTMLElement, motion: PresenceMotion<G> & Drawable<G, unknown>, options?: PresenceOptions<G> | undefined): PresenceHandle
 interface LayoutAnchor { readonly x: number; readonly y: number; }
 interface LayoutDiagnostic { readonly version: 1; readonly code: LayoutDiagnosticCode; readonly scope: number; readonly run: number | null; readonly engine: 'raf' | 'waapi'; readonly action: LayoutDiagnosticAction; readonly element?: HTMLElement; readonly reason?: SnapReason; readonly metrics: LayoutDiagnosticMetrics; readonly error?: unknown; }
 type LayoutDiagnosticAction = 'none' | 'snap' | 'enter' | 'finish' | 'abort';
@@ -25,6 +26,7 @@ interface PresenceHandle { readonly phase: 'present' | 'entering' | 'exiting' | 
 type PresenceKey = string | number;
 interface PresenceMotion<G = any> { readonly enter: Goal<G>; readonly exit: Goal<Known<G>>; readonly initial?: { readonly [K in keyof Known<G>]?: unknown; }; }
 interface PresenceOptions<G = any> extends Options<G> { readonly render?: ((value: G) => Style) | undefined; readonly maxExit?: number | undefined; }
+interface PresenceRender<G, R extends Style> { readonly render: ((value: G) => R & OnlyStyles<R>) | undefined; }
 function retimeViewTransition(transition: Transition, names?: readonly string[] | undefined): number
 function shareElement(element: HTMLElement, id: string): () => void
 type SnapReason = 'culled' | 'capped' | 'unsupported' | 'stale' | 'reduced' | 'disabled' | 'failed';

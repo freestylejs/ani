@@ -8,7 +8,8 @@ function useLayoutDrive(): LayoutDrive
 function useLayoutGroup(): LayoutGroupControl
 interface UseLayoutOptions<E extends HTMLElement> extends LayoutOptions { ref?: Ref<E>; }
 function useLayoutTrigger(): void
-function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions<G> | undefined): UsePresenceResult<E>
+function usePresence<G, E extends HTMLElement, R extends Style>(motion: PresenceMotion<G>, options: PresenceOptions<G> & PresenceRender<G, R>): UsePresenceResult<E>
+function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G> & Drawable<G, unknown>, options?: PresenceOptions<G> | undefined): UsePresenceResult<E>
 function usePresenceControl(options?: { maxExit?: number | undefined; } | undefined): { isPresent: boolean; safeToRemove: () => void; }
 interface UsePresenceResult<E extends HTMLElement> { ref: RefCallback<E>; style: CSSProperties | undefined; isPresent: boolean; custom: unknown; }
 reached type LayoutGroupOptionProps = { readonly [K in Exclude<keyof LayoutGroupOptions, 'engine'>]?: LayoutGroupOptions[K] | undefined; };

@@ -2,9 +2,10 @@ import type { AnimationClockInterface } from '~/loop'
 import type { Engine, ReducedMotion, Status } from './core'
 import type { EachMotion, Motion } from './grammar'
 import type { Transition } from './how'
-import type { Style, Target } from './look'
+import type { Target } from './look'
 import type { RunResult, TimelineStatus } from './run'
 import type { AniText } from './shape'
+import type { Drawable, OnlyStyles, Style } from './styles'
 
 /** What a value starts from: numbers, arrays of them, `ani.color(...)` and `ani.length(...)`. */
 export type Initial = {
@@ -44,11 +45,12 @@ export interface Tolerance {
     readonly speed?: number
 }
 
-export interface Options<G> {
+/** `E`: the engine, or `undefined` for the clock. It decides whether the value can be scrubbed. */
+export interface Options<G, E extends Engine | undefined = Engine | undefined> {
     /** How it moves where a motion does not say. */
     readonly transition?: Transition | undefined
     /** `ani.browser`: the browser draws. Without it, every frame of the clock does. */
-    readonly engine?: Engine | undefined
+    readonly engine?: E | undefined
     /** What happens to a playing under `prefers-reduced-motion`. @default 'jump' */
     readonly reducedMotion?: ReducedMotion | undefined
     readonly tolerance?:
@@ -60,7 +62,7 @@ export interface Options<G> {
 }
 
 /** One passage of a motion through a value, on a time of its own from 0. */
-export interface Timeline {
+export interface Playback {
     /** Seconds from its start. */
     readonly time: number
     /** Seconds until all of it has settled; `Infinity` for an endless one. Known before it plays. */
@@ -69,15 +71,19 @@ export interface Timeline {
     /** How this playing ended. Never rejects. */
     readonly finished: Promise<RunResult>
     /** Goes on from where it is held. New, ended or cut: starts from the state its keys have now. */
-    play(): Timeline
+    play(): this
     /** Holds the keys it moves; others go on. */
-    pause(): Timeline
+    pause(): this
     /** Shows a time. A playing one plays on from there. */
-    seek(seconds: number): Timeline
-    /** Its time follows a progress from 0 to 1 in place of the clock, until `pause()` or `play()`. */
-    scrub(progress: () => number): Timeline
+    seek(seconds: number): this
     /** Is at its end, at once. */
-    finish(): Timeline
+    finish(): this
+}
+
+/** A passage the clock draws: an input can move its time. */
+export interface Timeline extends Playback {
+    /** Its time follows a progress from 0 to 1 in place of the clock, until `pause()` or `play()`. */
+    scrub(progress: () => number): this
 }
 
 interface Live<V> {
@@ -99,58 +105,103 @@ interface Live<V> {
     readonly disposed: boolean
 }
 
-interface Movable<G> {
+interface Movable<G, T extends Playback> {
     /** Goes there from wherever it is, however fast it moves: `timeline(...).play()`. */
-    to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline
+    to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T
     /** The same motion, not playing yet. */
-    timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): Timeline
-    /** Follows a progress from 0 to 1 in place of the clock; straight, where the motion names no way. */
-    scrub(motion: Goal<G>, progress: () => number): Timeline
+    timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T
     /** Is there, at once and at rest. */
     set(value: { readonly [K in keyof G]?: G[K] }): void
 }
-
-/** A value that moves, from `ani.value`. */
-export interface AniValue<G> extends Live<Readonly<G>>, Movable<G> {
-    /** The speed of each key, per second. */
-    readonly velocity: Required<Speed<G>>
-    /** Draws on an element: as the function says, or each key as the style of its name. Returns what undoes it. */
-    bind(target: Target, render?: (value: Readonly<G>) => Style): () => void
+interface Scrubbable<G> {
+    /** Follows a progress from 0 to 1 in place of the clock; straight, where the motion names no way. */
+    scrub(motion: Goal<G>, progress: () => number): Timeline
 }
 
-/** Values that move by one definition, from `ani.list`. */
-export interface AniList<G> extends Live<readonly Readonly<G>[]> {
+/** A value the browser draws, from `ani.value` with `engine: ani.browser`. No input can scrub it. */
+export interface AniBrowserValue<G, T extends Playback = Playback>
+    extends Live<Readonly<G>>,
+        Movable<G, T> {
+    /** The speed of each key, per second. */
+    readonly velocity: Required<Speed<G>>
+    /** Draws on an element as the function says. Returns what undoes it. */
+    bind<S extends Style>(
+        target: Target,
+        render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined
+    ): () => void
+    /** Draws on an element, each key as the style of its name. Returns what undoes it. */
+    bind(this: Drawable<G, unknown>, target: Target): () => void
+}
+
+/** A value that moves, from `ani.value`. */
+export interface AniValue<G>
+    extends AniBrowserValue<G, Timeline>,
+        Scrubbable<G> {}
+
+/** Values the browser draws, from `ani.list` with `engine: ani.browser`. No input can scrub them. */
+export interface AniBrowserList<G, T extends Playback = Playback>
+    extends Live<readonly Readonly<G>[]> {
     readonly velocity: readonly Required<Speed<G>>[]
     readonly count: number
     to(
         goal: Each<Goal<G>> | EachMotion<G>,
         how?: Transition | Leaving<Each<Speed<G>>>
-    ): Timeline
+    ): T
     timeline(
         motion: Each<Goal<G>> | EachMotion<G>,
         how?: Transition | Leaving<Each<Speed<G>>>
-    ): Timeline
-    scrub(
-        motion: Each<Goal<G>> | EachMotion<G>,
-        progress: () => number
-    ): Timeline
+    ): T
     set(value: Each<{ readonly [K in keyof G]?: G[K] }>): void
     /** One item. */
     at(
         index: number
-    ): Movable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+    ): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
     resize(count: number): void
-    /** Draws on elements in order; the list grows to them. */
-    bind(
+    /** Draws on elements in order, as the function says; the list grows to them. */
+    bind<S extends Style>(
         targets: ArrayLike<Target>,
-        render?: (value: Readonly<G>, index: number) => Style
+        render:
+            | ((value: Readonly<G>, index: number) => S & OnlyStyles<S>)
+            | undefined
     ): () => void
-    bindAt(
+    /** Draws on elements in order, each key as the style of its name; the list grows to them. */
+    bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void
+    bindAt<S extends Style>(
         index: number,
         target: Target,
-        render?: (value: Readonly<G>, index: number) => Style
+        render:
+            | ((value: Readonly<G>, index: number) => S & OnlyStyles<S>)
+            | undefined
+    ): () => void
+    bindAt(
+        this: Drawable<G, unknown>,
+        index: number,
+        target: Target
     ): () => void
 }
+
+/** Values that move by one definition, from `ani.list`. */
+export interface AniList<G> extends AniBrowserList<G, Timeline> {
+    scrub(
+        motion: Each<Goal<G>> | EachMotion<G>,
+        progress: () => number
+    ): Timeline
+    /** One item. */
+    at(
+        index: number
+    ): Movable<G, Timeline> &
+        Scrubbable<G> &
+        Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+}
+
+/** The value an engine draws: one the browser does has no `scrub`. */
+export type ValueOn<E, G> = [E] extends [undefined]
+    ? AniValue<G>
+    : AniBrowserValue<G>
+/** The list an engine draws: one the browser does has no `scrub`. */
+export type ListOn<E, G> = [E] extends [undefined]
+    ? AniList<G>
+    : AniBrowserList<G>
 
 /** Draws an element from the values. */
 export type Draw<V> = (value: Readonly<V>, index: number) => Style
@@ -162,3 +213,28 @@ export interface Shown<V, P extends string = never> {
     /** Draws several elements, each by its name. */
     readonly parts?: { readonly [K in P]?: Draw<V> | undefined } | undefined
 }
+
+/** What a component draws, held against the names of CSS one by one: `R` is what `render` returns, `S` what each of `parts` does. */
+export interface Draws<V, R, S> {
+    readonly render?:
+        | ((value: Readonly<V>, index: number) => R & OnlyStyles<R>)
+        | undefined
+    readonly parts?:
+        | {
+              readonly [K in keyof S]:
+                  | ((
+                        value: Readonly<V>,
+                        index: number
+                    ) => S[K] & OnlyStyles<S[K]>)
+                  | undefined
+          }
+        | undefined
+}
+
+/**
+ * What an element that shows a value is given (`T`). Without a `render` each
+ * key is a style, so a value with keys that are none has nothing to give one.
+ */
+export type Shows<G, R, T> = [R] extends [never]
+    ? { readonly [K in keyof T]: Drawable<G, T[K]> }
+    : T

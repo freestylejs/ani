@@ -218,7 +218,7 @@ describe('ani.list', () => {
         for (let i = 0; i < 60; i++) {
             b.run(0.01)
             is(es[0]!.style.left, es[1]!.style.left)
-            near(+es[1]!.style.left, l.value[1]!.x)
+            near(Number.parseFloat(es[1]!.style.left!), l.value[1]!.x)
         }
     })
 
@@ -236,7 +236,7 @@ describe('ani.list', () => {
         })
         for (let i = 0; i < 40; i++) {
             b.run(0.01)
-            near(+es[2]!.style.left, l.value[2]!.x)
+            near(Number.parseFloat(es[2]!.style.left!), l.value[2]!.x)
         }
     })
 

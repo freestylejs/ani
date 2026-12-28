@@ -14,6 +14,8 @@ const KEYS = [
     'width',
     'top',
     '--progress',
+    'gap',
+    'lineHeight',
     'zIndex',
 ] as const
 
@@ -67,7 +69,10 @@ describe('TST: frameWritten', () => {
         expect(frameWritten('scale', v)).toBe(1.234568)
         expect(frameWritten('opacity', v)).toBe(1.2346)
         expect(frameWritten('--progress', v)).toBe(1.234568)
-        expect(frameWritten('zIndex', v)).toBe(1.234568)
+        expect(frameWritten('lineHeight', v)).toBe(1.234568)
+        expect(frameWritten('gap', v)).toBe(1.235)
+        // CSS takes no fraction of it
+        expect(frameWritten('zIndex', v)).toBe(1)
     })
 
     it('passes values that carry no fraction as they are', () => {

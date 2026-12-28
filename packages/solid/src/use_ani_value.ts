@@ -1,4 +1,4 @@
-import type { AniList, AniValue } from '@freestylejs/ani-core'
+import type { AniBrowserList, AniBrowserValue } from '@freestylejs/ani-core'
 import { same } from '@freestylejs/ani-core/adapter'
 import {
     type Accessor,
@@ -25,16 +25,18 @@ type Source<V> = {
  *
  * To move an element, give it `ref` and `style` of `useAni`: that renders nothing.
  */
-export function useAniValue<G>(value: Said<AniValue<G>>): Accessor<Readonly<G>>
+export function useAniValue<G>(
+    value: Said<AniBrowserValue<G>>
+): Accessor<Readonly<G>>
 export function useAniValue<G, T>(
-    value: Said<AniValue<G>>,
+    value: Said<AniBrowserValue<G>>,
     select: (value: Readonly<G>) => T
 ): Accessor<T>
 export function useAniValue<G>(
-    list: Said<AniList<G>>
+    list: Said<AniBrowserList<G>>
 ): Accessor<readonly Readonly<G>[]>
 export function useAniValue<G, T>(
-    list: Said<AniList<G>>,
+    list: Said<AniBrowserList<G>>,
     select: (values: readonly Readonly<G>[]) => T
 ): Accessor<T>
 export function useAniValue(

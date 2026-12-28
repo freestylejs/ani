@@ -92,7 +92,8 @@ function useLayoutTrigger(): void
 *function* · `import { usePresence } from '@freestylejs/ani-react/layout'`
 
 ```text
-function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G>, options?: PresenceOptions<G> | undefined): UsePresenceResult<E>
+function usePresence<G, E extends HTMLElement, R extends Style>(motion: PresenceMotion<G>, options: PresenceOptions<G> & PresenceRender<G, R>): UsePresenceResult<E>
+function usePresence<G = any, E extends HTMLElement = HTMLElement>(motion: PresenceMotion<G> & Drawable<G, unknown>, options?: PresenceOptions<G> | undefined): UsePresenceResult<E>
 ```
 
 ## `usePresenceControl`
