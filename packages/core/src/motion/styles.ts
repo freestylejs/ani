@@ -1,10 +1,8 @@
 /**
  * Which keys of a value are drawn, and as what, told by types: a key that
- * would show nothing does not compile. The names whose number has no unit are
- * read from the list that writes them (`style/keys.ts`), so the two are one.
+ * would show nothing does not compile. What a number means is written by
+ * `style/keys.ts`; `drawing.test.ts` holds the two against each other.
  */
-import type { PLAIN_NAMES } from '~/style/keys'
-
 /** The names of CSS, as `element.style` has them. */
 type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>
 type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never }[keyof T]
@@ -50,8 +48,47 @@ export type LengthName =
     | 'textIndent'
     | 'textUnderlineOffset'
     | 'wordSpacing'
+/** The names whose number has no unit, as React has them. */
+export type PlainName =
+    | 'animationIterationCount'
+    | 'aspectRatio'
+    | 'borderImageOutset'
+    | 'borderImageSlice'
+    | 'borderImageWidth'
+    | 'columnCount'
+    | 'columns'
+    | 'fillOpacity'
+    | 'flex'
+    | 'flexGrow'
+    | 'flexShrink'
+    | 'floodOpacity'
+    | 'fontWeight'
+    | 'gridArea'
+    | 'gridColumn'
+    | 'gridColumnEnd'
+    | 'gridColumnStart'
+    | 'gridRow'
+    | 'gridRowEnd'
+    | 'gridRowStart'
+    | 'lineClamp'
+    | 'lineHeight'
+    | 'opacity'
+    | 'order'
+    | 'orphans'
+    | 'scale'
+    | 'stopOpacity'
+    | 'strokeDasharray'
+    | 'strokeDashoffset'
+    | 'strokeMiterlimit'
+    | 'strokeOpacity'
+    | 'strokeWidth'
+    | 'tabSize'
+    | 'WebkitLineClamp'
+    | 'widows'
+    | 'zIndex'
+    | 'zoom'
 /** The names a number says something of. */
-type NumberName = LengthName | (typeof PLAIN_NAMES)[number]
+type NumberName = LengthName | PlainName
 
 type Axis = 'X' | 'Y' | 'Z'
 /** Functions of `transform` that no style has the name of. */

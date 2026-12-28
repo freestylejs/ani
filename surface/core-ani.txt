@@ -61,13 +61,13 @@ reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<S
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NoStyle = 'is no style: write it in `transform`';
-reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
+reached type NumberName = LengthName | PlainName;
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
 reached type On = Engine | undefined;
 reached type OnlyStyles<S> = string extends keyof S ? unknown : { readonly [K in Exclude<keyof S, keyof Style>]: 'is no style'; };
 reached interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
-reached const PLAIN_NAMES: readonly ["animationIterationCount", "aspectRatio", "borderImageOutset", "borderImageSlice", "borderImageWidth", "columnCount", "columns", "fillOpacity", "flex", "flexGrow", "flexShrink", "floodOpacity", "fontWeight", "gridArea", "gridColumn", "gridColumnEnd", "gridColumnStart", "gridRow", "gridRowEnd", "gridRowStart", "lineClamp", "lineHeight", "opacity", "order", "orphans", "scale", "stopOpacity", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "strokeOpacity", "strokeWidth", "tabSize", "WebkitLineClamp", "widows", "zIndex", "zoom"]
+reached type PlainName = 'animationIterationCount' | 'aspectRatio' | 'borderImageOutset' | 'borderImageSlice' | 'borderImageWidth' | 'columnCount' | 'columns' | 'fillOpacity' | 'flex' | 'flexGrow' | 'flexShrink' | 'floodOpacity' | 'fontWeight' | 'gridArea' | 'gridColumn' | 'gridColumnEnd' | 'gridColumnStart' | 'gridRow' | 'gridRowEnd' | 'gridRowStart' | 'lineClamp' | 'lineHeight' | 'opacity' | 'order' | 'orphans' | 'scale' | 'stopOpacity' | 'strokeDasharray' | 'strokeDashoffset' | 'strokeMiterlimit' | 'strokeOpacity' | 'strokeWidth' | 'tabSize' | 'WebkitLineClamp' | 'widows' | 'zIndex' | 'zoom';
 reached interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;
 reached type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };

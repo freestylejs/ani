@@ -384,7 +384,7 @@ the tree once and kept on it; a pose needs none, so an app that only sends poses
 
 ### 6.4 Drawing (C-6.4)
 Without a `render` function each key is the style of its name, transform functions joined in one, on the grids of
-C-7.1. **One rule says what a number means** (`style/keys.ts`): it has no unit where its name is in `PLAIN_NAMES`, the
+C-7.1. **One rule says what a number means** (`style/keys.ts`): it has no unit where its name matches `PLAIN`, the
 list of React, or is a custom property, and is in px for every other style; a style CSS counts in integers is written as
 the nearest one. What draws goes by it, whoever gave the number: a key, a `render`, the first paint of a component, the
 browser's engine and `ani.keyframes`. A binding adds no unit of its own.

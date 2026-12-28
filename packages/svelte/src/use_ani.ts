@@ -7,7 +7,6 @@ import type {
     Transition,
 } from '@freestylejs/ani-core'
 import {
-    type Asked,
     askItems,
     type ComponentLink,
     type Draws,
@@ -96,35 +95,25 @@ const readableOf = (given: unknown): stores.Readable<unknown> =>
 
 /**
  * A function that reads the component's state, as a store that also asks it
- * again when it is told to. `given`: stores it is handed what they say of, and
- * anything else as it is. Svelte 4 reads the state once.
+ * again when it is told to. It is handed what `given` says. Svelte 4 reads the
+ * state once.
  */
 function storeOf<T>(
-    read: (given: readonly unknown[]) => T,
-    given: readonly unknown[] = []
+    read: (given: any) => T,
+    given = readableOf(undefined)
 ): {
     readonly said: stores.Readable<T>
     readonly again: () => void
 } {
     const asked = stores.writable({})
     const again = () => asked.set({})
+    // an object of its own each time: a store passes on what is new
+    const both = stores.derived([asked, given], ([, now]) => ({ now }))
     const { toStore, fromStore } = stores as Partial<typeof stores>
-    if (toStore === undefined || fromStore === undefined) {
-        const all = [asked, ...given.map(readableOf)]
-        return {
-            said: stores.derived(all, (now) => read(now.slice(1))),
-            again,
-        }
-    }
-    const turn = fromStore(asked)
-    const told = given.map((one) =>
-        isReadable(one) ? fromStore(one) : { current: one }
-    )
-    const said = toStore(() => {
-        void turn.current
-        return read(told.map((one) => one.current))
-    })
-    return { said, again }
+    if (toStore === undefined || fromStore === undefined)
+        return { said: stores.derived(both, ({ now }) => read(now)), again }
+    const told = fromStore(both)
+    return { said: toStore(() => read(told.current.now)), again }
 }
 
 interface SaidOfAny extends Shown<any, any> {
@@ -139,8 +128,7 @@ const read = (said: unknown): unknown =>
 
 /** The options as they are at first: what a value starts from. */
 const atFirst = <O extends SaidOfAny>(options: O) => {
-    const now = (said: unknown): unknown =>
-        isReadable(said) ? stores.get(said) : read(said)
+    const now = (said: unknown) => read(stores.get(readableOf(said)))
     return {
         ...options,
         transition: now(options.transition),
@@ -148,11 +136,8 @@ const atFirst = <O extends SaidOfAny>(options: O) => {
     }
 }
 
-/** What the component says, and where that goes. */
-interface Now {
-    readonly said: object
-    readonly goes: Asked
-}
+/** Says what the component says, which was asked before. */
+type Now = () => void
 type Failed = { readonly error: unknown }
 
 /**
@@ -162,7 +147,7 @@ type Failed = { readonly error: unknown }
 function asksOf(
     link: ComponentLink,
     ask: (given: readonly unknown[]) => Now,
-    given: readonly unknown[],
+    given: stores.Readable<readonly unknown[]>,
     stops: (() => void)[]
 ): void {
     let failed = false
@@ -177,9 +162,9 @@ function asksOf(
     link.again = again
     stops.push(
         said.subscribe((now) => {
-            if (!('error' in now)) {
+            if (typeof now === 'function') {
                 failed = false
-                link.say(now.said, now.goes)
+                now()
             } else if (failed)
                 queueMicrotask(() => {
                     throw now.error
@@ -206,31 +191,28 @@ function follow(
             render,
             parts,
         }
-        return { said, goes: each ? askItems(link, said) : link.ask(said.to) }
+        const goes = each ? askItems(link, said) : link.ask(said.to)
+        return () => link.say(said, goes)
     }
     // once the elements are there; never on a server
     onMount(() => {
         const stops: (() => void)[] = []
-        const given = [to, transition, count]
-        if (given.some((one) => typeof one === 'function'))
+        const all = [to, transition, count]
+        const given = stores.derived(all.map(readableOf), (now) => now)
+        if (all.some((one) => typeof one === 'function'))
             asksOf(link, ask, given, stops)
-        else {
-            const all = stores.derived(given.map(readableOf), (now) => now)
+        else
             stops.push(
-                all.subscribe((now) => {
-                    const go = () => {
-                        const { said, goes } = ask(now)
-                        link.say(said, goes)
-                    }
+                given.subscribe((now) => {
+                    const go = () => ask(now)()
                     link.again = go
                     go()
                 })
             )
-        }
         if (render !== undefined || parts !== undefined) {
             let look = (): void => undefined
             const changed = watchLooks(link, () => look())
-            const { said, again } = storeOf(() => changed())
+            const { said, again } = storeOf(changed)
             look = again
             let before = 0
             stops.push(

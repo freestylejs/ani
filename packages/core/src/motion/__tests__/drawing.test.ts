@@ -1,5 +1,7 @@
 import { describe, it } from 'vitest'
+import { cssOf } from '~/style/keys'
 import { ani } from '..'
+import type { LengthName, PlainName } from '../styles'
 import { bench, box, host, is, line, near } from './kit'
 
 describe('drawing', () => {
@@ -128,6 +130,84 @@ describe('what a number means', () => {
             )
             is([key, String(keyframes.at(-1)![key])], [key, text])
         }
+    })
+
+    it('is what the types say of the name', () => {
+        // all of them: one too few or too many does not compile
+        const plain: Record<PlainName, true> = {
+            animationIterationCount: true,
+            aspectRatio: true,
+            borderImageOutset: true,
+            borderImageSlice: true,
+            borderImageWidth: true,
+            columnCount: true,
+            columns: true,
+            fillOpacity: true,
+            flex: true,
+            flexGrow: true,
+            flexShrink: true,
+            floodOpacity: true,
+            fontWeight: true,
+            gridArea: true,
+            gridColumn: true,
+            gridColumnEnd: true,
+            gridColumnStart: true,
+            gridRow: true,
+            gridRowEnd: true,
+            gridRowStart: true,
+            lineClamp: true,
+            lineHeight: true,
+            opacity: true,
+            order: true,
+            orphans: true,
+            scale: true,
+            stopOpacity: true,
+            strokeDasharray: true,
+            strokeDashoffset: true,
+            strokeMiterlimit: true,
+            strokeOpacity: true,
+            strokeWidth: true,
+            tabSize: true,
+            WebkitLineClamp: true,
+            widows: true,
+            zIndex: true,
+            zoom: true,
+        }
+        for (const name of Object.keys(plain))
+            is([name, cssOf(name, 2)], [name, 2])
+        const lengths: readonly LengthName[] = [
+            'borderBottomWidth',
+            'borderEndStartRadius',
+            'borderInlineStartWidth',
+            'borderRadius',
+            'borderSpacing',
+            'columnGap',
+            'columnRuleWidth',
+            'columnWidth',
+            'flexBasis',
+            'fontSize',
+            'gap',
+            'insetBlock',
+            'marginInlineEnd',
+            'minBlockSize',
+            'offsetDistance',
+            'outlineOffset',
+            'perspective',
+            'r',
+            'rowGap',
+            'scrollMarginTop',
+            'scrollPaddingInlineEnd',
+            'textUnderlineOffset',
+            'width',
+            'wordSpacing',
+        ]
+        for (const name of lengths) is([name, cssOf(name, 2)], [name, '2px'])
+        // the names an element also knows them by
+        is(cssOf('grid-row-start', 1.6), 2)
+        is(cssOf('grid-column-gap', 1.6), '1.6px')
+        is(cssOf('-webkit-line-clamp', 1.6), 2)
+        is(cssOf('webkitLineClamp', 1.6), 2)
+        is(cssOf('--size', 1.6), 1.6)
     })
 
     it('a whole number is never drawn with a fraction on its way', () => {

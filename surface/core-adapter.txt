@@ -78,10 +78,10 @@ reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NoStyle = 'is no style: write it in `transform`';
-reached type NumberName = LengthName | (typeof PLAIN_NAMES)[number];
+reached type NumberName = LengthName | PlainName;
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached function perceptual(t: number, duration: number): number;
-reached const PLAIN_NAMES: readonly ["animationIterationCount", "aspectRatio", "borderImageOutset", "borderImageSlice", "borderImageWidth", "columnCount", "columns", "fillOpacity", "flex", "flexGrow", "flexShrink", "floodOpacity", "fontWeight", "gridArea", "gridColumn", "gridColumnEnd", "gridColumnStart", "gridRow", "gridRowEnd", "gridRowStart", "lineClamp", "lineHeight", "opacity", "order", "orphans", "scale", "stopOpacity", "strokeDasharray", "strokeDashoffset", "strokeMiterlimit", "strokeOpacity", "strokeWidth", "tabSize", "WebkitLineClamp", "widows", "zIndex", "zoom"]
+reached type PlainName = 'animationIterationCount' | 'aspectRatio' | 'borderImageOutset' | 'borderImageSlice' | 'borderImageWidth' | 'columnCount' | 'columns' | 'fillOpacity' | 'flex' | 'flexGrow' | 'flexShrink' | 'floodOpacity' | 'fontWeight' | 'gridArea' | 'gridColumn' | 'gridColumnEnd' | 'gridColumnStart' | 'gridRow' | 'gridRowEnd' | 'gridRowStart' | 'lineClamp' | 'lineHeight' | 'opacity' | 'order' | 'orphans' | 'scale' | 'stopOpacity' | 'strokeDasharray' | 'strokeDashoffset' | 'strokeMiterlimit' | 'strokeOpacity' | 'strokeWidth' | 'tabSize' | 'WebkitLineClamp' | 'widows' | 'zIndex' | 'zoom';
 reached interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;
 reached type Render = (value: Values, index: number) => Given;

@@ -27,53 +27,16 @@ interface TransformKind {
 }
 
 /**
- * The names whose number has no unit, as React has them. The number of any
- * other style is in px, so a binding, a server and a frame say the same. The
- * types of what a value draws are read from this list (`motion/styles.ts`).
+ * The names whose number has no unit, as React has them, and custom
+ * properties. The number of any other style is in px, so a binding, a server
+ * and a frame say the same. `PlainName` of `motion/styles.ts` is the same list
+ * for types; `drawing.test.ts` holds the two against each other.
  */
-export const PLAIN_NAMES = [
-    'animationIterationCount',
-    'aspectRatio',
-    'borderImageOutset',
-    'borderImageSlice',
-    'borderImageWidth',
-    'columnCount',
-    'columns',
-    'fillOpacity',
-    'flex',
-    'flexGrow',
-    'flexShrink',
-    'floodOpacity',
-    'fontWeight',
-    'gridArea',
-    'gridColumn',
-    'gridColumnEnd',
-    'gridColumnStart',
-    'gridRow',
-    'gridRowEnd',
-    'gridRowStart',
-    'lineClamp',
-    'lineHeight',
-    'opacity',
-    'order',
-    'orphans',
-    'scale',
-    'stopOpacity',
-    'strokeDasharray',
-    'strokeDashoffset',
-    'strokeMiterlimit',
-    'strokeOpacity',
-    'strokeWidth',
-    'tabSize',
-    'WebkitLineClamp',
-    'widows',
-    'zIndex',
-    'zoom',
-] as const
+const PLAIN =
+    /^(?:-|animationIt|aspectR|borderIm|column(?:Coun|s$)|flex(?!B)|fontW|grid(?:Area|Row|Column)(?:Start|End)?$|line[CH]|order$|orphans|scale$|stroke|tabS|widows|z)|acity$|ineClamp$/
 
-/** Those CSS takes no fraction of: written as the nearest integer. */
-const WHOLE =
-    /^(?:columnCount|order|orphans|widows|zIndex|(?:Webkit|webkit)?[lL]ineClamp|grid(?:Column|Row)(?:Start|End)?)$/
+/** Those of them CSS takes no fraction of: written as the nearest integer. */
+const WHOLE = /^(?:columnC|grid|order|orphans|widows|zI)|ineClamp$/
 
 /**
  * What a transform function is written as. Null prototype: keys like
@@ -99,19 +62,14 @@ function transformKinds(): Record<string, TransformKind> {
 }
 
 // Built by calls a bundler may drop (C-1.4): a consumer that never formats a
-// style carries neither the tables nor the code that fills them.
+// style carries neither the table nor the code that fills it.
 const TRANSFORMS = /*@__PURE__*/ transformKinds()
-const PLAIN = /*@__PURE__*/ new Set<string>(PLAIN_NAMES)
 
 /** `border-radius` is `borderRadius`; a custom property has the name it has. */
 export const camel = (name: string): string =>
     !name.includes('-') || name.startsWith('--')
         ? name
         : name.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())
-
-/** Whether the number of a style is a length. Only asked of what is no transform function. */
-const isLength = (name: string): boolean =>
-    !name.startsWith('--') && !PLAIN.has(name) && name !== 'webkitLineClamp'
 
 /**
  * The grid for `key`, in steps per unit (ARCHITECTURE C-7.1): the one place a
@@ -122,7 +80,7 @@ export function stepsOf(key: string): number {
     const kind = TRANSFORMS[key]
     if (kind !== undefined) return kind.steps
     const name = camel(key)
-    if (isLength(name)) return STEPS_PX
+    if (!PLAIN.test(name)) return STEPS_PX
     if (WHOLE.test(name)) return 1
     return name === 'opacity' ? STEPS_OPACITY : STEPS_NUMBER
 }
@@ -136,7 +94,7 @@ export function cssOf(key: string, value: string | number): string | number {
     let kind = SAID.get(key)
     if (kind === undefined) {
         const name = camel(key)
-        kind = isLength(name) ? 'px' : WHOLE.test(name) ? 'whole' : 'plain'
+        kind = !PLAIN.test(name) ? 'px' : WHOLE.test(name) ? 'whole' : 'plain'
         SAID.set(key, kind)
     }
     if (kind === 'px') return `${value}px`
@@ -170,7 +128,7 @@ export function formOf(key: string): {
         ? { ...kind, transform: true }
         : {
               open: '',
-              close: isLength(camel(key)) ? 'px' : '',
+              close: PLAIN.test(camel(key)) ? '' : 'px',
               steps: stepsOf(key),
               transform: false,
           }
