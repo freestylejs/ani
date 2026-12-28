@@ -93,6 +93,9 @@ export interface AniParts<P extends string> {
 const readableOf = (given: unknown): stores.Readable<unknown> =>
     isReadable(given) ? given : stores.readable(given)
 
+/** A store, and what asks it again. */
+type Asking<T> = readonly [said: stores.Readable<T>, again: () => void]
+
 /**
  * A function that reads the component's state, as a store that also asks it
  * again when it is told to. It is handed what `given` says. Svelte 4 reads the
@@ -101,19 +104,16 @@ const readableOf = (given: unknown): stores.Readable<unknown> =>
 function storeOf<T>(
     read: (given: any) => T,
     given = readableOf(undefined)
-): {
-    readonly said: stores.Readable<T>
-    readonly again: () => void
-} {
+): Asking<T> {
     const asked = stores.writable({})
     const again = () => asked.set({})
     // an object of its own each time: a store passes on what is new
     const both = stores.derived([asked, given], ([, now]) => ({ now }))
     const { toStore, fromStore } = stores as Partial<typeof stores>
-    if (toStore === undefined || fromStore === undefined)
-        return { said: stores.derived(both, ({ now }) => read(now)), again }
-    const told = fromStore(both)
-    return { said: toStore(() => read(told.current.now)), again }
+    if (toStore === undefined)
+        return [stores.derived(both, ({ now }) => read(now)), again]
+    const told = fromStore!(both)
+    return [toStore(() => read(told.current.now)), again]
 }
 
 interface SaidOfAny extends Shown<any, any> {
@@ -126,14 +126,17 @@ interface SaidOfAny extends Shown<any, any> {
 const read = (said: unknown): unknown =>
     typeof said === 'function' ? said() : said
 
+/** The options, with what the way and the number of items are now. */
+const sayingNow = (options: object, transition: unknown, count: unknown) => ({
+    ...options,
+    transition: read(transition),
+    count: read(count),
+})
+
 /** The options as they are at first: what a value starts from. */
-const atFirst = <O extends SaidOfAny>(options: O) => {
-    const now = (said: unknown) => read(stores.get(readableOf(said)))
-    return {
-        ...options,
-        transition: now(options.transition),
-        count: now(options.count),
-    }
+const atFirst = (options: SaidOfAny) => {
+    const now = (said: unknown) => stores.get(readableOf(said))
+    return sayingNow(options, now(options.transition), now(options.count))
 }
 
 /** Says what the component says, which was asked before. */
@@ -158,7 +161,7 @@ function asksOf(
             return { error }
         }
     }
-    const { said, again } = storeOf(tried, given)
+    const [said, again] = storeOf(tried, given)
     link.again = again
     stops.push(
         said.subscribe((now) => {
@@ -178,26 +181,16 @@ function asksOf(
 }
 
 /** Follows the component: `to`, `transition` and `count`, and whatever its functions read. `each`: a list. */
-function follow(
-    link: ComponentLink,
-    { to, transition, count, render, parts }: SaidOfAny,
-    each: boolean
-): void {
-    const ask = (now: readonly unknown[]): Now => {
-        const said = {
-            to: read(now[0]),
-            transition: read(now[1]),
-            count: read(now[2]),
-            render,
-            parts,
-        }
+function follow(link: ComponentLink, options: SaidOfAny, each: boolean): void {
+    const ask = ([to, transition, count]: readonly unknown[]): Now => {
+        const said = { ...sayingNow(options, transition, count), to: read(to) }
         const goes = each ? askItems(link, said) : link.ask(said.to)
         return () => link.say(said, goes)
     }
     // once the elements are there; never on a server
     onMount(() => {
         const stops: (() => void)[] = []
-        const all = [to, transition, count]
+        const all = [options.to, options.transition, options.count]
         const given = stores.derived(all.map(readableOf), (now) => now)
         if (all.some((one) => typeof one === 'function'))
             asksOf(link, ask, given, stops)
@@ -209,14 +202,13 @@ function follow(
                     go()
                 })
             )
-        if (render !== undefined || parts !== undefined) {
-            let look = (): void => undefined
-            const changed = watchLooks(link, () => look())
-            const { said, again } = storeOf(changed)
-            look = again
+        if (options.render !== undefined || options.parts !== undefined) {
+            const [looks, again]: Asking<number> = storeOf(
+                watchLooks(link, () => again())
+            )
             let before = 0
             stops.push(
-                said.subscribe((now) => {
+                looks.subscribe((now) => {
                     if (now !== before) link.redraw()
                     before = now
                 })

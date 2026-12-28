@@ -71,34 +71,34 @@ export const camel = (name: string): string =>
         ? name
         : name.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())
 
-/**
- * The grid for `key`, in steps per unit (ARCHITECTURE C-7.1): the one place a
- * key's rounding is decided. `@freestylejs/ani-core/testing` reads it to
- * predict a write.
- */
-export function stepsOf(key: string): number {
-    const kind = TRANSFORMS[key]
-    if (kind !== undefined) return kind.steps
-    const name = camel(key)
+/** The grid of a style by its camelCase name: `STEPS_PX` says it is a length. */
+function gridOf(name: string): number {
     if (!PLAIN.test(name)) return STEPS_PX
     if (WHOLE.test(name)) return 1
     return name === 'opacity' ? STEPS_OPACITY : STEPS_NUMBER
 }
 
-/** How a number a render function gave is written, by the name it gave: asked for on every frame. */
-const SAID = /*@__PURE__*/ new Map<string, 'px' | 'whole' | 'plain'>()
+/**
+ * The grid for `key`, in steps per unit (ARCHITECTURE C-7.1): the one place a
+ * key's rounding is decided. `@freestylejs/ani-core/testing` reads it to
+ * predict a write.
+ */
+export const stepsOf = (key: string): number =>
+    TRANSFORMS[key]?.steps ?? gridOf(camel(key))
+
+/** The grid of a style, by the name a render function gave it: asked for on every frame. */
+const GRIDS = /*@__PURE__*/ new Map<string, number>()
 
 /** What a render function gave, as CSS has it: the number of a length is in px. */
 export function cssOf(key: string, value: string | number): string | number {
     if (typeof value !== 'number') return value
-    let kind = SAID.get(key)
-    if (kind === undefined) {
-        const name = camel(key)
-        kind = !PLAIN.test(name) ? 'px' : WHOLE.test(name) ? 'whole' : 'plain'
-        SAID.set(key, kind)
+    let steps = GRIDS.get(key)
+    if (steps === undefined) {
+        steps = gridOf(camel(key))
+        GRIDS.set(key, steps)
     }
-    if (kind === 'px') return `${value}px`
-    return kind === 'whole' ? Math.round(value) : value
+    if (steps === STEPS_PX) return `${value}px`
+    return steps === 1 ? Math.round(value) : value
 }
 
 /** A sheet a render function gave, as CSS has it. */
@@ -124,14 +124,10 @@ export function formOf(key: string): {
     readonly transform: boolean
 } {
     const kind = TRANSFORMS[key]
-    return kind !== undefined
-        ? { ...kind, transform: true }
-        : {
-              open: '',
-              close: PLAIN.test(camel(key)) ? '' : 'px',
-              steps: stepsOf(key),
-              transform: false,
-          }
+    if (kind !== undefined) return { ...kind, transform: true }
+    const steps = gridOf(camel(key))
+    const close = steps === STEPS_PX ? 'px' : ''
+    return { open: '', close, steps, transform: false }
 }
 
 /** 2^52: from there on every double is an integer, already on any grid. */
