@@ -286,15 +286,8 @@ function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
     if (/^Apple/.test(navigator.vendor)) return frames
     const names = Object.keys(frames[0]!)
     const lists: Record<string, unknown[]> = {}
-    for (const name of names) lists[name] = []
-    for (const frame of frames) {
-        // a style an application draws may come and go
-        if (Object.keys(frame).length !== names.length) return frames
-        for (const name of names) {
-            if (!(name in frame)) return frames
-            lists[name]!.push(frame[name])
-        }
-    }
+    // each of them has every style
+    for (const name of names) lists[name] = frames.map((frame) => frame[name])
     return lists as PropertyIndexedKeyframes
 }
 
@@ -517,7 +510,7 @@ class BrowserStage implements Stage {
             if (!item.changed) goesOn = true
             else if (item.painters.length > 0) shown = true
             // nobody sees it
-            else item.changed = false
+            else item.changed = 0
         }
         if (shown && (stands || !goesOn)) {
             // nothing holds its time any more: it stands until the first frame
@@ -570,7 +563,7 @@ class BrowserStage implements Stage {
             }
             if (!item.changed) continue
             this.leave(item)
-            item.changed = false
+            item.changed = 0
             if (from.moving === 0) continue
             // what an application draws may wear a style at rest only, or change with no number
             if (item.painters.some((painter) => painter.render !== null))
@@ -629,20 +622,20 @@ class BrowserStage implements Stage {
         const { hands } = this
         const last = hands.get(item)
         if (item.changed) {
-            if (!item.placed || item.moving === 0) {
+            if (item.changed < 2 || item.moving === 0) {
                 hands.delete(item)
                 return false
             }
             hands.set(item, time)
             if (last === undefined || time - last > REST) return false
             this.leave(item)
-            item.changed = false
+            item.changed = 0
         } else {
             // the first time it was handed to the browser as it is
             if (last === undefined || item.drawn !== null) return false
             if (time - last > REST) {
                 hands.delete(item)
-                item.changed = true
+                item.changed = 1
                 return false
             }
         }
@@ -694,7 +687,7 @@ class BrowserStage implements Stage {
         for (const [item, at] of this.pieces)
             if (this.seen >= at) {
                 this.pieces.delete(item)
-                item.changed = true
+                item.changed = 1
                 due = true
             }
         if (due) this.queue()
@@ -703,7 +696,7 @@ class BrowserStage implements Stage {
     }
 
     private leave(item: Item): void {
-        item.changed = item.moving > 0
+        item.changed = item.moving > 0 ? 1 : 0
         this.pieces.delete(item)
         if (item.moving === 0) this.hands.delete(item)
         const { drawn } = item

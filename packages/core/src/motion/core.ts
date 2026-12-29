@@ -374,8 +374,7 @@ export class Core {
         for (let at = 0; at < size; at++) {
             const item = aims.items[at]!
             const key = aims.keys[at]!
-            item.changed = true
-            item.placed = false
+            item.changed = 1
             for (let part = 0; part < key.size; part++, lanes++) {
                 const lane = item.lanes[key.first + part]!
                 start(lane, lane, aims, at, part, pace)
@@ -493,7 +492,7 @@ export class Core {
         run.at = at
         run.left = 0
         for (const item of this.itemsOf(run)) {
-            item.changed = true
+            item.changed = 1
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 if (moved) item.block[lane.slot] = lane.value(at)
@@ -512,7 +511,7 @@ export class Core {
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 turn(item, lane, false)
-                item.changed = true
+                item.changed = 1
                 this.touch(item)
                 lane.hold(item.block[lane.slot]!, 0)
                 lane.run = null
@@ -551,8 +550,7 @@ export class Core {
         for (let i = from; i < until; i++) {
             const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
-            item.changed = true
-            item.placed = true
+            item.changed = 2
             for (const name in own) {
                 if (own[name] === undefined) continue
                 const key = item.shape.byName.get(name)!
@@ -995,7 +993,7 @@ export class Core {
             painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
         if (this.stage === null) return
-        item.changed = true
+        item.changed = 1
         this.draw()
     }
 
@@ -1007,7 +1005,7 @@ export class Core {
             this.sync()
             this.show(item.lead ?? item)
             this.stage.land(item.lead ?? item)
-            item.changed = true
+            item.changed = 1
         }
         item.painters =
             item.painters.length === 1
@@ -1029,8 +1027,7 @@ export class Core {
         this.sync()
         for (const item of this.items) {
             // one that was just sent somewhere is on its way all the same
-            if (!item.changed) item.placed = true
-            item.changed = true
+            item.changed ||= 2
             const from = item.lead ?? item
             const { snapshot } = from
             this.touch(from)
