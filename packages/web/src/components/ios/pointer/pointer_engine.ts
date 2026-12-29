@@ -1,12 +1,5 @@
-import type { Clock } from '@freestylejs/ani-core'
-import {
-    type Channel,
-    type ChannelMotion,
-    type ChannelState,
-    channel,
-    FrameEngine,
-} from '@freestylejs/ani-core/engine'
-import { type SwiftSpring, swiftSpring } from '../motion'
+import { ani, type Clock, type Transition } from '@freestylejs/ani-core'
+import { eased, type SwiftSpring, swift } from '../motion'
 import {
     driftOf,
     FREE_SIZE,
@@ -19,19 +12,20 @@ import {
 } from './pointer_geometry'
 
 /**
- * The iPadOS pointer on Ani's clock. Free, the pointer is drawn exactly at
- * the cursor: a move never retargets a spring that the pointer must catch
- * up with. Over a control it takes the control's effect (see
- * `pointer_geometry`). A change of shape is a morph: the size, corner and
- * opacity spring to the new shape, and the centre carries an offset (where
- * it was drawn, less where the new shape wants it) that springs to zero, so
- * the pointer flows out of a control and into the next with its velocity,
- * and is exactly at the cursor again once the offset has settled. Each
- * control's drift toward the cursor, lift and press are its own channels, so
- * a control left behind settles while the next one rises. The engine is the
- * only writer of the pointer and of the controls' transforms. It writes at
- * an input (no frame of latency) and in the clock's commit phase, and reads
- * no layout: the owner measures the controls on entry, resize and scroll.
+ * The iPadOS pointer. Free, the pointer is drawn exactly at the cursor: a
+ * move never turns a spring that the pointer must catch up with. Over a
+ * control it takes the control's effect (see `pointer_geometry`). A change of
+ * shape is a morph: the size, corner and opacity spring to the new shape, and
+ * the centre carries an offset (where it was drawn, less where the new shape
+ * wants it) that springs to zero, so the pointer flows out of a control and
+ * into the next with its velocity, and is exactly at the cursor again once
+ * the offset has settled. The pointer is one `ani.value` and each control
+ * (its drift toward the cursor, lift and press) one of its own, so a control
+ * left behind settles while the next one rises. The clock draws them, not
+ * the browser by itself: the pointer sits under a live cursor, and its size
+ * is layout. It is drawn at an input (no frame of latency) and in the clock's
+ * commit phase, and reads no layout: the owner measures the controls on
+ * entry, resize and scroll.
  */
 
 export interface PointerElements {
@@ -44,7 +38,7 @@ export interface PointerElements {
 }
 
 export interface PointerEngineOptions {
-    /** Default `defaultClock` (FrameEngine). */
+    /** Default `ani.clock`. */
     readonly clock?: Clock | undefined
 }
 
@@ -58,37 +52,64 @@ export const LIFTING: SwiftSpring = { response: 0.34, dampingFraction: 0.72 }
 export const FADING: SwiftSpring = { response: 0.18, dampingFraction: 1 }
 /** A press and its end. */
 export const PRESSING: SwiftSpring = { response: 0.2, dampingFraction: 1 }
-const REDUCED: ChannelMotion = { kind: 'tween', duration: 0.15 }
+const REDUCED = eased(0.15)
 
-interface Control {
-    readonly dx: Channel
-    readonly dy: Channel
-    readonly lift: Channel
-    readonly press: Channel
-}
+const PX = { position: 0.01, speed: 0.5 }
 
-const px = () => ({ position: 0.01, speed: 0.5 })
+/** A control's drift toward the cursor, its lift and its press. */
+const controlOn = (clock: Clock) =>
+    ani.value(
+        { dx: 0, dy: 0, lift: 0, press: 1 },
+        {
+            clock,
+            reducedMotion: 'ignore',
+            tolerance: {
+                dx: PX,
+                dy: PX,
+                lift: { position: 0.001, speed: 0.01 },
+                press: { position: 0.0005, speed: 0.005 },
+            },
+        }
+    )
 
-export class PointerEngine extends FrameEngine {
+export class PointerEngine {
+    private readonly clock: Clock
+    /** The centre's offset from where the shape wants it, the shape's size and corner, and its opacity. */
+    private readonly dot
+    private readonly controls = new Map<string, ReturnType<typeof controlOn>>()
     private elements: PointerElements | null = null
+    /** Undoes what was bound to the elements. */
+    private bound: (() => void)[] = []
     private targets: readonly PointerTarget[] = []
     private current: PointerTarget | null = null
     private pressed: string | null = null
     private inside = false
     private cursor = { x: 0, y: 0 }
-    private readonly ox = channel(0, px())
-    private readonly oy = channel(0, px())
-    private readonly w = channel(FREE_SIZE, px())
-    private readonly h = channel(FREE_SIZE, px())
-    private readonly r = channel(FREE_SIZE / 2, px())
-    private readonly alpha = channel(0, {
-        position: 0.002,
-        speed: 0.02,
-    })
-    private readonly controls = new Map<string, Control>()
 
     constructor(options: PointerEngineOptions) {
-        super(options.clock)
+        this.clock = options.clock ?? ani.clock
+        this.dot = ani.value(
+            {
+                ox: 0,
+                oy: 0,
+                w: FREE_SIZE,
+                h: FREE_SIZE,
+                r: FREE_SIZE / 2,
+                alpha: 0,
+            },
+            {
+                clock: this.clock,
+                reducedMotion: 'ignore',
+                tolerance: {
+                    ox: PX,
+                    oy: PX,
+                    w: PX,
+                    h: PX,
+                    r: PX,
+                    alpha: { position: 0.002, speed: 0.02 },
+                },
+            }
+        )
     }
 
     /** The control the pointer is over (`null`: free, or not over the surface). */
@@ -97,132 +118,133 @@ export class PointerEngine extends FrameEngine {
     }
 
     attach(elements: PointerElements) {
+        this.detach()
         this.elements = elements
-        this.draw(this.now)
+        this.bound = [
+            this.dot.bind(elements.pointer, ({ w, h, r, alpha }) => {
+                const { x, y } = this.centre
+                const width = Math.max(0, w)
+                const height = Math.max(0, h)
+                const opacity = Math.min(1, Math.max(0, alpha))
+                return {
+                    transform: `translate3d(${x - width / 2}px, ${y - height / 2}px, 0)`,
+                    width: `${width}px`,
+                    height: `${height}px`,
+                    borderRadius: `${Math.max(0, r)}px`,
+                    opacity: opacity.toFixed(3),
+                    visibility: opacity > 0.001 ? 'visible' : 'hidden',
+                }
+            }),
+        ]
+        for (const id of this.controls.keys()) this.bindControl(id)
+        this.writeSurface()
     }
 
     detach() {
+        for (const undo of this.bound) undo()
+        this.bound = []
         this.elements = null
     }
 
     /** The controls in the surface's coordinates, measured by the owner (entry, resize, scroll). */
     measure(targets: readonly PointerTarget[]) {
         this.targets = targets
-        const current = this.current
-        if (current) {
-            const again = targets.find((t) => t.id === current.id) ?? null
-            this.current = again
-        }
+        const { current } = this
+        if (current)
+            this.current = targets.find((t) => t.id === current.id) ?? null
         if (this.inside) this.move(this.cursor.x, this.cursor.y)
     }
 
     /** The mouse at (x, y) in the surface's coordinates. */
     move(x: number, y: number) {
-        const time = this.now
         this.cursor = { x, y }
         const next = hitTest(this.targets, x, y)
         if (!this.inside) {
             // entering: the pointer appears where the cursor is
             this.inside = true
             this.current = next
-            this.ox.jump(0)
-            this.oy.jump(0)
-            const shape = shapeOf(next, x, y, this.reduced)
-            this.w.jump(shape.w)
-            this.h.jump(shape.h)
-            this.r.jump(shape.r)
-            if (next) this.engage(next, time)
-            this.alpha.retarget(
-                this.alphaFor(next),
-                time,
-                this.motionOf(FADING)
-            )
-        } else if (next?.id !== this.current?.id) this.morph(next, time)
-        else if (next && next.effect !== 'beam') this.drift(next, time)
-        this.draw(time)
-        this.wake()
+            const { w, h, r } = shapeOf(next, x, y, this.reduced)
+            this.dot.set({ ox: 0, oy: 0, w, h, r })
+            if (next) this.engage(next)
+            this.fade()
+        } else if (next?.id !== this.current?.id) this.morph(next)
+        else if (next && next.effect !== 'beam') this.drift(next)
+        this.draw()
     }
 
     /** The mouse left the surface, or a touch took it: the pointer goes. */
     leave(at = false) {
-        const time = this.now
         this.inside = false
-        if (this.current) this.disengage(this.current, time)
+        if (this.current) this.disengage(this.current)
         this.current = null
-        if (at) this.alpha.jump(0)
-        else this.alpha.retarget(0, time, this.motionOf(FADING))
-        this.draw(time)
-        this.wake()
+        if (at) this.dot.set({ alpha: 0 })
+        else this.dot.to({ alpha: 0 }, this.way(FADING))
+        this.draw()
     }
 
     /** A press on control `id` (any input): it sinks for the whole press. */
     press(id: string) {
         this.pressed = id
-        const time = this.now
-        this.control(id).press.retarget(
-            PRESSED_SCALE,
-            time,
-            this.motionOf(PRESSING)
-        )
-        if (this.current?.id === id)
-            this.alpha.retarget(
-                this.alphaFor(this.current),
-                time,
-                this.motionOf(FADING)
-            )
-        this.draw(time)
-        this.wake()
+        this.sink(id, PRESSED_SCALE)
     }
 
     /** The press on `id` ended (any terminal). */
     unpress(id: string) {
         if (this.pressed === id) this.pressed = null
-        const time = this.now
-        this.control(id).press.retarget(1, time, this.motionOf(PRESSING))
-        if (this.current?.id === id)
-            this.alpha.retarget(
-                this.alphaFor(this.current),
-                time,
-                this.motionOf(FADING)
-            )
-        this.draw(time)
-        this.wake()
+        this.sink(id, 1)
     }
 
-    override dispose() {
-        super.dispose()
+    private sink(id: string, press: number) {
+        this.control(id).to({ press }, this.way(PRESSING))
+        if (this.current?.id === id) this.fade()
+        this.draw()
+    }
+
+    /** Nothing moves after it: the pointer and the controls stay as they are drawn. */
+    dispose() {
+        this.dot.dispose()
+        for (const control of this.controls.values()) control.dispose()
+        this.bound = []
         this.elements = null
     }
 
     /* ───────────────────────── shapes ───────────────────────── */
 
-    private motionOf(config: SwiftSpring): ChannelMotion {
-        return this.reduced ? REDUCED : swiftSpring(config)
+    private get reduced(): boolean {
+        return this.clock.reducedMotion
     }
 
-    private alphaFor(target: PointerTarget | null): number {
-        const base = shapeOf(target, this.cursor.x, this.cursor.y, false).alpha
-        return target && this.pressed === target.id && base > 0
-            ? base + PRESSED_ALPHA
-            : base
+    private way(spring: SwiftSpring): Transition {
+        return this.reduced ? REDUCED : swift(spring)
     }
 
-    private control(id: string): Control {
+    /** The opacity of the shape the pointer has now, or is on its way to. */
+    private fade() {
+        const { current, cursor } = this
+        const { alpha } = shapeOf(current, cursor.x, cursor.y, false)
+        const pressed = current && this.pressed === current.id && alpha > 0
+        this.dot.to(
+            { alpha: pressed ? alpha + PRESSED_ALPHA : alpha },
+            this.way(FADING)
+        )
+    }
+
+    private control(id: string) {
         let found = this.controls.get(id)
         if (!found) {
-            found = {
-                dx: channel(0, px()),
-                dy: channel(0, px()),
-                lift: channel(0, { position: 0.001, speed: 0.01 }),
-                press: channel(1, { position: 0.0005, speed: 0.005 }),
-            }
+            found = controlOn(this.clock)
             this.controls.set(id, found)
+            // the pointer sits on the control it is over, wherever that drifts
+            found.onUpdate(() => {
+                if (this.current?.id === id) this.dot.redraw()
+            })
+            this.bindControl(id)
         }
         return found
     }
 
     /** Where the shape wants the pointer's centre now (before the offset). */
-    private desired(time: number): { x: number; y: number } {
+    private get desired(): { x: number; y: number } {
         const target = this.current
         const { x, y } = this.cursor
         if (!target) return { x, y }
@@ -230,31 +252,30 @@ export class PointerEngine extends FrameEngine {
             const shape = shapeOf(target, x, y, this.reduced)
             return { x: shape.x, y: shape.y }
         }
-        const c = this.control(target.id)
+        const { dx, dy } = this.control(target.id).value
         return {
-            x: target.box.x + target.box.w / 2 + c.dx.valueAt(time),
-            y: target.box.y + target.box.h / 2 + c.dy.valueAt(time),
+            x: target.box.x + target.box.w / 2 + dx,
+            y: target.box.y + target.box.h / 2 + dy,
         }
     }
 
     /**
-     * How fast the desired centre moves: a control's drift channels. The
-     * free pointer and the beam follow the input itself (no motion of
-     * their own between moves).
+     * How fast the desired centre moves: a control's drift. The free pointer
+     * and the beam follow the input itself (no motion of their own between
+     * moves).
      */
-    private desiredVelocity(time: number): { x: number; y: number } {
+    private get desiredVelocity(): { x: number; y: number } {
         const target = this.current
         if (!target || target.effect === 'beam') return { x: 0, y: 0 }
-        const c = this.control(target.id)
-        return { x: c.dx.velocityAt(time), y: c.dy.velocityAt(time) }
+        const { dx, dy } = this.control(target.id).velocity
+        return { x: dx, y: dy }
     }
 
-    private centre(time: number) {
-        const d = this.desired(time)
-        return {
-            x: d.x + this.ox.valueAt(time),
-            y: d.y + this.oy.valueAt(time),
-        }
+    /** The pointer's centre as it is drawn. */
+    private get centre(): { x: number; y: number } {
+        const { x, y } = this.desired
+        const { ox, oy } = this.dot.value
+        return { x: x + ox, y: y + oy }
     }
 
     /**
@@ -263,117 +284,93 @@ export class PointerEngine extends FrameEngine {
      * desired one, in value and in velocity (the old control's drift stops
      * counting, the new one's starts).
      */
-    private morph(next: PointerTarget | null, time: number) {
-        const drawn = this.centre(time)
-        const old = this.desiredVelocity(time)
-        const speed = {
-            x: old.x + this.ox.velocityAt(time),
-            y: old.y + this.oy.velocityAt(time),
-        }
-        if (this.current) this.disengage(this.current, time)
+    private morph(next: PointerTarget | null) {
+        const { dot } = this
+        const drawn = this.centre
+        const drifting = this.desiredVelocity
+        const { ox: vx, oy: vy } = dot.velocity
+        if (this.current) this.disengage(this.current)
         this.current = next
-        if (next) this.engage(next, time)
-        const wanted = this.desired(time)
-        const now = this.desiredVelocity(time)
-        const offset = (value: number, velocity: number): ChannelState => ({
-            value,
-            velocity,
-        })
-        const morph = this.motionOf(MORPH)
-        this.ox.launch(
-            0,
-            time,
-            morph,
-            offset(drawn.x - wanted.x, speed.x - now.x)
+        if (next) this.engage(next)
+        const wanted = this.desired
+        const now = this.desiredVelocity
+        const transition = this.way(MORPH)
+        dot.set({ ox: drawn.x - wanted.x, oy: drawn.y - wanted.y })
+        dot.to(
+            { ox: 0, oy: 0 },
+            {
+                transition,
+                velocity: {
+                    ox: drifting.x + vx - now.x,
+                    oy: drifting.y + vy - now.y,
+                },
+            }
         )
-        this.oy.launch(
-            0,
-            time,
-            morph,
-            offset(drawn.y - wanted.y, speed.y - now.y)
-        )
-        const shape = shapeOf(next, this.cursor.x, this.cursor.y, this.reduced)
-        this.w.retarget(shape.w, time, morph)
-        this.h.retarget(shape.h, time, morph)
-        this.r.retarget(shape.r, time, morph)
-        this.alpha.retarget(this.alphaFor(next), time, this.motionOf(FADING))
+        const { x, y } = this.cursor
+        const { w, h, r } = shapeOf(next, x, y, this.reduced)
+        dot.to({ w, h, r }, transition)
+        this.fade()
     }
 
-    private engage(target: PointerTarget, time: number) {
+    private engage(target: PointerTarget) {
         if (target.effect === 'beam') return
-        this.drift(target, time)
+        this.drift(target)
         if (target.effect === 'lift')
-            this.control(target.id).lift.retarget(
-                1,
-                time,
-                this.motionOf(LIFTING)
-            )
+            this.control(target.id).to({ lift: 1 }, this.way(LIFTING))
     }
 
-    private disengage(target: PointerTarget, time: number) {
+    private disengage(target: PointerTarget) {
         if (target.effect === 'beam') return
-        const c = this.control(target.id)
-        c.dx.retarget(0, time, this.motionOf(DRIFTING))
-        c.dy.retarget(0, time, this.motionOf(DRIFTING))
-        c.lift.retarget(0, time, this.motionOf(LIFTING))
+        const control = this.control(target.id)
+        control.to({ dx: 0, dy: 0 }, this.way(DRIFTING))
+        control.to({ lift: 0 }, this.way(LIFTING))
     }
 
-    private drift(target: PointerTarget, time: number) {
-        const d = driftOf(target, this.cursor.x, this.cursor.y, this.reduced)
-        const c = this.control(target.id)
-        const motion = this.motionOf(DRIFTING)
-        if (c.dx.target !== d.x) c.dx.retarget(d.x, time, motion)
-        if (c.dy.target !== d.y) c.dy.retarget(d.y, time, motion)
+    private drift(target: PointerTarget) {
+        const { x, y } = driftOf(
+            target,
+            this.cursor.x,
+            this.cursor.y,
+            this.reduced
+        )
+        const control = this.control(target.id)
+        const to = control.target
+        if (to.dx !== x) control.to({ dx: x }, this.way(DRIFTING))
+        if (to.dy !== y) control.to({ dy: y }, this.way(DRIFTING))
     }
 
-    /* ───────────────────────── frame ───────────────────────── */
+    /* ───────────────────────── drawing ───────────────────────── */
 
-    protected step() {
-        // every motion is a channel
+    /** Draws what a move of the cursor changed, which no number of the pointer says. */
+    private draw() {
+        this.dot.redraw()
+        this.writeSurface()
     }
 
-    protected moving(time: number): boolean {
-        for (const ch of [this.ox, this.oy, this.w, this.h, this.r, this.alpha])
-            if (!ch.settledAt(time)) return true
-        for (const c of this.controls.values())
-            if (
-                !c.dx.settledAt(time) ||
-                !c.dy.settledAt(time) ||
-                !c.lift.settledAt(time) ||
-                !c.press.settledAt(time)
-            )
-                return true
-        return false
+    private writeSurface() {
+        this.elements?.surface.toggleAttribute(
+            'data-custom-pointer',
+            this.inside
+        )
     }
 
-    protected draw(time: number) {
-        const el = this.elements
-        if (!el) return
-        if (this.inside) el.surface.setAttribute('data-custom-pointer', '')
-        else el.surface.removeAttribute('data-custom-pointer')
-        const c = this.centre(time)
-        const w = Math.max(0, this.w.valueAt(time))
-        const h = Math.max(0, this.h.valueAt(time))
-        const alpha = Math.min(1, Math.max(0, this.alpha.valueAt(time)))
-        const s = el.pointer.style
-        s.transform = `translate3d(${c.x - w / 2}px, ${c.y - h / 2}px, 0)`
-        s.width = `${w}px`
-        s.height = `${h}px`
-        s.borderRadius = `${Math.max(0, this.r.valueAt(time))}px`
-        s.opacity = alpha.toFixed(3)
-        s.visibility = alpha > 0.001 ? 'visible' : 'hidden'
-        for (const [id, control] of this.controls) {
-            const element = el.controls.get(id)
-            if (!element) continue
-            const lift = this.reduced ? 0 : control.lift.valueAt(time)
-            const shadow = Math.max(0, control.lift.valueAt(time))
-            const scale =
-                (1 + (LIFT_SCALE - 1) * lift) * control.press.valueAt(time)
-            element.style.transform = `translate3d(${control.dx.valueAt(time)}px, ${control.dy.valueAt(time)}px, 0) scale(${scale})`
-            element.style.boxShadow =
-                shadow > 0.001
-                    ? `0 ${(10 * shadow).toFixed(2)}px ${(28 * shadow).toFixed(2)}px rgba(0,0,0,${(0.22 * shadow).toFixed(3)})`
-                    : ''
-        }
+    /** Draws a control on its element: its drift, lift and press, and the shadow it casts lifted. */
+    private bindControl(id: string) {
+        const element = this.elements?.controls.get(id)
+        if (!element) return
+        this.bound.push(
+            this.control(id).bind(element, ({ dx, dy, lift, press }) => {
+                const rise = this.reduced ? 0 : lift
+                const shadow = Math.max(0, lift)
+                const scale = (1 + (LIFT_SCALE - 1) * rise) * press
+                return {
+                    transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`,
+                    boxShadow:
+                        shadow > 0.001
+                            ? `0 ${(10 * shadow).toFixed(2)}px ${(28 * shadow).toFixed(2)}px rgba(0,0,0,${(0.22 * shadow).toFixed(3)})`
+                            : undefined,
+                }
+            })
+        )
     }
 }

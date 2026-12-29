@@ -1,13 +1,6 @@
-import type { Clock } from '@freestylejs/ani-core'
-import {
-    type Channel,
-    type ChannelMotion,
-    type ChannelState,
-    channel,
-    FrameEngine,
-    JUMP,
-} from '@freestylejs/ani-core/engine'
-import { headFor, stateOf, swiftSpring } from '../motion'
+import { ani, type Clock, type Transition } from '@freestylejs/ani-core'
+import { eased, type SwiftSpring, swift } from '../motion'
+import { IslandClock } from './island_clock'
 import {
     type Box,
     followBox,
@@ -31,22 +24,24 @@ import {
 } from './island_tables'
 
 /**
- * The Dynamic Island's renderer, on Ani's clock and physical springs.
+ * The Dynamic Island's renderer.
  *
- * Every animated property of the shape is one `Channel` (closed-form
- * springs): the edges, top, height, corner, the detached capsule's
- * edges, the press swell and the shadow. A presentation change retargets them
- * per transition (islandcn's fitted choreography, `island_tables.ts`): edges
- * through the idle shape where the phone does, height and corner on their own
- * springs and delays. Content layers are laid out for their own resting shape;
- * while the shape morphs, each slot keeps its centre at the same fraction of
- * the current shape and scales with it, and layers crossfade with overlapping
- * presence springs (blur, scale, opacity), so the island never shows an empty
- * frame or reflows leaving content. A reversed layer carries what it drew.
+ * Its shape is one `ani.value`: the edges, top, height, corner, the detached
+ * capsule's edges, the press swell and the shadow. A presentation change sends
+ * them off per transition (islandcn's fitted choreography,
+ * `island_tables.ts`): edges through the idle shape where the phone does,
+ * height and corner on their own springs and delays. Content layers are laid
+ * out for their own resting shape; while the shape morphs, each slot keeps its
+ * centre at the same fraction of the current shape and scales with it, and
+ * layers crossfade with overlapping presence springs (blur, scale, opacity; a
+ * value a slot), so the island never shows an empty frame or reflows leaving
+ * content. A reversed layer carries what it drew.
  *
- * The engine is the only writer of everything it moves. It subscribes to the
- * clock only while something moves, reads no layout in a frame, and writes in
- * the clock's commit phase: the SVG outline, the content clip, the slot
+ * The clock draws all of it, not the browser by itself: the outline is an SVG
+ * path no browser moves on another thread, and the content, clipped by it and
+ * following it, is drawn in the same frame or parts from it. It asks for
+ * frames only while something moves, reads no layout in a frame, and writes in
+ * the clock's commit phase: the outline, the content clip, the slot
  * transforms, opacity and blur (`none` at rest, its own layer while blurred,
  * WebKit's rule), and the shadow. React renders on presentation changes only.
  */
@@ -116,22 +111,19 @@ interface Rect {
     readonly bottom: number
 }
 
-interface StatusBox extends Rect {
-    readonly element: HTMLElement | SVGElement
-    /** 1 shown, 0 hidden: decided by the drawn island each frame, faded on its own channel. */
-    readonly shown: Channel
-    written: string
-}
-
 const PX = { position: 0.01, speed: 0.5 }
 const UNIT = { position: 0.002, speed: 0.02 }
+/** What takes the place of every spring under reduced motion. */
+const REDUCED = eased(MOTION.reduced.duration)
 
 const clamp = (v: number, min: number, max: number) =>
     Math.min(max, Math.max(min, v))
-const tween = (): ChannelMotion => ({
-    kind: 'tween',
-    duration: MOTION.reduced.duration,
-})
+
+/** A number, and how fast it changes per second. */
+interface State {
+    readonly value: number
+    readonly velocity: number
+}
 
 interface Rendered {
     readonly opacity: number
@@ -139,42 +131,174 @@ interface Rendered {
     readonly scale: number
 }
 
+/** One number from 0 to 1 on the island's clock: a slot's presence, a glyph's opacity. */
+const partOn = (clock: IslandClock, shown: number) =>
+    ani.value({ shown }, { clock, reducedMotion: 'ignore', tolerance: UNIT })
+
+/** A glyph of the status bar, and whether the island leaves it visible. */
+class StatusBox implements Rect {
+    /** 1 shown, 0 hidden: decided by the drawn island each frame, faded on its own. */
+    private readonly fade
+
+    constructor(
+        element: HTMLElement | SVGElement,
+        readonly left: number,
+        readonly right: number,
+        readonly top: number,
+        readonly bottom: number,
+        clock: IslandClock
+    ) {
+        this.fade = partOn(clock, 1)
+        this.fade.bind(element, ({ shown }) => {
+            const v = clamp(shown, 0, 1)
+            return { opacity: v > 0.9995 ? undefined : v.toFixed(3) }
+        })
+    }
+
+    /** Fades out under an island that comes nearer than `STATUS_CLEAR`, back once it is clear. */
+    under(shapes: readonly Rect[], reduced: boolean) {
+        let gap = Number.POSITIVE_INFINITY
+        for (const shape of shapes) {
+            if (shape.bottom <= this.top || shape.top >= this.bottom) continue
+            gap = Math.min(
+                gap,
+                Math.max(this.left - shape.right, shape.left - this.right)
+            )
+        }
+        const shown = gap < STATUS_CLEAR ? 0 : 1
+        if (shown !== this.fade.target.shown)
+            this.fade.to({ shown }, reduced ? REDUCED : swift(STATUS_FADE))
+    }
+
+    dispose() {
+        this.fade.dispose()
+    }
+}
+
+/** How presence is sent in or out. */
+interface Entry {
+    /** `null`: at once. */
+    readonly by: Transition | null
+    readonly delay: number
+}
+
+/** Moves nothing by itself: what is asked of a motion is where it would be. */
+const STILL = { subscribe() {}, unsubscribe() {} }
+
 /** One slot of a content layer: where it rests, and how present it is. */
 class ContentSlot {
-    readonly presence = channel(0, UNIT)
+    private readonly presence
     direction: 'in' | 'out' = 'in'
-    motion: ContentMotion = MOTION.contentTiming.resize
+    private motion: ContentMotion = MOTION.contentTiming.resize
     private carry: (Rendered & { readonly from: number }) | null = null
-    private written = { transform: '', opacity: '', filter: '', will: '' }
+    /** Its last way in or out: from what state, on what it was doing, and since when. */
+    private last: {
+        readonly from: State
+        readonly was: { readonly to: number; readonly by: Transition | null }
+        readonly to: number
+        readonly entry: Entry
+        readonly since: number
+    } | null = null
 
     constructor(
         readonly name: SlotName,
         readonly element: HTMLElement,
-        public size: Size
-    ) {}
+        public size: Size,
+        private readonly clock: IslandClock,
+        private readonly mode: () => Mode,
+        /** Where the island's shape puts it now. */
+        place: (slot: ContentSlot, scale: number) => string | undefined
+    ) {
+        this.presence = partOn(clock, 0)
+        this.presence.bind(element, ({ shown }) => {
+            const { opacity, blur, scale } = this.render(shown)
+            const transform = place(this, scale)
+            // nowhere for it in this kind of layer
+            if (transform === undefined) return {}
+            const blurred = blur > 0.01
+            return {
+                transform,
+                opacity: opacity.toFixed(4),
+                filter: blurred ? `blur(${blur.toFixed(2)}px)` : 'none',
+                willChange: blurred
+                    ? 'transform, opacity, filter'
+                    : 'transform, opacity',
+            }
+        })
+    }
 
-    /** Heads in or out on the transition's timing, carrying what it drew. */
+    /**
+     * Heads in or out on the transition's timing, carrying what it drew.
+     * Tells how that ended.
+     */
     go(
         direction: 'in' | 'out',
-        time: number,
         motion: ContentMotion,
-        timing: ChannelMotion,
-        mode: Mode
-    ) {
-        const p = this.presence.valueAt(time)
-        const moving = !this.presence.settledAt(time)
-        if (direction !== this.direction && moving)
-            this.carry = { ...this.render(p, mode), from: p }
-        else if (direction !== this.direction) this.carry = null
+        entry: Entry
+    ): Promise<string> {
+        const { presence } = this
+        const { shown } = presence.value
+        if (direction !== this.direction)
+            this.carry =
+                presence.status === 'PLAYING'
+                    ? { ...this.render(shown), from: shown }
+                    : null
         this.direction = direction
         this.motion = motion
-        this.presence.retarget(direction === 'in' ? 1 : 0, time, timing)
+        const to = direction === 'in' ? 1 : 0
+        this.last = {
+            from: { value: shown, velocity: presence.velocity.shown },
+            was: {
+                to: presence.target.shown,
+                by: this.last?.entry.by ?? null,
+            },
+            to,
+            entry,
+            since: this.clock.now,
+        }
+        const { by, delay } = entry
+        if (by === null) {
+            presence.set({ shown: to })
+            return Promise.resolve('ended')
+        }
+        const { finished } = presence.to(
+            delay > 0
+                ? ani.delay(delay, ani.to({ shown: to }, by))
+                : { shown: to },
+            by
+        )
+        // how it looks is its direction's from now on
+        presence.redraw()
+        return finished
+    }
+
+    /** What it draws now. */
+    get look(): Rendered {
+        return this.render(this.presence.value.shown)
+    }
+
+    /** Where the island puts it, or how it draws, changed. */
+    redraw() {
+        this.presence.redraw()
+    }
+
+    /** What its opacity will be, `step` s apart from now on, if nothing sends it elsewhere. */
+    forecast(step: number, count: number): number[] {
+        const { last } = this
+        if (!last) return new Array<number>(count).fill(this.look.opacity)
+        const { from, was, to, entry, since } = last
+        const passed = this.clock.now - since
+        const path = pathOf(from, was, to, entry)
+        return Array.from(
+            { length: count },
+            (_, i) => this.render(path(passed + i * step)).opacity
+        )
     }
 
     /** opacity, blur, scale for presence `p` on this slot's way in or out. */
-    render(p: number, mode: Mode): Rendered {
+    private render(p: number): Rendered {
         const q = clamp(p, 0, 1)
-        const base = this.map(q, mode)
+        const base = this.map(q)
         const carry = this.carry
         if (!carry) return base
         const p0 = clamp(carry.from, 0, 1)
@@ -187,7 +311,7 @@ class ContentSlot {
                       0,
                       1
                   )
-        const at0 = this.map(p0, mode)
+        const at0 = this.map(p0)
         return {
             opacity: base.opacity + (carry.opacity - at0.opacity) * f,
             blur: Math.max(0, base.blur + (carry.blur - at0.blur) * f),
@@ -195,8 +319,8 @@ class ContentSlot {
         }
     }
 
-    private map(p: number, mode: Mode): Rendered {
-        if (mode === 'reduced') return { opacity: p, blur: 0, scale: 1 }
+    private map(p: number): Rendered {
+        if (this.mode() === 'reduced') return { opacity: p, blur: 0, scale: 1 }
         const m = this.motion
         if (this.direction === 'in')
             return {
@@ -212,22 +336,35 @@ class ContentSlot {
         }
     }
 
-    write(transform: string, look: Rendered) {
-        const style = this.element.style
-        const opacity = look.opacity.toFixed(4)
-        const blurred = look.blur > 0.01
-        const filter = blurred ? `blur(${look.blur.toFixed(2)}px)` : 'none'
-        const will = blurred
-            ? 'transform, opacity, filter'
-            : 'transform, opacity'
-        if (transform !== this.written.transform)
-            style.transform = this.written.transform = transform
-        if (opacity !== this.written.opacity)
-            style.opacity = this.written.opacity = opacity
-        if (filter !== this.written.filter)
-            style.filter = this.written.filter = filter
-        if (will !== this.written.will)
-            style.willChange = this.written.will = will
+    dispose() {
+        this.presence.dispose()
+    }
+}
+
+/**
+ * Where a presence is some seconds after it was sent to `to`, for a look
+ * ahead: until its delay is over it goes on as it did.
+ */
+function pathOf(
+    from: State,
+    was: { readonly to: number; readonly by: Transition | null },
+    to: number,
+    { by, delay }: Entry
+): (seconds: number) => number {
+    if (by === null) return () => to
+    const probe = ani.value(
+        { shown: from.value },
+        { clock: STILL, reducedMotion: 'ignore', tolerance: UNIT }
+    )
+    if (was.by !== null)
+        probe.to(
+            { shown: was.to },
+            { transition: was.by, velocity: { shown: from.velocity } }
+        )
+    const way = probe.to(ani.delay(delay, ani.to({ shown: to }, by)))
+    return (seconds) => {
+        way.seek(seconds)
+        return probe.value.shown
     }
 }
 
@@ -243,14 +380,6 @@ class ContentLayer {
         public slots: Map<SlotName, ContentSlot>,
         public centres: Partial<Record<SlotName, Point>>
     ) {}
-
-    settledOut(time: number): boolean {
-        if (this.direction !== 'out') return false
-        for (const slot of this.slots.values())
-            if (!slot.presence.settledAt(time) || slot.presence.target !== 0)
-                return false
-        return true
-    }
 }
 
 export interface MeasuredLayer {
@@ -287,48 +416,79 @@ interface Press {
     decided: boolean
 }
 
-export class IslandEngine extends FrameEngine {
-    private readonly channels = {
-        left: channel(-M.idle.width / 2, PX),
-        right: channel(M.idle.width / 2, PX),
-        top: channel(M.top, PX),
-        height: channel(M.idle.height, PX),
-        radius: channel(M.idle.height / 2, PX),
-        bubbleLeft: channel(M.idle.width / 2 - M.idle.height, PX),
-        bubbleRight: channel(M.idle.width / 2, PX),
-        bubbleHeight: channel(0, PX),
-        squish: channel(0, UNIT),
-        /** The capsule's own swell (a press on the split's detached lobe). */
-        bubbleSquish: channel(0, UNIT),
-        shadow: channel(0, UNIT),
-    }
+/** Where the shape starts: the sensor, with the capsule inside its trailing end. */
+const IDLE = {
+    left: -M.idle.width / 2,
+    right: M.idle.width / 2,
+    top: M.top as number,
+    height: M.idle.height as number,
+    radius: M.idle.height / 2,
+    bubbleLeft: M.idle.width / 2 - M.idle.height,
+    bubbleRight: M.idle.width / 2,
+    bubbleHeight: 0,
+    squish: 0,
+    /** The capsule's own swell (a press on the split's detached lobe). */
+    bubbleSquish: 0,
+    shadow: 0,
+}
+type Shape = Readonly<typeof IDLE>
+type ShapeKey = keyof Shape
+const EDGES = [
+    'left',
+    'right',
+    'top',
+    'height',
+    'radius',
+    'bubbleLeft',
+    'bubbleRight',
+    'bubbleHeight',
+] as const satisfies readonly ShapeKey[]
+
+const shapeOn = (clock: IslandClock) =>
+    ani.value(
+        { ...IDLE },
+        {
+            clock,
+            // it eases then
+            reducedMotion: 'ignore',
+            tolerance: Object.fromEntries(
+                (Object.keys(IDLE) as ShapeKey[]).map((key) => [
+                    key,
+                    /squish|shadow/i.test(key) ? UNIT : PX,
+                ])
+            ),
+        }
+    )
+
+export class IslandEngine {
+    private readonly clock: IslandClock
+    private readonly shape
     private readonly layers = new Map<string, ContentLayer>()
     private presented: Presentation = 'idle'
     private target: ShapeTarget = restShape('idle', { main: {} }, 0)
     private surface: IslandSurface | null = null
+    /** Undoes what was bound to the surface. */
+    private bound: (() => void)[] = []
     private screenWidth: number
+    private disposed = false
     private press: Press | null = null
-    /** Every timer the current press scheduled: a new press or a cancel drops them. */
+    /** Every timer the current press set: a new press or a cancel drops them. */
     private pressTimers: number[] = []
-    private expandAt: number | null = null
     private lastTransition: ShapeTransition | null = null
     /** The status items' boxes in the outline's coordinates, measured at attach and on a width change. */
     private statusBoxes: StatusBox[] = []
-    private written = {
-        pill: '',
-        bubble: '',
-        neck: '',
-        clip: '',
-        shadow: '',
-        shadowOpacity: '',
-        status: '',
-        hit: '',
-        bubbleHit: '',
-    }
+    private written = { pill: '', bubble: '', neck: '' }
 
     constructor(private readonly options: IslandEngineOptions) {
-        super(options.clock)
+        this.clock = new IslandClock(options.clock)
+        this.shape = shapeOn(this.clock)
+        this.shape.onUpdate(() => this.draw())
         this.screenWidth = options.screenWidth
+    }
+
+    /** The shape's numbers are about the screen's middle; this is where that is. */
+    private get middle(): number {
+        return this.screenWidth / 2
     }
 
     /** The presentation the shape is heading for. */
@@ -341,24 +501,72 @@ export class IslandEngine extends FrameEngine {
         return this.lastTransition
     }
 
-    private get mode(): Mode {
-        return this.reduced ? 'reduced' : 'spring'
+    /** Gesture-shaped timers on the island's time. */
+    get timers() {
+        return this.clock.timers
     }
 
+    private readonly mode = (): Mode =>
+        this.clock.reducedMotion ? 'reduced' : 'spring'
+
     attach(surface: IslandSurface | null) {
+        for (const undo of this.bound) undo()
+        this.bound = []
         this.surface = surface
+        this.written = { pill: '', bubble: '', neck: '' }
         this.measureStatus()
-        if (surface) this.draw(this.now)
+        if (!surface) return
+        const { shape } = this
+        const { content, shadow, status, hit, bubbleHit } = surface
+        /** The capsule's hit area stays where the capsule was last. */
+        let lobe: Partial<ReturnType<typeof hitBox>> = {}
+        this.bound = [
+            shape.bind(content, (at) => ({ clipPath: this.clipOf(at) })),
+            shape.bind(shadow, (at) => {
+                const { left, top, width, height } = this.outlineOf(at)
+                // The expanded shadow follows the opening and fades with it.
+                const w = Math.max(
+                    1,
+                    this.screenWidth - 2 * M.expanded.sideInset
+                )
+                return {
+                    transform: `translate3d(${(left + this.middle).toFixed(2)}px,${top.toFixed(2)}px,0) scale(${(width / w).toFixed(4)},${(height / 100).toFixed(4)})`,
+                    opacity: (at.shadow * openness(height)).toFixed(4),
+                }
+            }),
+        ]
+        if (status)
+            this.bound.push(
+                shape.bind(status, (at) => ({
+                    opacity: (1 - openness(this.outlineOf(at).height)).toFixed(
+                        3
+                    ),
+                }))
+            )
+        if (hit)
+            this.bound.push(
+                shape.bind(hit, (at) => hitBox(this.outlineOf(at), this.middle))
+            )
+        if (bubbleHit)
+            this.bound.push(
+                shape.bind(bubbleHit, (at) => {
+                    const { bubble } = this.outlineOf(at)
+                    if (bubble) lobe = hitBox(bubble, this.middle)
+                    return lobe
+                })
+            )
+        this.draw()
     }
 
     setScreenWidth(width: number) {
         this.screenWidth = width
         this.measureStatus()
-        this.draw(this.now)
+        this.redraw()
     }
 
     /** Reads where the status items sit, in the outline's coordinates (not in a frame). */
     private measureStatus() {
+        for (const box of this.statusBoxes) box.dispose()
         this.statusBoxes = []
         const surface = this.surface
         if (!surface?.statusItems?.length) return
@@ -367,134 +575,40 @@ export class IslandEngine extends FrameEngine {
         const k = this.screenWidth / frame.width
         for (const element of surface.statusItems) {
             const r = element.getBoundingClientRect()
-            this.statusBoxes.push({
-                element,
-                left: (r.left - frame.left) * k,
-                right: (r.right - frame.left) * k,
-                top: (r.top - frame.top) * k,
-                bottom: (r.bottom - frame.top) * k,
-                shown: channel(1, UNIT),
-                written: '',
-            })
-        }
-    }
-
-    /**
-     * Each status item the drawn island (pill or capsule) comes within
-     * `STATUS_CLEAR` px of fades out under it (the island is drawn above the
-     * bar), and fades back once it is that far clear: a glyph is never drawn
-     * over the island and never rests half drawn.
-     */
-    private drawStatus(time: number, shapes: readonly Rect[]) {
-        let started = false
-        for (const box of this.statusBoxes) {
-            let gap = Number.POSITIVE_INFINITY
-            for (const shape of shapes) {
-                if (shape.bottom <= box.top || shape.top >= box.bottom) continue
-                gap = Math.min(
-                    gap,
-                    Math.max(box.left - shape.right, shape.left - box.right)
+            this.statusBoxes.push(
+                new StatusBox(
+                    element,
+                    (r.left - frame.left) * k,
+                    (r.right - frame.left) * k,
+                    (r.top - frame.top) * k,
+                    (r.bottom - frame.top) * k,
+                    this.clock
                 )
-            }
-            const target = gap < STATUS_CLEAR ? 0 : 1
-            if (target !== box.shown.target) {
-                box.shown.retarget(
-                    target,
-                    time,
-                    this.reduced ? tween() : swiftSpring(STATUS_FADE)
-                )
-                started = true
-            }
-            const v = clamp(box.shown.valueAt(time), 0, 1)
-            const css = v > 0.9995 ? '' : v.toFixed(3)
-            if (css === box.written) continue
-            box.written = css
-            box.element.style.opacity = css
+            )
         }
-        if (started) this.wake()
     }
 
-    /** The outline drawn at `time`, swell included: value and velocity per edge. */
-    pose(time: number) {
-        const c = this.channels
-        const L = stateOf(c.left, time)
-        const R = stateOf(c.right, time)
-        const T = stateOf(c.top, time)
-        const H = stateOf(c.height, time)
-        const Rad = stateOf(c.radius, time)
-        const S = stateOf(c.squish, time)
-        const g = 1 + S.value * M.press.swell
-        const vg = S.velocity * M.press.swell
-        const cx = (L.value + R.value) / 2
-        const vcx = (L.velocity + R.velocity) / 2
-        const w = R.value - L.value
-        const vw = R.velocity - L.velocity
-        const cy = T.value + H.value / 2
-        const vcy = T.velocity + H.velocity / 2
-        const half = (w * g) / 2
-        const vhalf = (vw * g + w * vg) / 2
-        const hh = (H.value * g) / 2
-        const vhh = (H.velocity * g + H.value * vg) / 2
-        const st = (value: number, velocity: number): ChannelState => ({
-            value,
-            velocity,
-        })
+    /** One number of the shape now, and how fast it changes. */
+    private state(key: ShapeKey): State {
         return {
-            left: st(cx - half, vcx - vhalf),
-            right: st(cx + half, vcx + vhalf),
-            top: st(cy - hh, vcy - vhh),
-            height: st(2 * hh, 2 * vhh),
-            radius: st(Rad.value * g, Rad.velocity * g + Rad.value * vg),
+            value: this.shape.value[key],
+            velocity: this.shape.velocity[key],
         }
     }
 
-    /** The capsule drawn at `time`, its own swell included, or null when there is none. */
-    bubbleAt(time: number): Box | null {
-        const c = this.channels
-        const h = c.bubbleHeight.valueAt(time)
-        if (h < 0.5) return null
-        const b = this.bubblePose(time)
-        const width = Math.max(b.height.value, b.right.value - b.left.value)
-        return {
-            left: b.left.value,
-            top:
-                c.top.valueAt(time) +
-                (c.height.valueAt(time) - b.height.value) / 2,
-            width,
-            height: b.height.value,
-        }
+    /** The outline drawn now, swell included: value and velocity per edge. */
+    pose() {
+        return poseOf(this.shape.value, this.shape.velocity)
     }
 
-    /** The capsule's edges and height at `time`, swollen about its centre (value and velocity). */
-    private bubblePose(time: number) {
-        const c = this.channels
-        const L = stateOf(c.bubbleLeft, time)
-        const R = stateOf(c.bubbleRight, time)
-        const H = stateOf(c.bubbleHeight, time)
-        const S = stateOf(c.bubbleSquish, time)
-        const g = 1 + S.value * M.press.swell
-        const vg = S.velocity * M.press.swell
-        const cx = (L.value + R.value) / 2
-        const vcx = (L.velocity + R.velocity) / 2
-        const half = ((R.value - L.value) * g) / 2
-        const vhalf =
-            ((R.velocity - L.velocity) * g + (R.value - L.value) * vg) / 2
-        return {
-            left: { value: cx - half, velocity: vcx - vhalf },
-            right: { value: cx + half, velocity: vcx + vhalf },
-            height: {
-                value: H.value * g,
-                velocity: H.velocity * g + H.value * vg,
-            },
-        }
+    /** The capsule drawn now, its own swell included, or null when there is none. */
+    bubbleAt(): Box | null {
+        return bubbleOf(this.shape.value)
     }
 
-    /** Opacity, blur and scale a layer's slot draws at `time` (tests, HUD). */
-    look(key: string, slot: SlotName, time = this.now): Rendered | null {
-        const found = this.layers.get(key)?.slots.get(slot)
-        return found
-            ? found.render(found.presence.valueAt(time), this.mode)
-            : null
+    /** Opacity, blur and scale a layer's slot draws now (tests, HUD). */
+    look(key: string, slot: SlotName): Rendered | null {
+        return this.layers.get(key)?.slots.get(slot)?.look ?? null
     }
 
     layerDirection(key: string): 'in' | 'out' | null {
@@ -502,15 +616,13 @@ export class IslandEngine extends FrameEngine {
     }
 
     /**
-     * Moves to a new presentation: picks the transition, retargets the shape
+     * Moves to a new presentation: picks the transition, sends the shape off
      * and crossfades the content. Call it once the incoming layers are in the
      * DOM (a layout effect); it draws the first frame at once.
      */
     present(input: PresentInput, options: { instant?: boolean } = {}) {
         if (this.disposed) return
-        const time = this.expandAt ?? this.now
-        this.expandAt = null
-        const mode: Timing = options.instant ? 'instant' : this.mode
+        const mode: Timing = options.instant ? 'instant' : this.mode()
         const transition = shapeTransition(this.presented, input.presentation, {
             swap: input.swap,
             swelling: this.press?.decided === true,
@@ -522,42 +634,31 @@ export class IslandEngine extends FrameEngine {
             input.swap ||
             !sameShape(this.target, input.shape)
         )
-            this.retarget(time, transition, input.shape, mode)
-        this.crossfade(time, transition, input, mode)
+            this.retarget(transition, input.shape, mode)
+        this.crossfade(transition, input, mode)
         this.presented = input.presentation
         this.target = input.shape
         this.lastTransition = transition
-        this.draw(time)
-        this.wake()
+        this.redraw()
     }
 
     /** Touch-down on the island: it swells from here. */
     pressDown(expandable: boolean, lobe: Lobe = 'pill') {
         if (this.disposed) return
-        const time = this.now
+        const down = this.clock.now
         // A new press owns the swell: whatever the last one scheduled is void.
         this.dropPressTimers()
         const last = this.press
-        if (last && last.lobe !== lobe)
-            this.swellOf(last.lobe).retarget(
-                0,
-                time,
-                swiftSpring(MOTION.press.release)
-            )
-        this.press = { down: time, expandable, decided: false, lobe }
-        if (this.mode === 'reduced') return
-        this.swellOf(lobe).retarget(1, time, swiftSpring(MOTION.press.swell))
+        if (last && last.lobe !== lobe) this.swell(last.lobe, 0)
+        this.press = { down, expandable, decided: false, lobe }
+        if (this.mode() === 'reduced') return
+        this.swell(lobe, 1)
         if (!expandable)
             this.pressTimers.push(
-                this.schedule(time + MOTION.press.holdReturn, (at) =>
-                    this.swellOf(lobe).retarget(
-                        0,
-                        at,
-                        swiftSpring(MOTION.press.release)
-                    )
+                this.clock.at(down + MOTION.press.holdReturn, () =>
+                    this.swell(lobe, 0)
                 )
             )
-        this.wake()
     }
 
     /**
@@ -571,13 +672,10 @@ export class IslandEngine extends FrameEngine {
         if (!press.expandable) return
         this.pressTimers.push(
             // Its press owns this timer: a cancel or a new press drops it.
-            this.schedule(press.down + MOTION.longPress, (at) => {
-                this.expandAt = at
+            this.clock.at(press.down + MOTION.longPress, () =>
                 this.options.onLongPress?.()
-                this.expandAt = null
-            })
+            )
         )
-        this.wake()
     }
 
     /** The finger lifted: before the decision a tap (the swell turns back at `tapReturn`); after it, the expansion stands. */
@@ -586,19 +684,13 @@ export class IslandEngine extends FrameEngine {
         if (!press || this.disposed) return
         if (press.decided && press.expandable) return
         this.press = null
-        const time = this.now
-        const at = Math.max(time, press.down + MOTION.press.tapReturn)
-        if (this.mode === 'reduced') return
+        if (this.mode() === 'reduced') return
         this.pressTimers.push(
-            this.schedule(at, (when) =>
-                this.swellOf(press.lobe).retarget(
-                    0,
-                    when,
-                    swiftSpring(MOTION.press.release)
-                )
+            this.clock.at(
+                Math.max(this.clock.now, press.down + MOTION.press.tapReturn),
+                () => this.swell(press.lobe, 0)
             )
         )
-        this.wake()
     }
 
     /**
@@ -611,117 +703,121 @@ export class IslandEngine extends FrameEngine {
         if (!press || this.disposed) return
         this.press = null
         this.dropPressTimers()
-        if (this.mode === 'reduced') return
-        this.swellOf(press.lobe).retarget(
-            0,
-            this.now,
-            swiftSpring(MOTION.press.release)
-        )
-        this.wake()
+        if (this.mode() === 'reduced') return
+        this.swell(press.lobe, 0)
     }
 
-    private swellOf(lobe: Lobe): Channel {
-        return lobe === 'bubble'
-            ? this.channels.bubbleSquish
-            : this.channels.squish
+    /** Swells a lobe under the finger, or lets it back. */
+    private swell(lobe: Lobe, to: 0 | 1) {
+        this.shape.to(
+            { [lobe === 'bubble' ? 'bubbleSquish' : 'squish']: to },
+            swift(to === 1 ? MOTION.press.swell : MOTION.press.release)
+        )
     }
 
     private dropPressTimers() {
-        for (const id of this.pressTimers) this.cancel(id)
+        for (const id of this.pressTimers) this.clock.off(id)
         this.pressTimers = []
     }
 
-    override dispose() {
-        super.dispose()
-        this.surface = null
+    /** Nothing moves after it: the island stays as it is drawn. */
+    dispose() {
+        this.disposed = true
+        this.shape.dispose()
+        for (const layer of this.layers.values())
+            for (const slot of layer.slots.values()) slot.dispose()
         this.layers.clear()
-    }
-
-    /* ───────────────────────── frame ───────────────────────── */
-
-    protected step(time: number) {
-        for (const layer of [...this.layers.values()])
-            if (layer.settledOut(time)) {
-                this.layers.delete(layer.key)
-                this.options.onLayerGone(layer.key)
-            }
-    }
-
-    protected moving(time: number): boolean {
-        for (const channel of Object.values(this.channels))
-            if (!channel.settledAt(time)) return true
-        for (const box of this.statusBoxes)
-            if (!box.shown.settledAt(time)) return true
-        for (const layer of this.layers.values()) {
-            if (layer.direction === 'out') return true
-            for (const slot of layer.slots.values())
-                if (!slot.presence.settledAt(time)) return true
-        }
-        return false
+        for (const box of this.statusBoxes) box.dispose()
+        this.statusBoxes = []
+        this.clock.dispose()
+        this.bound = []
+        this.surface = null
     }
 
     /* ───────────────────────── choreography ───────────────────────── */
 
-    private retarget(
-        time: number,
-        kind: ShapeTransition,
-        target: ShapeTarget,
-        mode: Timing
+    /** Sends one number of the shape to `to`, after `delay` s, from where and how it moves then. */
+    private go(key: ShapeKey, to: number, spring: SwiftSpring, delay = 0) {
+        const by = swift(spring)
+        this.shape.to(
+            delay > 0
+                ? ani.delay(delay, ani.to({ [key]: to }, by))
+                : { [key]: to },
+            by
+        )
+    }
+
+    /**
+     * The same from a state a change folds in (a swell, a merging capsule):
+     * until its delay is over it carries on from there, toward where it was
+     * heading.
+     */
+    private leave(
+        key: ShapeKey,
+        to: number,
+        spring: SwiftSpring,
+        delay: number,
+        { value, velocity }: State
     ) {
-        const c = this.channels
+        const heading = this.shape.target[key]
+        this.shape.set({ [key]: value })
+        this.shape.to(
+            { [key]: delay > 0 ? heading : to },
+            { transition: swift(spring), velocity: { [key]: velocity } }
+        )
+        if (delay > 0) this.go(key, to, spring, delay)
+    }
+
+    private head(
+        key: ShapeKey,
+        to: number,
+        spring: SwiftSpring,
+        delay: number,
+        from: State | undefined
+    ) {
+        if (from) this.leave(key, to, spring, delay, from)
+        else this.go(key, to, spring, delay)
+    }
+
+    private retarget(kind: ShapeTransition, target: ShapeTarget, mode: Timing) {
+        const { shape } = this
+        const edgesOf = (keys: readonly (typeof EDGES)[number][]) =>
+            Object.fromEntries(keys.map((key) => [key, target[key]]))
         if (mode === 'instant') {
-            for (const key of [
-                'left',
-                'right',
-                'top',
-                'height',
-                'radius',
-                'bubbleLeft',
-                'bubbleRight',
-                'bubbleHeight',
-            ] as const)
-                c[key].jump(target[key])
-            c.squish.jump(0)
-            c.bubbleSquish.jump(0)
-            c.shadow.jump(1)
+            shape.set({
+                ...edgesOf(EDGES),
+                squish: 0,
+                bubbleSquish: 0,
+                shadow: 1,
+            })
             return
         }
         const idle = restShape('idle', { main: {} }, this.screenWidth)
-        const heightNow = c.height.valueAt(time)
+        const heightNow = shape.value.height
         const opening =
             target.height > idle.height + 1 &&
             heightNow < idle.height + 0.05 * (target.height - idle.height)
         if (mode === 'spring' && opening) {
-            c.shadow.retarget(0, time, JUMP)
-            c.shadow.retarget(
+            shape.set({ shadow: 0 })
+            this.go(
+                'shadow',
                 1,
-                time,
-                swiftSpring(
-                    kind === 'pressExpand'
-                        ? MOTION.shadowRampPress
-                        : MOTION.shadowRamp
-                )
+                kind === 'pressExpand'
+                    ? MOTION.shadowRampPress
+                    : MOTION.shadowRamp
             )
-        } else c.shadow.retarget(1, time, JUMP)
+        } else shape.set({ shadow: 1 })
 
         if (mode === 'reduced') {
-            for (const key of [
-                'left',
-                'right',
-                'top',
-                'height',
-                'radius',
-                'bubbleLeft',
-                'bubbleRight',
-                'bubbleHeight',
-            ] as const)
-                c[key].retarget(
-                    target[key],
-                    time,
-                    key === 'bubbleHeight' ? JUMP : tween()
-                )
-            c.squish.retarget(0, time, tween())
-            c.bubbleSquish.retarget(0, time, tween())
+            shape.set({ bubbleHeight: target.bubbleHeight })
+            shape.to(
+                {
+                    ...edgesOf(EDGES.filter((key) => key !== 'bubbleHeight')),
+                    squish: 0,
+                    bubbleSquish: 0,
+                },
+                REDUCED
+            )
             return
         }
 
@@ -737,22 +833,19 @@ export class IslandEngine extends FrameEngine {
         // A swell folds into the change: it starts from the swollen outline
         // and its speed.
         const start: Partial<
-            Record<'left' | 'right' | 'top' | 'height' | 'radius', ChannelState>
+            Record<'left' | 'right' | 'top' | 'height' | 'radius', State>
         > = {}
-        const sq = stateOf(c.squish, time)
-        if (Math.abs(sq.value) > 1e-4 || Math.abs(sq.velocity) > 1e-3) {
-            Object.assign(start, this.pose(time))
-            c.squish.jump(0)
+        if (swells(this.state('squish'))) {
+            Object.assign(start, this.pose())
+            shape.set({ squish: 0 })
         }
         // The capsule's own swell folds in the same way (its edges and height).
-        const bs = stateOf(c.bubbleSquish, time)
-        const bubbleFolded =
-            Math.abs(bs.value) > 1e-4 || Math.abs(bs.velocity) > 1e-3
-                ? this.bubblePose(time)
-                : null
-        if (bubbleFolded) c.bubbleSquish.jump(0)
-        const rightNow = start.right ?? stateOf(c.right, time)
-        const bubbleShown = c.bubbleHeight.valueAt(time) >= 0.5
+        const bubbleFolded = swells(this.state('bubbleSquish'))
+            ? bubblePose(shape.value, shape.velocity)
+            : null
+        if (bubbleFolded) shape.set({ bubbleSquish: 0 })
+        const rightNow = start.right ?? this.state('right')
+        const bubbleShown = shape.value.bubbleHeight >= 0.5
         const h = target.bubbleHeight || M.split.height
 
         // A split shows its capsule whether it comes from the compact pill
@@ -763,171 +856,127 @@ export class IslandEngine extends FrameEngine {
         if (parting || (kind === 'collapseSplit' && target.bubbleHeight > 0)) {
             // The capsule grows out of the pill's trailing end: its right edge
             // rides the shape's spring, its left edge parts and the neck pinches.
-            c.bubbleHeight.retarget(target.bubbleHeight, time, JUMP)
-            c.bubbleRight.launch(idle.right, time, swiftSpring(edges), rightNow)
-            c.bubbleLeft.launch(idle.right - h, time, swiftSpring(edges), {
+            shape.set({ bubbleHeight: target.bubbleHeight })
+            this.leave('bubbleRight', idle.right, edges, 0, rightNow)
+            this.leave('bubbleLeft', idle.right - h, edges, 0, {
                 value: rightNow.value - h,
                 velocity: rightNow.velocity,
             })
+            const { split, collapseSplit: out } = MOTION.bubble
             if (parting) {
-                c.bubbleRight.retarget(
-                    target.bubbleRight,
-                    time,
-                    swiftSpring(edges, via)
-                )
-                c.bubbleLeft.retarget(
-                    target.bubbleLeft,
-                    time,
-                    swiftSpring(MOTION.bubble.split, MOTION.bubble.split.delay)
-                )
+                this.go('bubbleRight', target.bubbleRight, edges, via)
+                this.go('bubbleLeft', target.bubbleLeft, split, split.delay)
             } else {
-                const out = MOTION.bubble.collapseSplit
-                c.bubbleRight.retarget(
-                    target.bubbleRight,
-                    time,
-                    swiftSpring(out, out.delay)
-                )
-                c.bubbleLeft.retarget(
-                    target.bubbleLeft,
-                    time,
-                    swiftSpring(out, out.delay)
-                )
+                this.go('bubbleRight', target.bubbleRight, out, out.delay)
+                this.go('bubbleLeft', target.bubbleLeft, out, out.delay)
             }
         } else if (kind === 'unsplit' && bubbleShown) {
             // The capsule closes its gap and slides in under the sensor as its own lobe.
-            const bh = c.bubbleHeight.valueAt(time)
-            headFor(
-                c.bubbleLeft,
+            const bh = shape.value.bubbleHeight
+            const { unsplit, unsplitSlide, unsplitAbsorb } = MOTION.bubble
+            this.head(
+                'bubbleLeft',
                 target.right - bh,
-                time,
-                swiftSpring(MOTION.bubble.unsplit),
+                unsplit,
+                0,
                 bubbleFolded?.left
             )
-            headFor(
-                c.bubbleRight,
+            this.head(
+                'bubbleRight',
                 target.right,
-                time,
-                swiftSpring(MOTION.bubble.unsplitSlide),
+                unsplitSlide,
+                0,
                 bubbleFolded?.right
             )
-            if (bubbleFolded) c.bubbleHeight.jump(bubbleFolded.height.value)
-            c.bubbleHeight.retarget(0, time, {
-                kind: 'tween',
-                duration: 0,
-                delay: MOTION.bubble.unsplitAbsorb,
-            })
+            if (bubbleFolded)
+                shape.set({ bubbleHeight: bubbleFolded.height.value })
+            shape.to(ani.delay(unsplitAbsorb, ani.set({ bubbleHeight: 0 })))
         } else if (bubbleShown && target.bubbleHeight === 0) {
             // Anything else that ends the split merges the capsule within a tick.
-            const bubbleRight =
-                bubbleFolded?.right ?? stateOf(c.bubbleRight, time)
+            const bubbleRight = bubbleFolded?.right ?? this.state('bubbleRight')
             if (bubbleRight.value > rightNow.value) start.right = bubbleRight
             // A pressed capsule is taller than the pill: it stays the
             // outline's trailing lobe (below) and settles its swell under it,
             // never dropping out in a tick.
             if (bubbleFolded)
-                c.bubbleHeight.launch(
-                    0,
-                    time,
-                    swiftSpring(edges),
-                    bubbleFolded.height
-                )
-            else c.bubbleHeight.retarget(0, time, JUMP)
-        } else if (!bubbleShown) {
-            c.bubbleHeight.jump(0)
-            c.bubbleRight.jump(target.right)
-            c.bubbleLeft.jump(target.right - h)
-        }
+                this.leave('bubbleHeight', 0, edges, 0, bubbleFolded.height)
+            else shape.set({ bubbleHeight: 0 })
+        } else if (!bubbleShown)
+            shape.set({
+                bubbleHeight: 0,
+                bubbleRight: target.right,
+                bubbleLeft: target.right - h,
+            })
 
         const edge = (
-            channel: Channel,
+            key: ShapeKey,
             to: number,
             idleTo: number,
-            from?: ChannelState
+            from?: State
         ) => {
-            if (via > 0) {
-                headFor(channel, idleTo, time, swiftSpring(edges), from)
-                channel.retarget(to, time, swiftSpring(second, via))
-            } else headFor(channel, to, time, swiftSpring(edges), from)
+            this.head(key, via > 0 ? idleTo : to, edges, 0, from)
+            if (via > 0) this.go(key, to, second, via)
         }
-        edge(c.left, target.left, idle.left, start.left)
-        edge(c.right, target.right, idle.right, start.right)
+        edge('left', target.left, idle.left, start.left)
+        edge('right', target.right, idle.right, start.right)
         if (bubbleFolded && kind !== 'unsplit' && target.bubbleHeight === 0) {
             // the merging lobe rides the outline's trailing edge on its springs
             const width = bubbleFolded.right.value - bubbleFolded.left.value
-            edge(c.bubbleRight, target.right, idle.right, bubbleFolded.right)
+            edge('bubbleRight', target.right, idle.right, bubbleFolded.right)
             edge(
-                c.bubbleLeft,
+                'bubbleLeft',
                 target.right - width,
                 idle.right - width,
                 bubbleFolded.left
             )
         }
-        headFor(
-            c.height,
-            target.height,
-            time,
-            swiftSpring(body, body.delay),
-            start.height
-        )
-        headFor(
-            c.radius,
-            target.radius,
-            time,
-            swiftSpring(corner, corner.delay),
-            start.radius
-        )
+        this.head('height', target.height, body, body.delay, start.height)
+        this.head('radius', target.radius, corner, corner.delay, start.radius)
         if ((kind === 'collapse' || kind === 'alertCollapse') && via > 0) {
-            headFor(
-                c.top,
-                target.top - MOTION.collapseLift,
-                time,
-                swiftSpring(body),
-                start.top
-            )
-            c.top.retarget(target.top, time, swiftSpring(second, via))
-        } else
-            headFor(
-                c.top,
-                target.top,
-                time,
-                swiftSpring(body, body.delay),
-                start.top
-            )
+            const lifted = target.top - MOTION.collapseLift
+            this.head('top', lifted, body, 0, start.top)
+            this.go('top', target.top, second, via)
+        } else this.head('top', target.top, body, body.delay, start.top)
     }
 
     private crossfade(
-        time: number,
         transition: ShapeTransition,
         input: PresentInput,
         timingMode: Timing
     ) {
         const motion: ContentMotion = MOTION.contentTiming[transition]
-        const mode = this.mode
         const timing = (
-            base: { response: number; dampingFraction: number; delay: number },
+            base: SwiftSpring & { readonly delay: number },
             extra = 0,
             latest = Number.POSITIVE_INFINITY
-        ): ChannelMotion =>
+        ): Entry =>
             timingMode === 'instant'
-                ? JUMP
+                ? { by: null, delay: 0 }
                 : timingMode === 'reduced'
-                  ? tween()
-                  : swiftSpring(
-                        base,
-                        Math.max(0, Math.min(base.delay + extra, latest))
-                    )
+                  ? { by: REDUCED, delay: 0 }
+                  : {
+                        by: swift(base),
+                        delay: Math.max(
+                            0,
+                            Math.min(base.delay + extra, latest)
+                        ),
+                    }
         const incoming = new Set(input.layers.map((layer) => layer.key))
         for (const layer of this.layers.values()) {
             if (incoming.has(layer.key) || layer.direction === 'out') continue
             layer.direction = 'out'
             layer.element.style.pointerEvents = 'none'
-            for (const slot of layer.slots.values())
-                slot.go('out', time, motion, timing(motion.exit), mode)
+            this.goneAfter(
+                layer,
+                [...layer.slots.values()].map((slot) =>
+                    slot.go('out', motion, timing(motion.exit))
+                )
+            )
         }
         // The handoff: content never empties between layers (see `handoff`).
         const handoff =
             timingMode === 'spring'
-                ? this.handoff(time, mode, motion, motion.enter.delay)
+                ? this.handoff(motion)
                 : Number.POSITIVE_INFINITY
         for (const layerInput of input.layers) {
             const measured = measureLayer(layerInput.element)
@@ -947,24 +996,27 @@ export class IslandEngine extends FrameEngine {
                     if (size) slot.size = size
                 }
             } else {
-                const slots = new Map<SlotName, ContentSlot>()
-                for (const [name, element] of measured.slots)
-                    slots.set(
-                        name,
-                        new ContentSlot(
-                            name,
-                            element,
-                            measured.sizes[name] ?? { w: 0, h: 0 }
-                        )
-                    )
                 layer = new ContentLayer(
                     layerInput.key,
                     layerInput.kind,
                     layerInput.element,
                     input.shape,
-                    slots,
+                    new Map(),
                     centres
                 )
+                const own = layer
+                for (const [name, element] of measured.slots)
+                    layer.slots.set(
+                        name,
+                        new ContentSlot(
+                            name,
+                            element,
+                            measured.sizes[name] ?? { w: 0, h: 0 },
+                            this.clock,
+                            this.mode,
+                            (slot, scale) => this.place(own, slot, scale)
+                        )
+                    )
                 this.layers.set(layer.key, layer)
             }
             layer.element.style.pointerEvents =
@@ -978,53 +1030,66 @@ export class IslandEngine extends FrameEngine {
                     layer.kind === 'bubble' ? (motion.bubbleDelay ?? 0) : 0
                 slot.go(
                     'in',
-                    time,
                     motion,
-                    timing(trailing ?? motion.enter, bubble, handoff),
-                    mode
+                    timing(trailing ?? motion.enter, bubble, handoff)
                 )
             }
         }
     }
 
+    /** Lets a leaving layer go once every slot of it is gone, unless it came back. */
+    private async goneAfter(
+        layer: ContentLayer,
+        exits: readonly Promise<string>[]
+    ) {
+        const ends = await Promise.all(exits)
+        if (this.disposed || ends.some((end) => end !== 'ended')) return
+        for (const slot of layer.slots.values()) slot.dispose()
+        this.layers.delete(layer.key)
+        this.options.onLayerGone(layer.key)
+    }
+
     /**
      * The handoff (no empty island between two content layers): the latest
-     * start, no later than the reference's (`delay`), at which the incoming
-     * layer keeps the most visible content at `COVERAGE` or above while the
-     * leaving layers fade on their own springs. The order stays the
-     * reference's: out first, then in. Compute only (closed forms sampled
-     * once, at the change).
+     * start, no later than the reference's (the transition's own delay), at
+     * which the incoming layer keeps the most visible content at `COVERAGE` or
+     * above while the leaving layers fade on their own springs. The order
+     * stays the reference's: out first, then in. Worked out once, at the
+     * change, from where the motions will be.
      */
-    private handoff(
-        time: number,
-        mode: Mode,
-        motion: ContentMotion,
-        delay: number
-    ): number {
+    private handoff({ enter, fade }: ContentMotion): number {
+        const { delay } = enter
         const leaving: ContentSlot[] = []
         for (const layer of this.layers.values())
-            if (layer.direction === 'out')
-                for (const slot of layer.slots.values()) leaving.push(slot)
+            if (layer.direction === 'out') leaving.push(...layer.slots.values())
         if (!leaving.length) return delay
         const STEP = 1 / 240
-        const span = Math.ceil(1.5 / STEP)
-        const out: number[] = []
-        for (let i = 0; i <= span; i++) {
-            const t = time + i * STEP
-            let most = 0
-            for (const slot of leaving)
-                most = Math.max(
-                    most,
-                    slot.render(slot.presence.valueAt(t), mode).opacity
-                )
-            out.push(most)
+        const count = Math.ceil(1.5 / STEP) + 1
+        const out = new Array<number>(count).fill(0)
+        for (const slot of leaving)
+            slot.forecast(STEP, count).forEach((opacity, i) => {
+                out[i] = Math.max(out[i]!, opacity)
+            })
+        const enters = pathOf(
+            { value: 0, velocity: 0 },
+            { to: 0, by: null },
+            1,
+            { by: swift(enter), delay: 0 }
+        )
+        const known = new Map<number, number>()
+        const shownAt = (seconds: number) => {
+            if (seconds <= 0) return 0
+            let shown = known.get(seconds)
+            if (shown === undefined) {
+                const p = clamp(enters(seconds), 0, 1)
+                shown = this.mode() === 'reduced' ? p : p ** fade
+                known.set(seconds, shown)
+            }
+            return shown
         }
         const covers = (start: number) => {
-            const probe = channel(0, UNIT)
-            probe.retarget(1, time, swiftSpring(motion.enter, start))
-            for (let i = 0; i <= span; i++) {
-                const p = clamp(probe.valueAt(time + i * STEP), 0, 1)
-                const shown = mode === 'reduced' ? p : p ** motion.fade
+            for (let i = 0; i < count; i++) {
+                const shown = shownAt(i * STEP - start)
                 if (Math.max(out[i]!, shown) < COVERAGE) return false
                 if (out[i]! < 1e-3 && shown >= COVERAGE) return true
             }
@@ -1037,124 +1102,45 @@ export class IslandEngine extends FrameEngine {
 
     /* ───────────────────────── drawing ───────────────────────── */
 
-    protected draw(time: number) {
-        const surface = this.surface
-        if (!surface) return
-        const W = this.screenWidth
-        const ox = W / 2
-        const pose = this.pose(time)
+    /** The outline's geometry for `at`, about the screen's middle; worked out once a frame. */
+    private outlineOf(at: Shape): Outline {
+        const known = this.outline
+        if (known?.at === at) return known
+        const pose = poseOf(at, NO_SPEED)
         const left = pose.left.value
-        const top = pose.top.value
-        const width = Math.max(0, pose.right.value - left)
-        const height = Math.max(0, pose.height.value)
-        const radius = pose.radius.value
-        const smoothing = M.corner.smoothing
-        const bubble = this.bubbleAt(time)
-
-        const pill = continuousRectPath(
-            left + ox,
-            top,
-            width,
-            height,
-            radius,
-            smoothing
-        )
-        let bubblePath = ''
-        let neck = ''
-        if (bubble) {
-            bubblePath = continuousRectPath(
-                bubble.left + ox,
-                bubble.top,
-                bubble.width,
-                bubble.height,
-                bubble.height / 2,
-                smoothing
-            )
-            const r = Math.min(height, width) / 2
-            neck = bridgePath(
-                { x: left + width - r + ox, y: top + height / 2, r },
-                {
-                    x: bubble.left + bubble.height / 2 + ox,
-                    y: bubble.top + bubble.height / 2,
-                    r: bubble.height / 2,
-                },
-                M.bridge
-            )
+        this.outline = {
+            at,
+            left,
+            top: pose.top.value,
+            width: Math.max(0, pose.right.value - left),
+            height: Math.max(0, pose.height.value),
+            radius: pose.radius.value,
+            bubble: bubbleOf(at),
         }
-        // Content is clipped concentric with the outline, its corner capped.
+        return this.outline
+    }
+    private outline: Outline | null = null
+
+    /** Content is clipped concentric with the outline, its corner capped. */
+    private clipOf(at: Shape): string {
+        const { left, top, width, height, radius, bubble } = this.outlineOf(at)
         const inset = Math.max(0, radius - M.contentClip.radius)
-        const clipRadius = Math.min(radius, M.contentClip.radius)
         let clip = continuousRectPath(
-            left + inset + ox,
+            left + inset + this.middle,
             top + inset,
             width - 2 * inset,
             height - 2 * inset,
-            clipRadius,
-            smoothing
+            Math.min(radius, M.contentClip.radius),
+            M.corner.smoothing
         )
-        if (bubblePath) clip += ` ${bubblePath}`
-        this.setAttr(surface.pill, 'pill', pill)
-        this.setAttr(surface.bubble, 'bubble', bubblePath)
-        this.setAttr(surface.neck, 'neck', neck)
-        const clipCss = clip ? `path('${clip}')` : 'inset(50%)'
-        if (clipCss !== this.written.clip) {
-            surface.content.style.clipPath = clipCss
-            surface.content.style.setProperty('-webkit-clip-path', clipCss)
-            this.written.clip = clipCss
-        }
+        if (bubble) clip += ` ${lobePath(bubble, this.middle)}`
+        return clip ? `path('${clip}')` : 'inset(50%)'
+    }
 
-        // The expanded shadow follows the opening and fades with it.
-        const idleH = M.idle.height
-        const open = clamp(
-            (height - idleH) / (M.expanded.minHeight - idleH),
-            0,
-            1
-        )
-        const shadowOpacity = (
-            this.channels.shadow.valueAt(time) * open
-        ).toFixed(4)
-        const base = this.shadowBase()
-        const shadowTransform = `translate3d(${(left + ox).toFixed(2)}px,${top.toFixed(2)}px,0) scale(${(width / base.w).toFixed(4)},${(height / base.h).toFixed(4)})`
-        if (shadowTransform !== this.written.shadow) {
-            surface.shadow.style.transform = this.written.shadow =
-                shadowTransform
-        }
-        if (shadowOpacity !== this.written.shadowOpacity)
-            surface.shadow.style.opacity = this.written.shadowOpacity =
-                shadowOpacity
-        if (surface.status) {
-            const status = (1 - open).toFixed(3)
-            if (status !== this.written.status)
-                surface.status.style.opacity = this.written.status = status
-        }
-        const shapes: Rect[] = [
-            {
-                left: left + ox,
-                right: left + ox + width,
-                top,
-                bottom: top + height,
-            },
-        ]
-        if (bubble)
-            shapes.push({
-                left: bubble.left + ox,
-                right: bubble.left + ox + bubble.width,
-                top: bubble.top,
-                bottom: bubble.top + bubble.height,
-            })
-        this.drawStatus(time, shapes)
-        this.placeHit(surface.hit, 'hit', left + ox, top, width, height)
-        if (bubble)
-            this.placeHit(
-                surface.bubbleHit,
-                'bubbleHit',
-                bubble.left + ox,
-                bubble.top,
-                bubble.width,
-                bubble.height
-            )
-
-        const mode = this.mode
+    /** Where the shape puts a slot now: its centre keeps its share of the shape, and it scales with it. */
+    private place(layer: ContentLayer, slot: ContentSlot, scale: number) {
+        const at = this.shape.value
+        const { left, top, width, height, radius, bubble } = this.outlineOf(at)
         const shape: ShapeTarget = {
             left,
             right: left + width,
@@ -1165,64 +1151,182 @@ export class IslandEngine extends FrameEngine {
             bubbleRight: bubble ? bubble.left + bubble.width : left + width,
             bubbleHeight: bubble?.height ?? 0,
         }
-        for (const layer of this.layers.values()) {
-            const from = followBox(layer.kind, layer.rest)
-            const to = followBox(layer.kind, shape)
-            const sx = from.width > 0 ? to.width / from.width : 1
-            const sy = from.height > 0 ? to.height / from.height : 1
-            const k = clamp(
-                (Math.max(0, sx) * Math.max(0, sy)) ** (M.content.follow / 2),
-                M.content.followMin,
-                M.content.followMax
+        const from = followBox(layer.kind, layer.rest)
+        const to = followBox(layer.kind, shape)
+        const sx = from.width > 0 ? to.width / from.width : 1
+        const sy = from.height > 0 ? to.height / from.height : 1
+        const k = clamp(
+            (Math.max(0, sx) * Math.max(0, sy)) ** (M.content.follow / 2),
+            M.content.followMin,
+            M.content.followMax
+        )
+        const c = layer.centres[slot.name]
+        if (!c) return undefined
+        const fx = from.width > 0 ? (c.x - from.left) / from.width : 0.5
+        const fy = from.height > 0 ? (c.y - from.top) / from.height : 0.5
+        const x = to.left + fx * to.width + this.middle
+        const y = to.top + fy * to.height
+        return `translate3d(${(x - slot.size.w / 2).toFixed(2)}px,${(y - slot.size.h / 2).toFixed(2)}px,0) scale(${(k * scale).toFixed(4)})`
+    }
+
+    /** Draws everything anew: something no number of the shape says has changed. */
+    private redraw() {
+        this.outline = null
+        this.shape.redraw()
+        this.draw()
+    }
+
+    /** Draws what is no style of an element: the outline, and all that goes by it. */
+    private draw() {
+        const { surface, middle } = this
+        if (!surface) return
+        const { left, top, width, height, radius, bubble } = this.outlineOf(
+            this.shape.value
+        )
+        this.write(
+            'pill',
+            continuousRectPath(
+                left + middle,
+                top,
+                width,
+                height,
+                radius,
+                M.corner.smoothing
             )
-            for (const slot of layer.slots.values()) {
-                const c = layer.centres[slot.name]
-                if (!c) continue
-                const fx = from.width > 0 ? (c.x - from.left) / from.width : 0.5
-                const fy =
-                    from.height > 0 ? (c.y - from.top) / from.height : 0.5
-                const x = to.left + fx * to.width + ox
-                const y = to.top + fy * to.height
-                const look = slot.render(slot.presence.valueAt(time), mode)
-                const transform = `translate3d(${(x - slot.size.w / 2).toFixed(2)}px,${(y - slot.size.h / 2).toFixed(2)}px,0) scale(${(k * look.scale).toFixed(4)})`
-                slot.write(transform, look)
-            }
-        }
+        )
+        const r = Math.min(height, width) / 2
+        this.write('bubble', bubble ? lobePath(bubble, this.middle) : '')
+        this.write(
+            'neck',
+            bubble
+                ? bridgePath(
+                      { x: left + width - r + middle, y: top + height / 2, r },
+                      {
+                          x: bubble.left + bubble.height / 2 + middle,
+                          y: bubble.top + bubble.height / 2,
+                          r: bubble.height / 2,
+                      },
+                      M.bridge
+                  )
+                : ''
+        )
+        // the island is drawn above the status bar: never over a glyph of it
+        const boxes = [
+            { left, top, width, height },
+            ...(bubble ? [bubble] : []),
+        ]
+        const shapes = boxes.map((box) => ({
+            left: box.left + middle,
+            right: box.left + middle + box.width,
+            top: box.top,
+            bottom: box.top + box.height,
+        }))
+        for (const box of this.statusBoxes)
+            box.under(shapes, this.clock.reducedMotion)
+        for (const layer of this.layers.values())
+            for (const slot of layer.slots.values()) slot.redraw()
     }
 
-    private placeHit(
-        element: HTMLElement | null | undefined,
-        key: 'hit' | 'bubbleHit',
-        x: number,
-        y: number,
-        width: number,
-        height: number
-    ) {
-        if (!element) return
-        const box = `${x.toFixed(1)},${y.toFixed(1)},${width.toFixed(1)},${height.toFixed(1)}`
-        if (box === this.written[key]) return
-        this.written[key] = box
-        const s = element.style
-        s.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
-        s.width = `${width.toFixed(1)}px`
-        s.height = `${height.toFixed(1)}px`
-    }
-
-    private shadowBase(): Size {
-        return {
-            w: Math.max(1, this.screenWidth - 2 * M.expanded.sideInset),
-            h: 100,
-        }
-    }
-
-    private setAttr(
-        path: SVGPathElement,
-        key: 'pill' | 'bubble' | 'neck',
-        d: string
-    ) {
+    private write(key: 'pill' | 'bubble' | 'neck', d: string) {
         if (this.written[key] === d) return
         this.written[key] = d
-        path.setAttribute('d', d)
+        this.surface![key].setAttribute('d', d)
+    }
+}
+
+/** The drawn pill and capsule, about the screen's middle. */
+interface Outline extends Box {
+    /** What it was worked out from. */
+    readonly at: Shape
+    readonly radius: number
+    readonly bubble: Box | null
+}
+
+const NO_SPEED: Shape = Object.fromEntries(
+    Object.keys(IDLE).map((key) => [key, 0])
+) as Shape
+
+/** How open the island is, by its height: 0 the sensor's, 1 the least expanded one's. */
+const openness = (height: number) =>
+    clamp(
+        (height - M.idle.height) / (M.expanded.minHeight - M.idle.height),
+        0,
+        1
+    )
+
+/** Whether a press still shows in a swell. */
+const swells = ({ value, velocity }: State) =>
+    Math.abs(value) > 1e-4 || Math.abs(velocity) > 1e-3
+
+const lobePath = ({ left, top, width, height }: Box, middle: number) =>
+    continuousRectPath(
+        left + middle,
+        top,
+        width,
+        height,
+        height / 2,
+        M.corner.smoothing
+    )
+
+const hitBox = ({ left, top, width, height }: Box, middle: number) => ({
+    transform: `translate(${(left + middle).toFixed(1)}px,${top.toFixed(1)}px)`,
+    width: `${width.toFixed(1)}px`,
+    height: `${height.toFixed(1)}px`,
+})
+
+const state = (value: number, velocity: number): State => ({ value, velocity })
+
+/** The outline for the numbers `v` that change by `d`, swollen about its centre. */
+function poseOf(v: Shape, d: Shape) {
+    const g = 1 + v.squish * M.press.swell
+    const vg = d.squish * M.press.swell
+    const cx = (v.left + v.right) / 2
+    const vcx = (d.left + d.right) / 2
+    const w = v.right - v.left
+    const vw = d.right - d.left
+    const cy = v.top + v.height / 2
+    const vcy = d.top + d.height / 2
+    const half = (w * g) / 2
+    const vhalf = (vw * g + w * vg) / 2
+    const hh = (v.height * g) / 2
+    const vhh = (d.height * g + v.height * vg) / 2
+    return {
+        left: state(cx - half, vcx - vhalf),
+        right: state(cx + half, vcx + vhalf),
+        top: state(cy - hh, vcy - vhh),
+        height: state(2 * hh, 2 * vhh),
+        radius: state(v.radius * g, d.radius * g + v.radius * vg),
+    }
+}
+
+/** The capsule's edges and height, swollen about its centre (value and velocity). */
+function bubblePose(v: Shape, d: Shape) {
+    const g = 1 + v.bubbleSquish * M.press.swell
+    const vg = d.bubbleSquish * M.press.swell
+    const cx = (v.bubbleLeft + v.bubbleRight) / 2
+    const vcx = (d.bubbleLeft + d.bubbleRight) / 2
+    const w = v.bubbleRight - v.bubbleLeft
+    const half = (w * g) / 2
+    const vhalf = ((d.bubbleRight - d.bubbleLeft) * g + w * vg) / 2
+    return {
+        left: state(cx - half, vcx - vhalf),
+        right: state(cx + half, vcx + vhalf),
+        height: state(
+            v.bubbleHeight * g,
+            d.bubbleHeight * g + v.bubbleHeight * vg
+        ),
+    }
+}
+
+/** The capsule for the numbers `v`, or null when there is none. */
+function bubbleOf(v: Shape): Box | null {
+    if (v.bubbleHeight < 0.5) return null
+    const { left, right, height } = bubblePose(v, NO_SPEED)
+    return {
+        left: left.value,
+        top: v.top + (v.height - height.value) / 2,
+        width: Math.max(height.value, right.value - left.value),
+        height: height.value,
     }
 }
 

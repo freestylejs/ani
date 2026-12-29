@@ -1,11 +1,5 @@
-import type { Clock } from '@freestylejs/ani-core'
-import type { Sheet } from '@freestylejs/ani-core/engine'
-import {
-    type ChannelMotion,
-    channel,
-    FrameEngine,
-} from '@freestylejs/ani-core/engine'
-import { type SwiftSpring, swiftSpring } from '../motion'
+import { ani, type Clock } from '@freestylejs/ani-core'
+import { eased, engineOf, type SwiftSpring, swift } from '../motion'
 import {
     type Box,
     fadesAt,
@@ -16,20 +10,18 @@ import {
 } from './folder_geometry'
 
 /**
- * An iOS Home Screen folder on Ani's clock. One closed-form spring channel,
- * the progress, draws the whole zoom: the surface's transform and corner,
- * the blur over the Home Screen, the title, the labels and the folder's
- * caption. So an open and a close are one motion, and either one retargets
- * the other with its velocity. A manual clock replays it exactly. The engine
- * is the only writer of what it moves, and what it draws is one sheet: a
- * command plays it on the browser's animation engine (the zoom, the fades
- * and the blur on the compositor, the corner on the main thread's animation
- * engine), so the zoom goes on while the main thread is busy; a clock off the
- * document timeline draws the same sheet frame by frame. It reads no layout
- * in a frame (the owner measures the stage and the
- * folder's cell on attach and on resize, and the stage's viewport origin
- * while the folder is a top-layer modal). Under reduced motion the folder
- * doesn't zoom: the open folder fades in where it opens and fades out there.
+ * An iOS Home Screen folder. One number, the progress, draws the whole zoom:
+ * the surface's transform and corner, the blur over the Home Screen, the
+ * title, the labels and the folder's caption. So an open and a close are one
+ * motion, and either one turns the other around with its velocity. A manual
+ * clock replays it exactly. A command plays in the browser by itself (the
+ * zoom, the fades and the blur on the compositor, apart from the corner), so
+ * the zoom goes on while the main thread is busy; a clock that is not the
+ * page's draws the same frame by frame. It reads no layout in a frame (the
+ * owner measures the stage and the folder's cell on attach and on resize, and
+ * the stage's viewport origin while the folder is a top-layer modal). Under
+ * reduced motion the folder doesn't zoom: the open folder fades in where it
+ * opens and fades out there.
  */
 
 export interface FolderElements {
@@ -52,7 +44,7 @@ export interface FolderMeasure {
 }
 
 export interface FolderEngineOptions {
-    /** Default `defaultClock` (FrameEngine). */
+    /** Default `ani.clock`. */
     readonly clock?: Clock | undefined
 }
 
@@ -63,29 +55,51 @@ export const CLOSE: SwiftSpring = { response: 0.36, dampingFraction: 1 }
 /** Reduced motion: the open folder's fade. */
 export const FADE = 0.2
 
-export class FolderEngine extends FrameEngine {
-    /** 0 is the icon on the Home Screen, 1 the open folder. */
-    readonly progress = channel(0, { position: 0.0005, speed: 0.01 })
-    /** The surface's own opacity: 1 but in a reduced-motion fade. */
-    private readonly shown = channel(1, {
-        position: 0.002,
-        speed: 0.02,
-    })
+const fading = eased(FADE)
+
+export class FolderEngine {
+    private readonly clock: Clock
+    /** `progress`: 0 is the icon on the Home Screen, 1 the open folder. `shown`: the surface's own opacity, 1 but in a reduced-motion fade. */
+    private readonly zoom
     private elements: FolderElements | null = null
+    /** Undoes what was bound to the elements. */
+    private bound: (() => void)[] = []
     private measure: FolderMeasure | null = null
     private layoutCache: OpenLayout | null = null
     private isOpen = false
-    private fadeTimer: number | null = null
     /** Where the stage's origin is drawn from (the viewport's, while the folder is a top-layer modal). */
     private origin = { x: 0, y: 0 }
 
     constructor(options: FolderEngineOptions) {
-        super(options.clock)
+        this.clock = options.clock ?? ani.clock
+        this.zoom = ani.value(
+            { progress: 0, shown: 1 },
+            {
+                engine: engineOf(this.clock),
+                clock: this.clock,
+                // it fades then
+                reducedMotion: 'ignore',
+                tolerance: {
+                    progress: { position: 0.0005, speed: 0.01 },
+                    shown: { position: 0.002, speed: 0.02 },
+                },
+            }
+        )
     }
 
     /** Whether the folder is open, or opening (the target, not the drawing). */
     get open(): boolean {
         return this.isOpen
+    }
+
+    /** How far the folder is open now, 0 to 1. */
+    get progress(): number {
+        return this.zoom.value.progress
+    }
+
+    /** How fast it opens now, per second. */
+    get velocity(): number {
+        return this.zoom.velocity.progress
     }
 
     /** The open layout for the measured stage (`null` before a measure). */
@@ -94,8 +108,9 @@ export class FolderEngine extends FrameEngine {
     }
 
     attach(elements: FolderElements) {
+        this.detach()
         this.elements = elements
-        this.redraw()
+        this.bind()
     }
 
     /** Whether the engine has elements to draw. */
@@ -104,6 +119,8 @@ export class FolderEngine extends FrameEngine {
     }
 
     detach() {
+        for (const undo of this.bound) undo()
+        this.bound = []
         this.elements = null
     }
 
@@ -112,7 +129,9 @@ export class FolderEngine extends FrameEngine {
         if (!(measure.stage.width > 0 && measure.cell.size > 0)) return
         this.measure = measure
         this.layoutCache = openLayout(measure.stage)
-        this.redraw()
+        // the first measure is what there is to draw
+        if (this.bound.length === 0) this.bind()
+        else this.zoom.redraw()
     }
 
     /**
@@ -124,148 +143,93 @@ export class FolderEngine extends FrameEngine {
     setOrigin(x: number, y: number) {
         if (x === this.origin.x && y === this.origin.y) return
         this.origin = { x, y }
-        this.redraw()
+        this.zoom.redraw()
     }
 
     /** Draws the folder at rest, open or closed, with no motion (its first presentation). */
     place(open: boolean) {
-        if (this.fadeTimer !== null) {
-            this.cancel(this.fadeTimer)
-            this.fadeTimer = null
-        }
         this.isOpen = open
-        this.progress.jump(open ? 1 : 0)
-        this.shown.jump(1)
-        this.holdNative()
-        this.draw(this.now)
+        this.zoom.set({ progress: open ? 1 : 0, shown: 1 })
     }
 
     /** Opens (or turns a closing folder around, with its velocity). */
     show() {
         if (this.isOpen) return
         this.isOpen = true
-        this.retarget(1)
+        if (this.clock.reducedMotion) {
+            // the icon leaves the grid; the open folder fades in there
+            // (a folder still fading out where it is open fades back)
+            const { progress, shown } = this.zoom.value
+            this.zoom.set({ progress: 1, shown: progress === 1 ? shown : 0 })
+            this.zoom.to({ shown: 1 }, fading)
+        } else this.go(1, OPEN)
     }
 
     /** Closes (or turns an opening folder around, with its velocity). */
     hide() {
         if (!this.isOpen) return
         this.isOpen = false
-        this.retarget(0)
+        if (this.clock.reducedMotion)
+            // the open folder fades out where it is, then the icon is back
+            this.zoom
+                .to({ shown: 0 }, fading)
+                .finished.then(
+                    (how) =>
+                        how === 'ended' && !this.isOpen && this.place(false)
+                )
+        else this.go(0, CLOSE)
     }
 
-    private retarget(to: 0 | 1) {
-        const time = this.now
-        if (this.fadeTimer !== null) {
-            this.cancel(this.fadeTimer)
-            this.fadeTimer = null
-        }
-        if (this.reduced) {
-            const fade: ChannelMotion = { kind: 'tween', duration: FADE }
-            if (to === 1) {
-                // the icon leaves the grid; the open folder fades in there
-                // (a folder still fading out where it is open fades back)
-                const fadingOut = this.progress.valueAt(time) === 1
-                const from = fadingOut ? this.shown.valueAt(time) : 0
-                this.progress.jump(1)
-                this.shown.jump(from)
-                this.shown.retarget(1, time, fade)
-            } else {
-                // the open folder fades out where it is, then the icon is back
-                this.shown.retarget(0, time, fade)
-                const at = this.shown.settlesAt
-                this.fadeTimer = this.schedule(at, () => {
-                    this.fadeTimer = null
-                    this.progress.jump(0)
-                    this.shown.jump(1)
-                })
-            }
-        } else {
-            this.shown.jump(1)
-            this.progress.launch(
-                to,
-                time,
-                swiftSpring(to === 1 ? OPEN : CLOSE),
-                {
-                    value: this.progress.valueAt(time),
-                    velocity: this.progress.velocityAt(time),
-                }
-            )
-        }
-        this.draw(time)
-        this.playNative(this.settlesAt())
+    private go(progress: 0 | 1, spring: SwiftSpring) {
+        this.zoom.set({ shown: 1 })
+        this.zoom.to({ progress }, swift(spring))
     }
 
-    /**
-     * Draws a change of geometry now: a playing run was baked for the old
-     * geometry, so it is replaced by one for the new from where it is.
-     */
-    private redraw() {
-        if (this.nativePlaying) this.playNative(this.settlesAt())
-        else this.draw(this.now)
-    }
-
-    /** When the last motion settles (engine time). */
-    private settlesAt(): number {
-        return Math.max(this.progress.settlesAt, this.shown.settlesAt)
-    }
-
-    override dispose() {
-        super.dispose()
+    /** Nothing moves after it: the folder stays as it is drawn. */
+    dispose() {
+        this.zoom.dispose()
+        this.bound = []
         this.elements = null
     }
 
-    /* ───────────────────────── frame ───────────────────────── */
+    /* ───────────────────────── drawing ───────────────────────── */
 
-    protected step() {
-        // every motion is a channel
-    }
-
-    protected moving(time: number): boolean {
-        return !this.progress.settledAt(time) || !this.shown.settledAt(time)
-    }
-
-    protected draw(time: number) {
-        this.drawSheet(time)
-    }
-
-    protected override sheet(time: number): Sheet {
-        const el = this.elements
-        const measure = this.measure
-        const layout = this.layoutCache
-        if (!el || !measure || !layout) return []
-        const p = this.progress.valueAt(time)
-        const pose = poseAt(p, measure.cell, layout.box)
-        const fades = fadesAt(p)
-        const shown = this.shown.valueAt(time)
-        const dim = fades.dim * shown
-        const labels = fades.labels.toFixed(3)
-        return [
-            {
-                element: el.surface,
-                style: {
-                    transform: `translate3d(${pose.x + this.origin.x}px, ${pose.y + this.origin.y}px, 0) scale(${pose.scale})`,
-                    borderRadius: `${pose.radius}px`,
-                    opacity: shown >= 0.999 ? '' : shown.toFixed(3),
+    /** Draws the folder on its elements, once both they and its geometry are known. */
+    private bind() {
+        const { elements: el, zoom } = this
+        if (!el || !this.measure) return
+        this.bound = [
+            zoom.bind(el.surface, ({ progress, shown }) => {
+                const { x, y, scale, radius } = poseAt(
+                    progress,
+                    this.measure!.cell,
+                    this.layoutCache!.box
+                )
+                return {
+                    transform: `translate3d(${x + this.origin.x}px, ${y + this.origin.y}px, 0) scale(${scale})`,
+                    borderRadius: `${radius}px`,
+                    opacity: shown >= 0.999 ? undefined : shown.toFixed(3),
                     visibility: 'visible',
-                },
-            },
-            { element: el.title, style: { opacity: fades.title.toFixed(3) } },
-            ...el.labels.map((element) => ({
-                element,
-                style: { opacity: labels },
+                }
+            }),
+            zoom.bind(el.title, ({ progress }) => ({
+                opacity: fadesAt(progress).title.toFixed(3),
             })),
-            {
-                element: el.dim,
-                style: {
+            ...el.labels.map((label) =>
+                zoom.bind(label, ({ progress }) => ({
+                    opacity: fadesAt(progress).labels.toFixed(3),
+                }))
+            ),
+            zoom.bind(el.dim, ({ progress, shown }) => {
+                const dim = fadesAt(progress).dim * shown
+                return {
                     opacity: dim.toFixed(3),
                     visibility: dim > 0 ? 'visible' : 'hidden',
-                },
-            },
-            {
-                element: el.caption,
-                style: { opacity: fades.caption.toFixed(3) },
-            },
+                }
+            }),
+            zoom.bind(el.caption, ({ progress }) => ({
+                opacity: fadesAt(progress).caption.toFixed(3),
+            })),
         ]
     }
 }

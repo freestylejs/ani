@@ -50,7 +50,7 @@ const f = (v: number) => Number(v.toFixed(2))
  *
  * Every answer has one shape, `M0 a A r r 0 0 0 b c H d A r r 0 0 0 e f V h
  * H0 Z` (an arc of radius 0 or of zero length where a side has none), so the
- * browser interpolates it between two frames of a native run (C-5.8). Where
+ * browser goes from one to the next when it plays it by itself. Where
  * nothing of `rear` is covered, or the front card does not span it side to
  * side (swiped aside, or still growing in), the path is the whole card and
  * `covered` is false.

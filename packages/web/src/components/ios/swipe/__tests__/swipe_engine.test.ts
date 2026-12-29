@@ -2,7 +2,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
-import { stateOf } from '../../motion'
 import { type SwipeRowElements, SwipeRowEngine } from '../swipe_engine'
 import {
     ACTION_WIDTH,
@@ -125,6 +124,12 @@ function setup(destructive = true) {
     return { mc, engine, el, drawn, shown }
 }
 
+/** The content's place and speed now. */
+const stateOf = ({ offset, velocity }: SwipeRowEngine) => ({
+    value: offset,
+    velocity,
+})
+
 afterEach(() => vi.restoreAllMocks())
 
 describe('SwipeRowEngine', () => {
@@ -147,7 +152,7 @@ describe('SwipeRowEngine', () => {
         const decision = engine.release(-400)
         expect(decision).toEqual({ kind: 'open', side: 'trailing' })
         // at the release instant the content moves on at the finger's speed
-        expect(engine.x.velocityAt(engine.now)).toBe(-400)
+        expect(engine.velocity).toBe(-400)
         mc.frame(16)
         expect(drawn()).toBeLessThan(-120)
         mc.frames(90, 16)
@@ -197,28 +202,28 @@ describe('SwipeRowEngine', () => {
         const { mc, engine } = setup()
         engine.open('trailing')
         mc.frames(4, 16)
-        const before = stateOf(engine.x, engine.now)
+        const before = stateOf(engine)
         expect(before.velocity).toBeLessThan(-100)
         engine.close()
-        const after = stateOf(engine.x, engine.now)
+        const after = stateOf(engine)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         mc.frame(16)
         expect(engine.offset).toBeLessThan(before.value)
         // the opposite side, and a performed action, from a moving row
         mc.frames(3, 16)
-        const moving = stateOf(engine.x, engine.now)
+        const moving = stateOf(engine)
         engine.open('leading')
-        expect(engine.x.velocityAt(engine.now)).toBeCloseTo(moving.velocity, 6)
+        expect(engine.velocity).toBeCloseTo(moving.velocity, 6)
         mc.frames(3, 16)
-        const opening = stateOf(engine.x, engine.now)
+        const opening = stateOf(engine)
         engine.perform('leading')
-        expect(engine.x.velocityAt(engine.now)).toBeCloseTo(opening.velocity, 6)
+        expect(engine.velocity).toBeCloseTo(opening.velocity, 6)
         // a release keeps the finger's velocity, zero included
         engine.grab()
         engine.drag(-40)
         engine.release(0)
-        expect(engine.x.velocityAt(engine.now)).toBe(0)
+        expect(engine.velocity).toBe(0)
         engine.dispose()
     })
 
@@ -259,10 +264,10 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
         mc.frames(60, 16)
         engine.close()
         mc.frames(4, 16)
-        const before = stateOf(engine.x, engine.now)
+        const before = stateOf(engine)
         expect(before.velocity).toBeGreaterThan(100)
         engine.perform('trailing')
-        const after = stateOf(engine.x, engine.now)
+        const after = stateOf(engine)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         // a frame on it is still moving right, then the spring takes it off
@@ -284,10 +289,10 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
         mc.frames(60, 16)
         engine.close()
         mc.frames(4, 16)
-        const before = stateOf(engine.x, engine.now)
+        const before = stateOf(engine)
         expect(before.velocity).toBeLessThan(-100)
         engine.perform('leading')
-        const after = stateOf(engine.x, engine.now)
+        const after = stateOf(engine)
         expect(after.value).toBeCloseTo(before.value, 9)
         expect(after.velocity).toBeCloseTo(before.velocity, 6)
         mc.frames(120, 16)
@@ -305,7 +310,7 @@ describe('SwipeRowEngine destructive departures (N4-J-003)', () => {
             kind: 'perform',
             side: 'trailing',
         })
-        expect(stateOf(engine.x, engine.now)).toEqual({
+        expect(stateOf(engine)).toEqual({
             value: -WIDTH * 0.9,
             velocity,
         })

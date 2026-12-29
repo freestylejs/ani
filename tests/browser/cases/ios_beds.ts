@@ -63,7 +63,7 @@ import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shar
 import { macrotask, microtasks } from './layout_frames'
 import { boxGap, drawnBitmap, drawnCard, uncovered } from './store_frames'
 
-/** The closed form of a SwiftUI spring: what the beds' channels evaluate. */
+/** The closed form of a SwiftUI spring: what the beds' values follow. */
 const physicalOf = ({ response, dampingFraction }: SwiftSpring) =>
     physics.spring({ duration: response, bounce: bounceOf(dampingFraction) })
 

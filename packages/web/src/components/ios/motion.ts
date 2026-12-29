@@ -1,16 +1,11 @@
-import {
-    type Channel,
-    type ChannelMotion,
-    type ChannelState,
-    JUMP,
-} from '@freestylejs/ani-core/engine'
+import { ani, type Clock, type Transition } from '@freestylejs/ani-core'
 
 /**
  * The beds' motion vocabulary: SwiftUI's spring, in which the islandcn tables
  * and the UIKit references are written. It maps onto Ani's one spring
- * vocabulary (`{ duration, bounce }`, core ARCHITECTURE C-3.1) by the docs
- * table: `response` is `duration`, `dampingFraction ζ` is `bounce = 1 − ζ` up
- * to critical damping and `1/ζ − 1` past it. Design data, not a library input.
+ * (`ani.spring({ duration, bounce })`) by the docs table: `response` is
+ * `duration`, `dampingFraction ζ` is `bounce = 1 − ζ` up to critical damping
+ * and `1/ζ − 1` past it. Design data, not a library input.
  */
 
 /** SwiftUI `.spring(response:dampingFraction:)`: `response` is the undamped period (s). */
@@ -32,36 +27,25 @@ export function bounceOf(dampingFraction: number): number {
     return dampingFraction <= 1 ? 1 - dampingFraction : 1 / dampingFraction - 1
 }
 
-/** A channel motion on a SwiftUI spring, after `delay` seconds; a zero response lands at once. */
-export function swiftSpring(config: SwiftSpring, delay = 0): ChannelMotion {
-    if (config.response <= 0) return JUMP
-    return {
-        kind: 'spring',
-        spring: {
-            duration: config.response,
-            bounce: bounceOf(config.dampingFraction),
-        },
-        delay,
-    }
-}
+/** A SwiftUI spring as a way of moving. */
+export const swift = (config: SwiftSpring): Transition =>
+    ani.spring({
+        duration: config.response,
+        bounce: bounceOf(config.dampingFraction),
+    })
 
-/** A channel's value and velocity at `time` (a release or a fold reads both). */
-export function stateOf(c: Channel, time: number): ChannelState {
-    return { value: c.valueAt(time), velocity: c.velocityAt(time) }
-}
+/** What takes a spring's place under reduced motion: there after `duration` s, with no overshoot. */
+export const eased = (duration: number): Transition =>
+    ani.curve({ duration, ease: smootherstep })
+
+const smootherstep = (u: number): number => u * u * u * (u * (6 * u - 15) + 10)
 
 /**
- * Heads `c` for `to` at `at`: from `from` when a change folds a state in (a
- * swell, a release), else from the drawn state (a command). The beds' fold is
- * optional; the two cases are core's `launch` and `retarget`.
+ * Who draws a bed: the browser by itself, wherever the clock's time is the
+ * page's. A clock of a test, one that is paused or runs at another speed
+ * draws every frame itself. It is asked once, when the bed is made.
  */
-export function headFor(
-    c: Channel,
-    to: number,
-    at: number,
-    motion: ChannelMotion,
-    from: ChannelState | undefined
-): void {
-    if (from) c.launch(to, at, motion, from)
-    else c.retarget(to, at, motion)
-}
+export const engineOf = (clock: Clock) =>
+    clock.onDocumentTimeline && typeof KeyframeEffect === 'function'
+        ? ani.browser
+        : undefined

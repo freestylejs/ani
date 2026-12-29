@@ -1,12 +1,5 @@
-import type { Clock } from '@freestylejs/ani-core'
-import type { Sheet, SheetEntry } from '@freestylejs/ani-core/engine'
-import {
-    type ChannelMotion,
-    channel,
-    FrameEngine,
-    JUMP,
-} from '@freestylejs/ani-core/engine'
-import { type SwiftSpring, swiftSpring } from '../motion'
+import { ani, type Clock } from '@freestylejs/ani-core'
+import { eased, engineOf, type SwiftSpring, swift } from '../motion'
 import {
     armed,
     dragOffset,
@@ -20,15 +13,15 @@ import {
 } from './swipe_geometry'
 
 /**
- * One swipe-actions row on Ani's clock: the content's offset (`x`) and each
- * side's full-swipe expansion are closed-form spring channels, so a catch, a
- * retarget or a release keeps value and velocity, and a manual clock replays
- * exactly. The engine is the only writer of what it moves (the content's
- * transform, each side's clip and its actions' transforms), as one sheet: a
- * release or a command plays it on the browser's animation engine (the
- * content and the actions on the compositor, the clips on the main thread's
- * animation engine), a finger draws it frame by frame. It reads no layout in
- * a frame (the row's width is given by `resize`).
+ * One swipe-actions row: the content's offset (`x`) and each side's full-swipe
+ * expansion are one `ani.value`, so a catch, a command or a release keeps
+ * value and velocity, and a manual clock replays exactly. Everything drawn is
+ * a function of those three numbers, bound to the element it moves (the
+ * content's transform, each side's clip and its actions' transforms). A
+ * release or a command plays in the browser by itself (the content and the
+ * actions on the compositor, apart from the clips); a finger draws it frame
+ * by frame. It reads no layout in a frame (the row's width is given by
+ * `resize`).
  */
 
 export interface SwipeRowElements {
@@ -51,7 +44,7 @@ export interface SwipeSideOptions {
 }
 
 export interface SwipeRowOptions {
-    /** Default `defaultClock` (FrameEngine). */
+    /** Default `ani.clock`. */
     readonly clock?: Clock | undefined
     /** The side whose actions show changed (drawn, not targeted). */
     readonly onShown?: ((side: SwipeSide | null) => void) | undefined
@@ -63,21 +56,19 @@ const SNAP: SwiftSpring = { response: 0.38, dampingFraction: 0.92 }
 const FLY: SwiftSpring = { response: 0.3, dampingFraction: 1 }
 /** The outermost action growing over the others when the full swipe arms. */
 const EXPAND: SwiftSpring = { response: 0.26, dampingFraction: 0.86 }
-const REDUCED: ChannelMotion = { kind: 'tween', duration: 0.2 }
+const REDUCED = eased(0.2)
 
-export class SwipeRowEngine extends FrameEngine {
-    /** The content's offset (px): positive shows the leading actions. */
-    readonly x = channel(0, { position: 0.05, speed: 2 })
-    private readonly expansion = {
-        leading: channel(0, { position: 0.002, speed: 0.02 }),
-        trailing: channel(0, { position: 0.002, speed: 0.02 }),
-    }
+const UNIT = { position: 0.002, speed: 0.02 }
+
+export class SwipeRowEngine {
+    private readonly clock: Clock
+    /** Whether the browser plays what no finger holds. */
+    private readonly native: boolean
+    /** The content's offset (px, positive shows the leading actions) and each side's expansion. */
+    private readonly row
     private elements: SwipeRowElements | null = null
-    /** Each action's label, read once at attach. */
-    private labels: {
-        leading: (HTMLElement | null)[]
-        trailing: (HTMLElement | null)[]
-    } = { leading: [], trailing: [] }
+    /** Undoes what `attach` bound. */
+    private bound: (() => void)[] = []
     private width = 0
     private sides: Record<SwipeSide, SwipeSideOptions> = {
         leading: { count: 0, fullSwipe: false, destructive: false },
@@ -86,10 +77,33 @@ export class SwipeRowEngine extends FrameEngine {
     /** Where the finger caught the content, while a drag holds it. */
     private grabbed: number | null = null
     private isArmed = false
+    private performing = false
     private shown: SwipeSide | null = null
 
     constructor(private readonly options: SwipeRowOptions) {
-        super(options.clock)
+        this.clock = options.clock ?? ani.clock
+        const engine = engineOf(this.clock)
+        this.native = engine !== undefined
+        this.row = ani.value(
+            { x: 0, leading: 0, trailing: 0 },
+            {
+                engine,
+                clock: this.clock,
+                // it moves on a short ease then
+                reducedMotion: 'ignore',
+                tolerance: {
+                    x: { position: 0.05, speed: 2 },
+                    leading: UNIT,
+                    trailing: UNIT,
+                },
+            }
+        )
+        this.row.onUpdate(({ value, status }) => {
+            // no frame of a run is told: it showed its side when it left
+            if (this.native && status === 'PLAYING' && this.grabbed === null)
+                return
+            this.showAt(value.x)
+        })
     }
 
     private get spec(): SwipeSpec {
@@ -102,33 +116,37 @@ export class SwipeRowEngine extends FrameEngine {
 
     /** The drawn offset now (px). */
     get offset(): number {
-        return this.x.valueAt(this.now)
+        return this.row.value.x
+    }
+
+    /** How fast the content moves now (px/s). */
+    get velocity(): number {
+        return this.row.velocity.x
     }
 
     /** The side the content rests open on, or heads for (`null`: closed). */
     get target(): SwipeSide | null {
-        return sideOf(this.x.target)
+        return sideOf(this.row.target.x)
     }
 
     attach(elements: SwipeRowElements) {
+        this.detach()
         this.elements = elements
-        const label = (action: HTMLElement) =>
-            action.querySelector<HTMLElement>('[data-swipe-label]')
-        this.labels = {
-            leading: elements.leadingActions.map(label),
-            trailing: elements.trailingActions.map(label),
-        }
         this.shown = null
-        elements.leadingActions.forEach((action, index) => {
-            action.style.zIndex = String(index + 1)
-        })
-        elements.trailingActions.forEach((action, index) => {
-            action.style.zIndex = String(index + 1)
-        })
-        this.redraw()
+        const { row } = this
+        this.bound = [
+            row.bind(elements.content, ({ x }) => ({
+                transform: `translate3d(${x}px, 0, 0)`,
+            })),
+        ]
+        this.bindSide('leading', elements.leading, elements.leadingActions)
+        this.bindSide('trailing', elements.trailing, elements.trailingActions)
+        this.showAt(this.offset)
     }
 
     detach() {
+        for (const undo of this.bound) undo()
+        this.bound = []
         this.elements = null
     }
 
@@ -139,8 +157,8 @@ export class SwipeRowEngine extends FrameEngine {
         this.width = width
         // a row resting open stays open at its new open width
         if (open !== null && this.grabbed === null && !this.performing)
-            this.x.jump(openOffset(this.spec, open))
-        this.redraw()
+            this.row.set({ x: openOffset(this.spec, open) })
+        this.row.redraw()
     }
 
     configure(leading: SwipeSideOptions, trailing: SwipeSideOptions) {
@@ -153,24 +171,17 @@ export class SwipeRowEngine extends FrameEngine {
 
     /** The finger took the row: the content stops where it is drawn. */
     grab() {
-        // the finger takes the motion off the compositor where it is drawn
-        this.holdNative()
-        const time = this.now
-        const x = this.x.valueAt(time)
-        this.x.jump(x)
-        this.grabbed = x
+        this.grabbed = this.offset
         this.performing = false
-        this.wake()
+        this.row.set({ x: this.grabbed })
     }
 
     /** `travel`: px from where the drag began. */
     drag(travel: number) {
         if (this.grabbed === null) return
         const x = dragOffset(this.spec, this.grabbed, travel)
-        this.x.jump(x)
+        this.row.set({ x })
         this.arm(armed(this.spec, x, this.isArmed), sideOf(x))
-        this.draw(this.now)
-        this.wake()
     }
 
     /**
@@ -180,7 +191,9 @@ export class SwipeRowEngine extends FrameEngine {
     release(velocity: number): SwipeRelease {
         if (this.grabbed === null) return { kind: 'close' }
         this.grabbed = null
-        const x = this.x.valueAt(this.now)
+        const x = this.offset
+        // it leaves from here and now, however long the finger rested here
+        this.row.set({ x })
         const decision = releaseOf(this.spec, x, velocity, this.isArmed)
         if (decision.kind === 'perform') this.perform(decision.side, velocity)
         else if (decision.kind === 'open')
@@ -191,7 +204,6 @@ export class SwipeRowEngine extends FrameEngine {
 
     /** A drag that ended without a decision (a cancelled Pan): closed. */
     cancelDrag() {
-        this.grabbed = null
         this.close()
     }
 
@@ -205,15 +217,13 @@ export class SwipeRowEngine extends FrameEngine {
     open(side: SwipeSide) {
         if (this.sides[side].count === 0) return
         this.grabbed = null
-        this.settle(openOffset(this.spec, side), this.x.velocityAt(this.now))
+        this.settle(openOffset(this.spec, side))
     }
 
     close() {
         this.grabbed = null
-        this.settle(0, this.x.velocityAt(this.now))
+        this.settle(0)
     }
-
-    private performing = false
 
     /** A destructive action was performed: the content is off the row (or leaving it). */
     get isPerforming(): boolean {
@@ -225,97 +235,62 @@ export class SwipeRowEngine extends FrameEngine {
      * it covers the reveal; a destructive one carries the content off the
      * row and stays, any other returns the content to rest.
      */
-    perform(side: SwipeSide, velocity = this.x.velocityAt(this.now)) {
+    perform(side: SwipeSide, velocity?: number) {
         this.grabbed = null
         this.arm(true, side)
-        const sign = side === 'leading' ? 1 : -1
         if (this.sides[side].destructive) {
             this.performing = true
-            const time = this.now
-            this.x.launch(
-                sign * this.width,
-                time,
-                this.reduced ? REDUCED : swiftSpring(FLY),
-                // as given: a command's own velocity (even one still heading
-                // the other way turns on the spring), or the finger's
-                { value: this.x.valueAt(time), velocity }
-            )
-            this.play()
+            // as given: a command's own velocity (even one still heading the
+            // other way turns on the spring), or the finger's
+            this.go((side === 'leading' ? 1 : -1) * this.width, FLY, velocity)
             return
         }
         this.settle(0, velocity)
     }
 
-    override dispose() {
-        super.dispose()
+    /** Nothing moves after it: the row stays as it is drawn. */
+    dispose() {
+        this.row.dispose()
+        this.bound = []
         this.elements = null
     }
 
     /* ───────────────────────── motion ───────────────────────── */
 
-    private settle(to: number, velocity: number) {
-        const time = this.now
+    private settle(to: number, velocity?: number) {
         this.performing = false
-        this.x.launch(to, time, this.reduced ? REDUCED : swiftSpring(SNAP), {
-            value: this.x.valueAt(time),
-            velocity,
-        })
         if (to === 0) this.arm(false, null)
-        this.play()
+        this.go(to, SNAP, velocity)
     }
 
-    /** Plays the motion to its end, natively where the clock allows (C-5.8). */
-    private play() {
-        const until = Math.max(
-            this.now,
-            this.x.settlesAt,
-            this.expansion.leading.settlesAt,
-            this.expansion.trailing.settlesAt
+    /** `velocity`: the finger's; without one the content keeps its own. */
+    private go(x: number, spring: SwiftSpring, velocity?: number) {
+        this.row.to(
+            { x },
+            {
+                transition: this.clock.reducedMotion ? REDUCED : swift(spring),
+                velocity: velocity === undefined ? undefined : { x: velocity },
+            }
         )
-        this.draw(this.now)
-        // a native run draws no frame: the side it opens shows from its start
-        if (this.playNative(until)) {
-            const side = sideOf(this.x.target)
-            if (side !== null) this.show(side)
-        }
-    }
-
-    /** Draws a change of width or elements now; a playing run is baked again. */
-    private redraw() {
-        if (this.nativePlaying) this.play()
-        else this.draw(this.now)
+        // a run draws no frame: the side it opens shows from its start
+        const side = sideOf(x)
+        if (this.native && side !== null) this.show(side)
     }
 
     /** Arms (or disarms) the full swipe of `side`; the other side disarms. */
     private arm(on: boolean, side: SwipeSide | null) {
-        const time = this.now
-        const motion = this.reduced ? JUMP : swiftSpring(EXPAND)
         for (const name of ['leading', 'trailing'] as const) {
             const to = on && name === side ? 1 : 0
-            if (this.expansion[name].target !== to)
-                this.expansion[name].retarget(to, time, motion)
+            if (this.row.target[name] === to) continue
+            if (this.clock.reducedMotion) this.row.set({ [name]: to })
+            else this.row.to({ [name]: to }, swift(EXPAND))
         }
         this.isArmed = on && side !== null
     }
 
-    /* ───────────────────────── frame ───────────────────────── */
+    /* ───────────────────────── drawing ───────────────────────── */
 
-    protected step() {
-        // nothing to account per frame: every motion is a channel
-    }
-
-    protected moving(time: number): boolean {
-        return (
-            !this.x.settledAt(time) ||
-            !this.expansion.leading.settledAt(time) ||
-            !this.expansion.trailing.settledAt(time)
-        )
-    }
-
-    protected draw(time: number) {
-        if (!this.elements) return
-        this.drawSheet(time)
-        const x = this.x.valueAt(time)
+    private showAt(x: number) {
         this.show(x > 0.5 ? 'leading' : x < -0.5 ? 'trailing' : null)
     }
 
@@ -333,85 +308,54 @@ export class SwipeRowEngine extends FrameEngine {
         this.options.onShown?.(shown)
     }
 
-    protected override sheet(time: number): Sheet {
-        const el = this.elements
-        if (!el) return []
-        const x = this.x.valueAt(time)
-        const width = this.width
-        const sheet: SheetEntry[] = [
-            {
-                element: el.content,
-                style: { transform: `translate3d(${x}px, 0, 0)` },
-            },
-        ]
-        this.side(
-            sheet,
-            el.leading,
-            el.leadingActions,
-            this.labels.leading,
-            Math.max(0, x),
-            this.expansion.leading.valueAt(time),
-            width,
-            1
-        )
-        this.side(
-            sheet,
-            el.trailing,
-            el.trailingActions,
-            this.labels.trailing,
-            Math.max(0, -x),
-            this.expansion.trailing.valueAt(time),
-            width,
-            -1
-        )
-        return sheet
-    }
-
     /**
      * One side: its box (the row's width) is clipped to the reveal, and each
      * action, as wide as the row and extending outward, starts at its slot,
-     * the outer ones over the inner ones. `sign` 1 is the leading side (its
-     * inner edge is the reveal's right), -1 the trailing one.
+     * the outer ones over the inner ones. The leading side's inner edge is
+     * the reveal's right, the trailing one's its left.
      */
-    private side(
-        sheet: SheetEntry[],
+    private bindSide(
+        side: SwipeSide,
         box: HTMLElement,
-        actions: readonly HTMLElement[],
-        labels: readonly (HTMLElement | null)[],
-        reveal: number,
-        expansion: number,
-        width: number,
-        sign: 1 | -1
+        actions: readonly HTMLElement[]
     ) {
-        const hidden = Math.max(0, width - reveal)
-        sheet.push({
-            element: box,
-            style: {
-                clipPath:
-                    sign > 0
+        const { row, bound } = this
+        const leading = side === 'leading'
+        const reveal = (x: number) => Math.max(0, leading ? x : -x)
+        bound.push(
+            row.bind(box, ({ x }) => {
+                const hidden = Math.max(0, this.width - reveal(x))
+                return {
+                    clipPath: leading
                         ? `inset(0 ${hidden}px 0 0)`
                         : `inset(0 0 0 ${hidden}px)`,
-            },
-        })
-        const slots = slotsOf(actions.length, reveal, expansion)
-        actions.forEach((action, index) => {
-            const slot = slots[index]!
-            const left =
-                sign > 0
-                    ? reveal - slot.start - width
-                    : width - reveal + slot.start
-            sheet.push({
-                element: action,
-                style: { transform: `translate3d(${left}px, 0, 0)` },
+                }
             })
-            const label = labels[index]
-            if (label)
-                sheet.push({
-                    element: label,
-                    style: {
-                        transform: `translate3d(${sign > 0 ? -slot.label : slot.label}px, 0, 0)`,
-                    },
+        )
+        actions.forEach((action, index) => {
+            const slot = (value: { x: number } & Record<SwipeSide, number>) =>
+                slotsOf(actions.length, reveal(value.x), value[side])[index]!
+            action.style.zIndex = String(index + 1)
+            bound.push(
+                row.bind(action, (value) => {
+                    const { start } = slot(value)
+                    const left = leading
+                        ? reveal(value.x) - start - this.width
+                        : this.width - reveal(value.x) + start
+                    return { transform: `translate3d(${left}px, 0, 0)` }
                 })
+            )
+            const label =
+                action.querySelector<HTMLElement>('[data-swipe-label]')
+            if (!label) return
+            bound.push(
+                row.bind(label, (value) => {
+                    const at = slot(value).label
+                    return {
+                        transform: `translate3d(${leading ? -at : at}px, 0, 0)`,
+                    }
+                })
+            )
         })
     }
 }

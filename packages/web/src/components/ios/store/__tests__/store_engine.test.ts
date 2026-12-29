@@ -81,9 +81,16 @@ const near = (
 const opacity = (el: HTMLElement) =>
     el.style.opacity === '' ? 1 : Number(el.style.opacity)
 
-function run(seconds: number, each?: () => void) {
+/** Lets the promises that are due settle. */
+async function told() {
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+
+async function run(seconds: number, each?: () => void) {
     for (let i = 0; i < Math.round(seconds * 120); i++) {
         manual.frame(1000 / 120)
+        // whoever waits for an end is told before the frame is shown
+        await told()
         each?.()
     }
 }
@@ -162,11 +169,11 @@ describe('StoreEngine open', () => {
         expect(laid.w * m.scale).toBeCloseTo(want.w, 6)
     })
 
-    it('grows on a spring, never scaling the text, and lands on the article with nothing written', () => {
+    it('grows on a spring, never scaling the text, and lands on the article with nothing written', async () => {
         engine.open('a', surface, PHOTO)
         const widths: number[] = []
         let scaled = 1
-        run(1.4, () => {
+        await run(1.4, () => {
             const d = drawn()
             widths.push(d.w)
             // The text is scaled only by the overshoot past the article's own
@@ -191,9 +198,9 @@ describe('StoreEngine open', () => {
         expect(manual.clock.size).toBe(0)
     })
 
-    it('a pressed card opens from where it is drawn, pressed', () => {
+    it('a pressed card opens from where it is drawn, pressed', async () => {
         engine.press('a')
-        run(0.5)
+        await run(0.5)
         expect(card.style.transform).toBe(`scale(${STORE.press.toFixed(4)})`)
         const pressed = card.getBoundingClientRect()
         engine.open('a', surface, PHOTO)
@@ -210,16 +217,16 @@ describe('StoreEngine open', () => {
 })
 
 describe('StoreEngine close', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         engine.open('a', surface, PHOTO)
-        run(1.5)
+        await run(1.5)
     })
 
-    it('closes back into the card from where it is drawn, then shows the card in the same frame', () => {
+    it('closes back into the card from where it is drawn, then shows the card in the same frame', async () => {
         engine.close()
         near(drawn(), { ...ARTICLE, h: VIEW.h - ARTICLE.y }, 0.02)
         let landed = false
-        run(1.5, () => {
+        await run(1.5, () => {
             if (!closed.length) {
                 expect(card.style.visibility).toBe('hidden')
                 return
@@ -237,7 +244,7 @@ describe('StoreEngine close', () => {
         expect(manual.clock.size).toBe(0)
     })
 
-    it('a scrolled article goes back to its top without a jump', () => {
+    it('a scrolled article goes back to its top without a jump', async () => {
         // Scrolled by 300: rows 260… show from the view's top (the article's
         // top was at 40), down to the view's bottom.
         surface.scroller.scrollTop = 300
@@ -252,11 +259,11 @@ describe('StoreEngine close', () => {
         )
         near(drawn(), { x: ARTICLE.x, y: VIEW.y, w: ARTICLE.w, h: VIEW.h })
         // The top row then runs back to the hero as it flies home.
-        run(1.5)
+        await run(1.5)
         expect(closed).toEqual(['a'])
     })
 
-    it('reversed mid-open, every frame channel keeps its velocity', () => {
+    it('reversed mid-open, every frame channel keeps its velocity', async () => {
         engine.dispose()
         const own = new StoreEngine({
             clock: manual.clock,
@@ -272,7 +279,7 @@ describe('StoreEngine close', () => {
             const bottom = Math.min(VIEW.y + VIEW.h, d.y + d.h)
             return { x: d.x, y: d.y, w: d.w, h: bottom - d.y }
         }
-        run(0.1)
+        await run(0.1)
         const a = seen()
         manual.frame(1000 / 120)
         const b = seen()
@@ -289,13 +296,13 @@ describe('StoreEngine close', () => {
         own.dispose()
     })
 
-    it('reopened while closing, it turns around from where it is drawn', () => {
+    it('reopened while closing, it turns around from where it is drawn', async () => {
         engine.close()
-        run(0.12)
+        await run(0.12)
         const at = drawn()
         engine.open('a', surface, PHOTO)
         near(drawn(), at, 0.02)
-        run(1.5)
+        await run(1.5)
         expect(closed).toEqual([])
         expect(engine.state).toBe('open')
         expect(surface.surface.style.clipPath).toBe('')
@@ -307,14 +314,14 @@ describe('StoreEngine pull to dismiss', () => {
         engine.open('a', surface, PHOTO)
     })
 
-    it('a touch catches the opening article where it is drawn: no jump, then the pull moves it from there (mutation: refuse-while-moving)', () => {
-        run(0.1)
+    it('a touch catches the opening article where it is drawn: no jump, then the pull moves it from there (mutation: refuse-while-moving)', async () => {
+        await run(0.1)
         const at = drawn()
         const press = engine.hold()
         expect(press).not.toBeNull()
         // caught: it stops where it is drawn
         near(drawn(), at, 0.02)
-        run(0.2)
+        await run(0.2)
         near(drawn(), at, 0.02)
         // the first move is a move, not a jump to the pull's frame at rest
         press!.hold.move(1)
@@ -324,7 +331,7 @@ describe('StoreEngine pull to dismiss', () => {
         press!.hold.move(60)
         expect(drawn().k).toBeLessThan(at.k)
         expect(press!.hold.land(0, 0, 60)).toBe(0)
-        run(1.5)
+        await run(1.5)
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
         )
@@ -332,12 +339,12 @@ describe('StoreEngine pull to dismiss', () => {
         expect(dismissed).toEqual([])
     })
 
-    it('a touch catches a short pull springing back, and its flick dismisses with the velocity', () => {
-        run(1.5)
+    it('a touch catches a short pull springing back, and its flick dismisses with the velocity', async () => {
+        await run(1.5)
         const pull = engine.hold()!
         pull.hold.move(80)
         pull.hold.land(0, 0, 80)
-        run(0.05)
+        await run(0.05)
         const moving = drawn()
         const again = engine.hold()
         expect(again).not.toBeNull()
@@ -346,37 +353,37 @@ describe('StoreEngine pull to dismiss', () => {
         expect(again!.hold.land(1, 900, 150)).toBe(STORE.dismiss)
         expect(engine.state).toBe('closing')
         expect(dismissed).toEqual(['a'])
-        run(1.5)
+        await run(1.5)
         expect(closed).toEqual(['a'])
     })
 
-    it('a touch catches the closing article: held, it never finishes; a lift without a drag lets it close', () => {
-        run(1.5)
+    it('a touch catches the closing article: held, it never finishes; a lift without a drag lets it close', async () => {
+        await run(1.5)
         engine.close()
-        run(0.1)
+        await run(0.1)
         const at = drawn()
         const press = engine.hold()!
-        run(0.5)
+        await run(0.5)
         // under the finger, the close neither moves nor ends
         near(drawn(), at, 0.02)
         expect(engine.state).toBe('closing')
         expect(closed).toEqual([])
         press.hold.cancel()
-        run(1.5)
+        await run(1.5)
         expect(closed).toEqual(['a'])
         expect(reopened).toEqual([])
     })
 
-    it('a closing article caught and landed open is open again, and the selection is told (mutation: reopen-silent)', () => {
-        run(1.5)
+    it('a closing article caught and landed open is open again, and the selection is told (mutation: reopen-silent)', async () => {
+        await run(1.5)
         engine.close()
-        run(0.1)
+        await run(0.1)
         const press = engine.hold()!
         press.hold.move(30)
         expect(press.hold.land(0, 0, 30)).toBe(0)
         expect(engine.state).toBe('open')
         expect(reopened).toEqual(['a'])
-        run(1.5)
+        await run(1.5)
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
         )
@@ -384,8 +391,8 @@ describe('StoreEngine pull to dismiss', () => {
         expect(closed).toEqual([])
     })
 
-    it('a pull scales the card at once; released short it springs back', () => {
-        run(1.5)
+    it('a pull scales the card at once; released short it springs back', async () => {
+        await run(1.5)
         const press = engine.hold()!
         expect(press.detents).toEqual([0, STORE.dismiss])
         press.hold.move(80)
@@ -407,7 +414,7 @@ describe('StoreEngine pull to dismiss', () => {
         near(drawn(), want, 0.05)
         expect(drawn().k).toBeLessThan(1)
         expect(press.hold.land(0, 0, 80)).toBe(0)
-        run(1.2)
+        await run(1.2)
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
         )
@@ -415,9 +422,9 @@ describe('StoreEngine pull to dismiss', () => {
         expect(engine.state).toBe('open')
     })
 
-    it('released past the detent it closes with the release velocity, and the selection is told once', () => {
+    it('released past the detent it closes with the release velocity, and the selection is told once', async () => {
         /** The first frame's scale change after a release at `velocity` (a fresh engine each). */
-        const firstStep = (velocity: number) => {
+        const firstStep = async (velocity: number) => {
             const own = new StoreEngine({
                 clock: manual.clock,
                 onClosed: (id) => closed.push(id),
@@ -426,7 +433,7 @@ describe('StoreEngine pull to dismiss', () => {
             })
             own.card('a', card)
             own.open('a', surface, PHOTO)
-            run(1.5)
+            await run(1.5)
             const press = own.hold()!
             press.hold.move(150)
             const k0 = drawn().k
@@ -434,15 +441,15 @@ describe('StoreEngine pull to dismiss', () => {
             expect(own.state).toBe('closing')
             manual.frame(1000 / 120)
             const dk = drawn().k - k0
-            run(1.5)
+            await run(1.5)
             own.dispose()
             return dk
         }
         engine.dispose()
         closed = []
         dismissed = []
-        const still = firstStep(0)
-        const flung = firstStep(900)
+        const still = await firstStep(0)
+        const flung = await firstStep(900)
         // The finger's velocity carries on: pulled down faster, the card keeps
         // shrinking in the first frame instead of starting from rest.
         expect(flung).toBeLessThan(still - 0.002)
@@ -450,11 +457,11 @@ describe('StoreEngine pull to dismiss', () => {
         expect(dismissed).toEqual(['a', 'a'])
     })
 
-    it('a press that ends without a drag gives it back', () => {
-        run(1.5)
+    it('a press that ends without a drag gives it back', async () => {
+        await run(1.5)
         const press = engine.hold()!
         press.hold.cancel()
-        run(0.5)
+        await run(0.5)
         expect(engine.state).toBe('open')
         expect(surface.surface.style.transform).toBe(
             'translate3d(0.00px,0.00px,0) scale(1.0000)'
@@ -463,7 +470,7 @@ describe('StoreEngine pull to dismiss', () => {
 })
 
 describe('StoreEngine reduced motion and lifetime', () => {
-    it('reduced motion: the article crossfades in place, and out over the card', () => {
+    it('reduced motion: the article crossfades in place, and out over the card', async () => {
         manual.setReducedMotion(true)
         engine.press('a')
         expect(card.style.transform).toBe('')
@@ -480,20 +487,20 @@ describe('StoreEngine reduced motion and lifetime', () => {
         }
         expect(fade()).toBe(0)
         expect(surface.surface.style.opacity).toBe('')
-        run(0.1)
+        await run(0.1)
         expect(fade()).toBeGreaterThan(0.2)
         expect(fade()).toBeLessThan(0.8)
         expect(surface.surface.style.opacity).toBe('')
         expect(opacity(surface.chrome)).toBeLessThanOrEqual(fade() + 0.001)
-        run(0.25)
+        await run(0.25)
         expect(fade()).toBe(1)
         engine.close()
-        run(0.1)
+        await run(0.1)
         expect(surface.surface.style.opacity).toBe('')
         expect(fade()).toBeLessThan(0.8)
         // The card shows under the fading article.
         expect(card.style.visibility).toBe('')
-        run(0.25)
+        await run(0.25)
         expect(closed).toEqual(['a'])
     })
 

@@ -187,7 +187,7 @@ function Article({
 /**
  * The App Store Today feed. A card sinks under the finger; a tap opens it the
  * way the phone does: one surface, the article, laid out at its open size,
- * grows from the card under a spring-channel frame (`store/`), its photo
+ * grows from the card, one `ani.value` on springs (`store/`), its photo
  * re-fitted every frame and its text uncovered, never stretched; nothing
  * crossfades. The open article scrolls natively and, pulled down at its top,
  * scales down and dismisses (or springs back). Close, Escape, the scrim or the
