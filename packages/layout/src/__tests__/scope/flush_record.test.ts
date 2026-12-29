@@ -474,7 +474,6 @@ describe('enforceMoverCap', () => {
             'maxNodes',
             'movers',
             'maxNodes',
-            'maxNodes',
         ])
         expect(f.warning).toHaveBeenCalledWith(
             'ANI_DEV_LAYOUT_MOVER_HEADROOM',
