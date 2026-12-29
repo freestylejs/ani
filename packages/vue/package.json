@@ -4,6 +4,13 @@
     "version": "2.0.0",
     "description": "Ani for vue.",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/vue"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },

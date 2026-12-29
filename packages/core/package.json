@@ -4,6 +4,13 @@
     "version": "2.0.0",
     "description": "Core functionality for the Ani animation library.",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/core"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },

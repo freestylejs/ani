@@ -5,6 +5,13 @@
     "description": "Ani for react.",
     "keywords": ["react", "animation"],
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/react"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },

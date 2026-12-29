@@ -128,6 +128,15 @@ pnpm --filter=@freestylejs/ani-web exec next dev --webpack
 - Property tests generate `ANI_PROPERTY_RUNS` cases (default 100, which is also what the `test` job runs; the nightly `property-nightly` job runs 500).
 - Run biome through the local binary: `node_modules/.bin/biome check --write <files>`.
 
+## Releasing
+
+A release is two pull requests' worth of work, in this order:
+
+1. **Merge the change** with its changeset. The surface and size gates read the changesets of the range, so do not run step 2 in the same squash.
+2. **Version.** On a branch from `main`, run `pnpm pkg:version`. It consumes the changesets (`changeset version`), sets every Ani peer range to the caret of the version beside it, writes gesture's `PACKAGE_VERSION`, and formats what it wrote. Open a pull request with the result, and merge it when CI is green.
+3. **Publish.** Run the `Publish` workflow on `main`: first as it is (a dry run), then with `dry_run` off. It stops while a changeset is still waiting, runs `pnpm test:ci`, and publishes with provenance, for which npm reads `repository` in each `package.json`. It needs the secret `NPM_TOKEN`, with the right to create packages in the `@freestylejs` scope.
+4. **Tag** the published commit: the workflow has no right to push tags.
+
 ## Documentation
 
 The documentation for this project is located in the `web` workspace. You can run the documentation locally by running the following command:

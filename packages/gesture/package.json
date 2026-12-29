@@ -4,6 +4,13 @@
     "version": "0.1.0",
     "description": "Pointer-gesture ownership and the release-velocity contract for Ani.",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/gesture"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },
