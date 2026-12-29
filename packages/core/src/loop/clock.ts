@@ -1,5 +1,6 @@
 import { createAniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
+import { rethrow } from '../error/rethrow'
 
 declare const __ANI_DEV__: boolean
 
@@ -51,12 +52,6 @@ export function isTimedClock(
 const QUARANTINE_AFTER = 3
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
-function rethrowAsync(error: unknown): void {
-    queueMicrotask(() => {
-        throw error
-    })
-}
-
 /**
  * Single-loop animation clock.
  *
@@ -104,9 +99,8 @@ class AnimationClock implements Clock {
     // Distinguishes the live request from cancelled / dropped ones: bumped
     // whenever a pending request is invalidated.
     #generation = 0
-    // The frame callback of `#callbackGeneration` (see `#frameCallback`).
-    #callback: (timestamp: number) => void = () => undefined
-    #callbackGeneration = -1
+    // The frame callback of the live generation (see `#frameCallback`).
+    #callback: ((timestamp: number) => void) | null = null
     #armedSource: FrameSource | null = null
     #armedAt = 0
 
@@ -366,17 +360,14 @@ class AnimationClock implements Clock {
      */
     #frameCallback(): (timestamp: number) => void {
         const generation = this.#generation
-        if (this.#callbackGeneration !== generation) {
-            this.#callbackGeneration = generation
-            this.#callback = (timestamp: number) =>
-                this.tick(generation, timestamp)
-        }
+        this.#callback ??= (timestamp) => this.tick(generation, timestamp)
         return this.#callback
     }
 
     #cancelPending(): void {
         // Invalidate the callback even if the environment cannot cancel it.
         this.#generation++
+        this.#callback = null
         const source = this.#armedSource
         const id = this.#frameId
         this.#frameId = null
@@ -387,9 +378,9 @@ class AnimationClock implements Clock {
     #report(error: unknown): void {
         try {
             if (this.#options.onError) this.#options.onError(error)
-            else rethrowAsync(error)
+            else rethrow(error)
         } catch (reportError) {
-            rethrowAsync(reportError)
+            rethrow(reportError)
         }
     }
 

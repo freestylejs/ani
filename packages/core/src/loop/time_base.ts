@@ -73,17 +73,19 @@ export class TimeBase {
      * every field is validated first, and an invalid one throws and changes
      * nothing.
      */
-    public configure(timing: ClockTimingOptions): void {
-        const lag =
-            timing.lagThreshold === undefined
-                ? this.#lagThreshold
-                : assertPositive('lagThreshold', timing.lagThreshold)
-        const max =
-            timing.maxDeltaTime === undefined
-                ? this.#maxDeltaTime
-                : assertPositive('maxDeltaTime', timing.maxDeltaTime)
+    public configure({
+        lagThreshold = this.#lagThreshold,
+        maxDeltaTime = this.#maxDeltaTime,
+    }: ClockTimingOptions): void {
+        const lag = assertPositive(
+            __ANI_DEV__ ? 'lagThreshold' : '',
+            lagThreshold
+        )
+        this.#maxDeltaTime = assertPositive(
+            __ANI_DEV__ ? 'maxDeltaTime' : '',
+            maxDeltaTime
+        )
         this.#lagThreshold = lag
-        this.#maxDeltaTime = max
     }
 
     public restart(now: number): void {

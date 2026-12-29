@@ -132,8 +132,9 @@ export function createAniError<E extends Error>(
         options
     )
     Object.defineProperties(error, {
-        code: { value: code, enumerable: false },
-        docs: { value: docsFor(code), enumerable: false },
+        // neither shows when the error is listed
+        code: { value: code },
+        docs: { value: docsFor(code) },
     })
     return error as E & { code: AniErrorCode; docs: string }
 }
