@@ -34,4 +34,4 @@ export function createMetadata(override: Metadata): Metadata {
     }
 }
 
-export const baseUrl = new URL('http://localhost:3000')
+export const baseUrl = new URL(CONFIG.siteUrl)
