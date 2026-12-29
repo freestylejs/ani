@@ -35,10 +35,7 @@ const POP_READERS: PopReaders<HTMLElement> = {
 }
 
 /** What enters and leaves by a binding, by its element. */
-const bound = /*@__PURE__*/ new WeakMap<
-    Element,
-    PresenceBinding<HTMLElement>
->()
+const bound = /*@__PURE__*/ new WeakMap<Element, PresenceBinding<HTMLElement>>()
 
 /** Whether an element around `element` leaves with it, and takes it along. */
 function carried(

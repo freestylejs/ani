@@ -41,7 +41,7 @@ describe('motions an input leads', () => {
         const first = (after: number, busy: boolean) => {
             const b = bench(),
                 row = ani.value({ x: 0 }, { clock: b.clock })
-            if (busy) b.clock.subscribe({ update() {} })
+            if (busy) b.clock.subscribe({ update: () => undefined })
             for (let i = 1; i <= 5; i++) {
                 b.run(frame / 1000, frame)
                 row.set({ x: i * frame })
