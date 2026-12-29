@@ -79,7 +79,6 @@ class AnimationClock implements Clock {
     #readQueue: ((() => void) | undefined)[] = []
     #readCount = 0
     #readRunning: ((() => void) | undefined)[] = []
-    #readRunningCount = 0
     // Subscribe time of animatables that joined while the loop was already
     // running; their first update only advances by the time since joining.
     readonly #joinedAt: Map<Animatable, number> = new Map()
@@ -198,20 +197,12 @@ class AnimationClock implements Clock {
         this.#joinedAt.clear()
         if (this.#ticking) return
         if (this.#subscribers.size === 0 && this.#readCount === 0) return
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         if (source) this.#arm(source, true)
     }
 
     public subscribe(animatable: Animatable): void {
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         // No frame source (SSR / worker without rAF): never retain.
         if (!source) return
 
@@ -236,11 +227,7 @@ class AnimationClock implements Clock {
     }
 
     public read(fn: () => void): void {
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         if (!source) return
         this.#readQueue[this.#readCount++] = fn
         this.#ensureArmed(source)
@@ -294,10 +281,9 @@ class AnimationClock implements Clock {
         this.#joinedAt.clear()
         this.#strikes.clear()
         this.#isPaused = false
-        for (let i = 0; i < this.#readCount; i++) this.#readQueue[i] = undefined
-        for (let i = 0; i < this.#readRunningCount; i++) {
-            this.#readRunning[i] = undefined
-        }
+        // in place: a tick that disposes the clock is running through one
+        this.#readQueue.fill(undefined)
+        this.#readRunning.fill(undefined)
         this.#readCount = 0
         this.#cancelPending()
         this.#armed = false
@@ -307,8 +293,13 @@ class AnimationClock implements Clock {
 
     /** Tells one that the clock let go of it. */
     #drop(subscriber: Animatable): void {
+        this.#run(() => subscriber.dropped?.())
+    }
+
+    /** Runs `fn`, and reports what it throws. */
+    #run(fn: () => void): void {
         try {
-            subscriber.dropped?.()
+            fn()
         } catch (error) {
             this.#report(error)
         }
@@ -338,6 +329,14 @@ class AnimationClock implements Clock {
             )
         }
         return this.#time.startDelta(origin, this.#ticking)
+    }
+
+    #source(): FrameSource | null {
+        return resolveFrameSource(
+            this.#options.requestFrame,
+            this.#options.cancelFrame,
+            this.#armedSource
+        )
     }
 
     #arm(source: FrameSource, restartTime: boolean): void {
@@ -382,11 +381,7 @@ class AnimationClock implements Clock {
         const id = this.#frameId
         this.#frameId = null
         if (id === null || source === null) return
-        try {
-            cancelSourceFrame(source, id)
-        } catch (error) {
-            this.#report(error)
-        }
+        this.#run(() => cancelSourceFrame(source, id))
     }
 
     #report(error: unknown): void {
@@ -456,17 +451,11 @@ class AnimationClock implements Clock {
         this.#readQueue = this.#readRunning
         this.#readRunning = reads
         this.#readCount = 0
-        this.#readRunningCount = readCount
 
         try {
             for (let i = 0; i < readCount; i++) {
                 const fn = reads[i]
-                if (!fn) continue
-                try {
-                    fn()
-                } catch (error) {
-                    this.#report(error)
-                }
+                if (fn) this.#run(fn)
             }
 
             for (let i = 0; i < count; i++) {
@@ -532,8 +521,7 @@ class AnimationClock implements Clock {
             // `length = 0` drops the backing store, re-allocated every frame.
             for (let i = 0; i < count; i++) snapshot[i] = undefined
             if (failures.size > 0) failures.clear()
-            for (let i = 0; i < readCount; i++) reads[i] = undefined
-            this.#readRunningCount = 0
+            if (readCount > 0) reads.fill(undefined)
             this.#ticking = false
             this.#armed = false
 
@@ -541,11 +529,7 @@ class AnimationClock implements Clock {
                 !this.#isPaused &&
                 (this.#subscribers.size > 0 || this.#readCount > 0)
             ) {
-                const source = resolveFrameSource(
-                    this.#options.requestFrame,
-                    this.#options.cancelFrame,
-                    this.#armedSource
-                )
+                const source = this.#source()
                 if (source) this.#arm(source, false)
             }
             // Anything but a live loop holds no visibility listener.
