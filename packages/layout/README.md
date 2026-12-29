@@ -164,7 +164,7 @@ put at its place without moving:
 `layoutRuntime.setMode('snap')` turns all layout motion of the page off at once, and
 `layoutRuntime.onDiagnostic(listener)` tells of everything that went another way than planned. Both work in
 production. Development builds also warn in the console, each warning with a code and
-[a section of its own](https://freestyle-ani.vercel.app/en/docs/errors).
+[a section of its own](https://freestyle-ani.vercel.app/en/docs/errors#development-warnings).
 
 ## Your styles and layout's
 

@@ -592,10 +592,9 @@ describe('§8 focus-in-follower', () => {
             .mocked(console.warn)
             .mock.calls.map(([message]) => String(message))
             .filter((message) =>
-                message.includes('focus is inside the departing element')
+                message.startsWith('[ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER] ')
             )
         expect(warnings).toHaveLength(1)
-        expect(warnings[0]).toContain('§8')
         expect(warnings[0]).toContain('in the same commit')
         // the new lead was registered after the capture and has no B: it
         // appears at A and is reported stale by the fixed §4.4 rule

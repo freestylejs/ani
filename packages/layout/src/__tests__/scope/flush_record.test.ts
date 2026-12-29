@@ -2,6 +2,7 @@
 
 import { devKey } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import type { Box } from '../../geometry'
 import type { Action, Plan } from '../../plan'
 import { IDENTITY_POSE } from '../../scope/constants'
@@ -301,22 +302,25 @@ describe('recordPlan', () => {
             [
                 'ANI_DEV_LAYOUT_DUPLICATE_ID',
                 devKey(f.subject, 'hero'),
-                'two live participants share layoutId "hero"; the newest leads and the other animates on its own.',
+                WARNINGS.ANI_DEV_LAYOUT_DUPLICATE_ID('hero'),
             ],
             [
                 'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
                 f.list[0]!.element,
-                "a spring would take longer than 10 s to settle (duration 0.7 s, bounce 0.9), so the node snaps 'unsupported'. Lower the bounce or the duration.",
+                WARNINGS.ANI_DEV_LAYOUT_SPRING_TIMEOUT({
+                    duration: 0.7,
+                    bounce: 0.9,
+                }),
             ],
             [
                 'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
                 f.list[1]!.element,
-                'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.',
+                WARNINGS.ANI_DEV_LAYOUT_PRESENCE_OPACITY(),
             ],
             [
                 'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
                 f.list[1]!.element,
-                "a spring would take longer than 10 s to settle, so the node snaps 'unsupported'. Lower the bounce or the duration.",
+                WARNINGS.ANI_DEV_LAYOUT_SPRING_TIMEOUT(),
             ],
         ])
         expect(f.warning.mock.calls[0]![1]).toBe(devKey(f.subject, 'hero'))
@@ -440,7 +444,7 @@ describe('enforceMoverCap', () => {
             expect(f.warning).toHaveBeenCalledWith(
                 'ANI_DEV_LAYOUT_MOVER_HEADROOM',
                 f.subject,
-                `a flush moved ${movers} visible participants, at least 80 % of maxNodes (${maxNodes}); past ${maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+                WARNINGS.ANI_DEV_LAYOUT_MOVER_HEADROOM(movers, maxNodes)
             )
         }
         expect(f.ports.stats.lastMovers).toBe(movers)
@@ -475,7 +479,7 @@ describe('enforceMoverCap', () => {
         expect(f.warning).toHaveBeenCalledWith(
             'ANI_DEV_LAYOUT_MOVER_HEADROOM',
             f.subject,
-            'a flush moved 4 visible participants, at least 80 % of maxNodes (5); past 5 the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.'
+            WARNINGS.ANI_DEV_LAYOUT_MOVER_HEADROOM(4, 5)
         )
     })
 })

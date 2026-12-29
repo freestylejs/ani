@@ -1,4 +1,5 @@
 import type { Clock } from '@freestylejs/ani-core'
+import { WARNINGS } from '../../dev/warnings'
 import { ANCHOR_PROPERTY, RADIUS_PROPERTIES } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
@@ -199,7 +200,7 @@ export class FrameStepper {
                     warn(
                         'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                         element,
-                        'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
+                        WARNINGS.ANI_DEV_DRIVE_HOLD_UNSUPPORTED()
                     )
                 diagnostics.diagnose('unsupported-geometry', 'snap', {
                     element,

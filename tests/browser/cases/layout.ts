@@ -1828,14 +1828,14 @@ export async function T10(): Promise<string> {
         }
         expectEqual(reasons, ['culled'], 'onSnap')
         const needles = [
-            'maxNodes',
-            'cannot be animated',
-            'no valid measurement',
+            'ANI_DEV_LAYOUT_MOVER_CAP',
+            'ANI_DEV_LAYOUT_UNSUPPORTED',
+            'ANI_DEV_LAYOUT_STALE',
         ]
         for (const needle of needles) {
             if (!warnings.messages.some((m) => m.includes(needle))) {
                 throw new Error(
-                    `no development warning mentioning "${needle}": ${warnings.messages.join(' | ')}`
+                    `no development warning ${needle}: ${warnings.messages.join(' | ')}`
                 )
             }
         }

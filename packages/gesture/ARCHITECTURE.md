@@ -1013,8 +1013,8 @@ scroller helper.
 
 ## 8. Diagnostics and errors (G-8.1)
 - **A development build of its own (v1).** The package ships a production build and a development build, selected
-  by the `development` export condition, as core does. The development build **owns the six warning texts** and
-  prints each coded warning through **one whitelisted print site** (`src/diagnostics_console.ts`; the repository's
+  by the `development` export condition, as core does. The development build **owns its warning texts** (the one
+  rule of what is written where is core's C-9.1) and prints each coded warning through **one whitelisted print site** (`src/diagnostics_console.ts`; the repository's
   "no raw console in package sources" test lists exactly this file and `core/src/dev.ts`). A line is
   `[ANI_DEV_GESTURE_<WHAT>] message <docs url>`, the format of core's channel, printed once per document, code and
   subject (§8's table), and never in the production build, which prints nothing and carries no message text (a
@@ -1023,17 +1023,10 @@ scroller helper.
   receives a stable code and a plain object, replaces the default print in any build (a test or a custom tool);
   `setDiagnostic(null)` restores it. A diagnostic reported to a sink is the same call the print site receives, so
   the two cannot differ.
-- Because the package prints for itself, no adapter wires it: `react/src/gesture/diagnostics.ts` is deleted, and a
-  Vue, Svelte, Solid or vanilla page sees every gesture warning in development with no setup.
-- **Diagnostic codes** follow the program's `ANI_DEV_*` convention (they stay members of core's
-  `AniDevWarningCode` catalogue and have `errors.mdx` anchors; the package imports neither):
-  - `ANI_DEV_GESTURE_DUPLICATE_COPY`: G-2.2;
-  - `ANI_DEV_GESTURE_CAPTURE_REFUSED`: G-2.3;
-  - `ANI_DEV_GESTURE_TOUCH_ACTION`: an author value less restrictive than the derived one, or a scroll
-    container on the path to a participant whose own `touch-action` is less restrictive (G-5.4);
-  - `ANI_DEV_GESTURE_BROWSER_CANCEL`: G-5.7;
-  - `ANI_DEV_GESTURE_SLOP_ORDER`: G-5.1;
-  - `ANI_DEV_GESTURE_NATIVE_UI`: an author value in the way of a LongPress's native suppression (G-5.8).
+- Because the package prints for itself, no adapter wires it: a page of any framework, or of none, sees every
+  gesture warning in development with no setup.
+- **Diagnostic codes** are the keys of the texts, and exactly the `ANI_DEV_GESTURE_*` members of core's
+  `AniDevWarningCode`: the package imports nothing of core, so its catalogue test holds the two types equal.
 - **Thrown errors.** Every thrown `RangeError` carries `.code`: `ANI_GESTURE_INVALID_OPTIONS` (G-6.5) or
   `ANI_GESTURE_RELATION_CYCLE` (G-5.3).
 - Every code, thrown or diagnostic, has an `errors.mdx` anchor, a fixed `detail` shape (below), a test that fires
@@ -1042,14 +1035,14 @@ scroller helper.
   print site named above, and that the production bundle contains none of the message texts.
 - The fixed `detail` shapes:
 
-  | Code | `detail` |
-  |---|---|
-  | `ANI_DEV_GESTURE_DUPLICATE_COPY` | `{ versions }` |
-  | `ANI_DEV_GESTURE_CAPTURE_REFUSED` | `{ participant, pointerType, error }` |
-  | `ANI_DEV_GESTURE_TOUCH_ACTION` | `{ participant, scroller, declared, needed }` |
-  | `ANI_DEV_GESTURE_BROWSER_CANCEL` | `{ participant, touchAction, movedPx }` |
-  | `ANI_DEV_GESTURE_SLOP_ORDER` | `{ participant, pointerType, tap, pan }` (`participant`: the Tap's element) |
-  | `ANI_DEV_GESTURE_NATIVE_UI` | `{ participant, property, value }` |
+  | Code | Rule | `detail` |
+  |---|---|---|
+  | `ANI_DEV_GESTURE_DUPLICATE_COPY` | G-2.2 | `{ versions }` |
+  | `ANI_DEV_GESTURE_CAPTURE_REFUSED` | G-2.3 | `{ participant, pointerType, error }` |
+  | `ANI_DEV_GESTURE_TOUCH_ACTION` | G-5.4 | `{ participant, scroller, declared, needed }` |
+  | `ANI_DEV_GESTURE_BROWSER_CANCEL` | G-5.7 | `{ participant, touchAction, movedPx }` |
+  | `ANI_DEV_GESTURE_SLOP_ORDER` | G-5.1 | `{ participant, pointerType, tap, pan }` (`participant`: the Tap's element) |
+  | `ANI_DEV_GESTURE_NATIVE_UI` | G-5.8 | `{ participant, property, value }` |
 
   `participant` and `scroller` are short element descriptions (`tag#id.class`). The development build prints each
   diagnostic once per document, code and `participant` (once per document for the duplicate copy).

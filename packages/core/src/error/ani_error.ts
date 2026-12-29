@@ -14,10 +14,10 @@ export type AniErrorCode =
     | 'ANI_SUBSCRIBER_QUARANTINED'
 
 /**
- * Codes of the development-only warnings (`devWarn`) of core, layout and the
- * framework bindings, named `ANI_DEV_<AREA>_<WHAT>`. They are never thrown:
- * production builds carry no warning code at all. Every member has a heading
- * on the error reference page (`docsFor`).
+ * Codes of the development-only warnings (`devWarn`) of every package, named `ANI_DEV_<AREA>_<WHAT>`. They are never thrown:
+ * production builds carry no warning code at all. This union is the one list of
+ * them (ARCHITECTURE C-9.1): every member has its words in the package that
+ * prints it and its section on the error reference page (`docsFor`).
  */
 export type AniDevWarningCode =
     | 'ANI_DEV_CONFLICTING_WRITERS'

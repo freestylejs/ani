@@ -82,7 +82,7 @@ const result = await hold.release({ x: 900, y: 0 })
 console.log(result) // 'ended'
 ```
 
-In React the change is `void layout.update(() => setOrder(next))` with the `update` of `useLayoutGroup()`. A release that comes while a change is only half done warns `ANI_DEV_DRIVE_RELEASE_ORDER`.
+In React the change is `void layout.update(() => setOrder(next))` with the `update` of `useLayoutGroup()`. A release that comes while a change is only half done warns [`ANI_DEV_DRIVE_RELEASE_ORDER`](/en/docs/errors#ani_dev_drive_release_order).
 
 ### Rules
 

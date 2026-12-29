@@ -709,14 +709,14 @@ export async function RL3(): Promise<string> {
                     until: () =>
                         rl3Snaps.some((snap) => snap.reason === 'stale') ||
                         quiet.messages.some((message) =>
-                            message.includes('no valid measurement')
+                            message.includes('ANI_DEV_LAYOUT_STALE')
                         ),
                 }
             )
             const aged =
                 rl3Snaps.some((snap) => snap.reason === 'stale') ||
                 quiet.messages.some((message) =>
-                    message.includes('no valid measurement')
+                    message.includes('ANI_DEV_LAYOUT_STALE')
                 )
             if (aged) {
                 expectStaleWarnings(quiet.messages)
@@ -792,14 +792,14 @@ export async function RL3_AGED(): Promise<string> {
                 until: () =>
                     rl3Snaps.some((snap) => snap.reason === 'stale') ||
                     quiet.messages.some((message) =>
-                        message.includes('no valid measurement')
+                        message.includes('ANI_DEV_LAYOUT_STALE')
                     ),
             }
         )
         const aged =
             rl3Snaps.some((snap) => snap.reason === 'stale') ||
             quiet.messages.some((message) =>
-                message.includes('no valid measurement')
+                message.includes('ANI_DEV_LAYOUT_STALE')
             )
         if (!aged) {
             throw new Error(
@@ -3137,7 +3137,7 @@ async function meas5Aged(
 /** The development warnings an aged flush gives; any other one fails the case. */
 function expectStaleWarnings(messages: readonly string[]): void {
     const other = messages.filter(
-        (message) => !message.includes('no valid measurement')
+        (message) => !message.includes('ANI_DEV_LAYOUT_STALE')
     )
     if (other.length > 0) {
         throw new Error(`unexpected warnings: ${other.join(' | ')}`)

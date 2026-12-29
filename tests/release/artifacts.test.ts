@@ -111,7 +111,7 @@ test("F-09: the 'use client' directive heads every React entry in every build", 
 const registered = (): { text: string; package: string }[] => {
     const read = (file: string) =>
         JSON.parse(
-            readFileSync(join(ROOT, 'packages/layout/spec', file), 'utf8')
+            readFileSync(join(ROOT, 'packages/core/spec', file), 'utf8')
         ) as Record<string, unknown>[]
     return [
         ...read('dev_warnings.json').flatMap((row) =>

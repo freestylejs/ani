@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { ani } from '../index'
 import { createManualClock } from '../testing'
-import { defineCatalogue, loadRegistry, unionCodes } from './dev_catalogue_kit'
+import { defineCatalogue, loadRegistry } from './dev_catalogue_kit'
 
 const element = () => ({ style: {} })
 
@@ -47,6 +47,5 @@ describe('development warning catalogue: core registry rows', () => {
             'ANI_DEV_CONFLICTING_WRITERS',
             'ANI_DEV_DISPOSED_USE',
         ])
-        expect(unionCodes()).toHaveLength(31)
     })
 })

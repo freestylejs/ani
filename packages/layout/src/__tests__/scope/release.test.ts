@@ -2,6 +2,7 @@
 
 import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import type { Measured } from '../../dom'
 import { DriveOutcome } from '../../drive_outcome'
 import type { Box } from '../../geometry'
@@ -540,7 +541,7 @@ describe('DriveRelease (§5.10)', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
             f.p.element,
-            'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+            WARNINGS.ANI_DEV_DRIVE_HOLD_UNSUPPORTED()
         )
         expect(f.diagnostics.diagnose).toHaveBeenCalledExactlyOnceWith(
             'unsupported-geometry',
@@ -900,7 +901,7 @@ describe('DriveRelease (§5.10)', () => {
             expect(f.warn).toHaveBeenCalledExactlyOnceWith(
                 'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                 f.p.element,
-                'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                WARNINGS.ANI_DEV_LAYOUT_REDUCED_NO_FIT()
             )
         } else {
             expect(f.warn).not.toHaveBeenCalled()

@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
 import { invalidOptions } from '../../motion'
@@ -36,7 +37,7 @@ export class DriveHandles {
                         warn(
                             'ANI_DEV_DRIVE_TERMINAL_MOVE',
                             hold,
-                            'move() on a terminal drive handle is a no-op.'
+                            WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE(hold.state)
                         )
                     return
                 }
@@ -73,7 +74,7 @@ export class DriveHandles {
                     warn(
                         'ANI_DEV_DRIVE_TERMINAL_MOVE',
                         handle,
-                        'move() on an invalidated drive handle is a no-op.'
+                        WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE('invalidated')
                     )
             },
             release() {
@@ -101,7 +102,7 @@ function warnReleaseOrder(
     warn(
         'ANI_DEV_DRIVE_RELEASE_ORDER',
         hold,
-        'release() or cancel() ran while a capture was open and not flushed: the landing starts toward the old layout and the flush retargets it. Commit first (group.update(commit), or let the framework flush), then release.'
+        WARNINGS.ANI_DEV_DRIVE_RELEASE_ORDER()
     )
 }
 

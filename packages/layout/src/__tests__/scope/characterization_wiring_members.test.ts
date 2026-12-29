@@ -3,6 +3,7 @@
 import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
+import { WARNINGS } from '../../dev/warnings'
 import type { Box } from '../../geometry'
 import { layoutRuntime } from '../../runtime'
 import { createLayoutGroup } from '../../scope'
@@ -447,11 +448,7 @@ it('a capped flush clears the hold before settling its owner and warns with the 
         f.warn.mock.calls
             .map(([message]) => String(message))
             .filter((message) => message.includes('ANI_DEV_LAYOUT_MOVER_CAP'))
-    ).toEqual([
-        expect.stringContaining(
-            'more than 1 visible participants moved at once'
-        ),
-    ])
+    ).toEqual([expect.stringContaining(WARNINGS.ANI_DEV_LAYOUT_MOVER_CAP(1))])
 })
 
 it('an unsupported held node appended during apply reaches onSnap and the running report', async () => {

@@ -224,7 +224,7 @@ describe('A4/A3 presence opacity goes on an inner layer', () => {
         const onParticipant = await swap('participant')
         expect(onParticipant).toHaveLength(1)
         expect(onParticipant[0]).toContain(
-            'Animate opacity on a child instead.'
+            'Animate the opacity of a child instead.'
         )
         w.stop()
         document.body.innerHTML = ''

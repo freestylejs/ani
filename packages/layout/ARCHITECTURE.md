@@ -1515,9 +1515,10 @@ function Toast({ toast }) {
 
 ### 7.5 Development checks and warnings
 
-**One channel.** Every development warning of `ani-layout` and `ani-react/layout` is printed by
-core's `devWarn(code, message, key)`: `[CODE] message <docs url>`, where the docs URL is the
-`errors.mdx` anchor of the code (cause, consequence, remedy). Package sources contain no other
+**One channel.** Every development warning of `ani-layout` and of the bindings' layout entries is
+printed by core's `devWarn(code, message, key)`: `[CODE] message <docs url>`. What is written where
+is core's C-9.1: the words are in `src/dev/warnings.ts`, cause, consequence and remedy in the code's
+section of `errors.mdx`; the table below says when each is printed. Package sources contain no other
 console call. A production build prints nothing: the calls are behind `DEV` and the checks below
 do not run. `devWarn` and `devKey` come from `@freestylejs/ani-core/adapter`.
 

@@ -3,6 +3,7 @@ import {
     noteOwnedWrite,
     type TimingFunction,
 } from '@freestylejs/ani-core/adapter'
+import { WARNINGS } from './dev/warnings'
 import { cssEasing } from './easing'
 import { DEV } from './env'
 import {
@@ -164,7 +165,7 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
                     shared,
-                    `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                    WARNINGS.ANI_DEV_VIEW_TRANSITION_NAME_LIMIT(MAX_NAMES)
                 )
             break
         }
@@ -193,7 +194,7 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
                     update,
-                    'viewTransition: update took more than 100ms; load data before starting the transition.'
+                    WARNINGS.ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE()
                 )
             }
             for (const id of ids) {

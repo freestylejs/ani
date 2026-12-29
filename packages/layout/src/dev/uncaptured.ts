@@ -10,6 +10,7 @@ import type { DevScopeView } from './index'
 import { changedLonghands, ownedLonghands } from './inline'
 import { type DevIO, describe, type LayoutBox } from './io'
 import type { OwnedWriteCheck } from './owned_write'
+import { WARNINGS } from './warnings'
 
 const OPTIONS: MutationObserverInit = {
     childList: true,
@@ -170,15 +171,17 @@ export class UncapturedChangeCheck {
                 continue
             }
             if (before === undefined || !authored) continue
-            const dx = now.x - before.x
-            const dy = now.y - before.y
-            const dw = now.w - before.w
-            const dh = now.h - before.h
-            if ([dx, dy, dw, dh].every((d) => Math.abs(d) < 1)) continue
+            const by = [
+                now.x - before.x,
+                now.y - before.y,
+                now.w - before.w,
+                now.h - before.h,
+            ]
+            if (by.every((d) => Math.abs(d) < 1)) continue
             this.view.warn(
                 'ANI_DEV_LAYOUT_UNCAPTURED',
                 element,
-                `A layout participant (${describe(element)}) moved ${dx}, ${dy} px and resized ${dw} × ${dh} px after a DOM change that no capture covered, so it jumped instead of animating. React: call useLayoutTrigger() in the component that owns the state, render a LayoutGroup inside it, or wrap the change in useLayoutGroup().update(fn). Vanilla: call group.capture() before the change, or use group.update(fn).`
+                WARNINGS.ANI_DEV_LAYOUT_UNCAPTURED(describe(element), by)
             )
         }
     }

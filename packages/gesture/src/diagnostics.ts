@@ -1,15 +1,6 @@
-import { printDiagnostic } from './diagnostics_console'
+import { type DiagnosticCode, printDiagnostic } from './diagnostics_console'
 import { DEV } from './env'
 import type { DiagnosticSink } from './types'
-
-/** The development diagnostic codes (§8). */
-export type DiagnosticCode =
-    | 'ANI_DEV_GESTURE_DUPLICATE_COPY'
-    | 'ANI_DEV_GESTURE_CAPTURE_REFUSED'
-    | 'ANI_DEV_GESTURE_TOUCH_ACTION'
-    | 'ANI_DEV_GESTURE_BROWSER_CANCEL'
-    | 'ANI_DEV_GESTURE_SLOP_ORDER'
-    | 'ANI_DEV_GESTURE_NATIVE_UI'
 
 const sinks = new WeakMap<Document, DiagnosticSink>()
 /**

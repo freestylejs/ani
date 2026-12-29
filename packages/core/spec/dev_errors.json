@@ -9,7 +9,7 @@
     },
     {
         "package": "layout",
-        "fragment": "the element is already registered in another layout group; one element belongs to at most one live scope."
+        "fragment": "the element is already registered in another layout group; one element belongs to one live group at a time."
     },
     {
         "package": "layout",
@@ -33,7 +33,7 @@
     },
     {
         "package": "react",
-        "fragment": "take: no layout scope owns the element. Register it with useLayout first."
+        "fragment": "take: no layout group has the element. Register it with useLayout first."
     },
     {
         "package": "solid",

@@ -62,7 +62,7 @@
             "§7.5-24"
         ],
         "status": "resolved",
-        "ruling": "2026-11-14: 3.C - the development-warning catalogue (packages/{core,layout,react}/.../dev_catalogue.test.*, registry packages/layout/spec/dev_warnings.json) triggers all 24 AniDevWarningCode values through the real code paths and asserts, per row, the code string, the registered message text, the subject and the once-per-(code, subject) key; it fails when a union member has no row. The rules map to its rows; the registry doubles as the production sentinel's list of development-only strings."
+        "ruling": "2026-11-14: 3.C - the development-warning catalogue (packages/{core,layout,react}/.../dev_catalogue.test.*, registry packages/core/spec/dev_warnings.json) triggers all 24 AniDevWarningCode values through the real code paths and asserts, per row, the code string, the registered message text, the subject and the once-per-(code, subject) key; it fails when a union member has no row. The rules map to its rows; the registry doubles as the production sentinel's list of development-only strings."
     },
     {
         "id": "F-06",

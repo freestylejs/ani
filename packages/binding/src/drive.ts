@@ -12,7 +12,7 @@ export const layoutDrive = (adapter: string): LayoutDrive => ({
                 TypeError,
                 'ANI_INVALID_OPTIONS',
                 DEV
-                    ? `[${adapter}/layout] take: no layout scope owns the element. Register it with useLayout first.`
+                    ? `[${adapter}/layout] take: no layout group has the element. Register it with useLayout first.`
                     : ''
             )
         }

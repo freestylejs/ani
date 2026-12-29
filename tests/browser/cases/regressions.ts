@@ -565,8 +565,7 @@ function checkOperation(
  * printed once per scope through the coded channel: an author's inline
  * write of an owned property mid-run leaves that node without a valid B.
  */
-const STALE_WARNING =
-    '[ANI_DEV_LAYOUT_STALE] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM. https://ani.freestylejs.dev/docs/errors#ani_dev_layout_stale'
+const STALE_WARNING = '[ANI_DEV_LAYOUT_STALE] '
 
 /** Captures `console.warn` (the kit's `silenceWarnings` pattern). */
 function captureWarnings(): { readonly messages: string[]; restore(): void } {
@@ -768,7 +767,7 @@ export async function Fuzz(): Promise<string> {
             group.dispose()
             root.remove()
             for (const message of warnings.messages) {
-                if (message !== STALE_WARNING) {
+                if (!message.startsWith(STALE_WARNING)) {
                     throw new Error(
                         `seed ${seed}: an unexpected warning: ${message}`
                     )

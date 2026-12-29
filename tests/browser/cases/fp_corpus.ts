@@ -36,7 +36,8 @@ const uncaptured = (described: string): RegExp =>
         `^\\[ANI_DEV_LAYOUT_UNCAPTURED\\] A layout participant \\(${described}[^)]*\\) .*useLayoutTrigger\\(\\).* ${DOCS}ani_dev_layout_uncaptured$`
     )
 
-const STALE = `[ANI_DEV_LAYOUT_STALE] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM. ${DOCS}ani_dev_layout_stale`
+const STALE =
+    /^\[ANI_DEV_LAYOUT_STALE\] .* https:\/\/ani\.freestylejs\.dev\/docs\/errors#ani_dev_layout_stale$/
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 

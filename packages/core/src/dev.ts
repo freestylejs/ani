@@ -86,7 +86,7 @@ export function noteWriter(
     if (owner === writer) return
     devWarn(
         'ANI_DEV_CONFLICTING_WRITERS',
-        `[Styles] "${property}" of one element is written by more than one binding; the write of the frame's last writer wins.`,
+        `"${property}" of one element is written by more than one binding: the last write of a frame wins. Move the keys into one value, or bind the second value to an element inside.`,
         devKey(target, property)
     )
 }

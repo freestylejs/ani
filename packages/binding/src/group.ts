@@ -108,7 +108,7 @@ export function warnNested(group: object, props: ScopeProps): void {
     devWarn(
         'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION',
         DEV
-            ? `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+            ? `A nested LayoutGroup joins the outermost one: ${SCOPE_OPTIONS.join(', ')} are read from that group only. Set them there.`
             : '',
         devKey(group, 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION')
     )

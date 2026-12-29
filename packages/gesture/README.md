@@ -245,9 +245,8 @@ In development builds (the `development` export condition) the package prints it
 per document, code and subject, as `[ANI_DEV_GESTURE_<WHAT>] message <docs url>`; the production build
 prints nothing. This holds in every framework and in vanilla code, with no setup.
 `PointerTracker.for(document).setDiagnostic(sink)` receives the same diagnostics as `(code, detail)`
-and replaces the default print (`setDiagnostic(null)` restores it). Codes: `ANI_DEV_GESTURE_DUPLICATE_COPY`,
-`ANI_DEV_GESTURE_CAPTURE_REFUSED`, `ANI_DEV_GESTURE_TOUCH_ACTION`, `ANI_DEV_GESTURE_BROWSER_CANCEL`,
-`ANI_DEV_GESTURE_SLOP_ORDER`, `ANI_DEV_GESTURE_NATIVE_UI` (see the error reference).
+and replaces the default print (`setDiagnostic(null)` restores it). Every code has
+[a section of its own](https://freestyle-ani.vercel.app/en/docs/errors#development-warnings).
 
 ## Reduced motion
 

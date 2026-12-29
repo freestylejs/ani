@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { DEV } from '../../env'
 import { type Action, moves, type SnapReason } from '../../plan'
 import type { LayoutRuntime } from '../../types'
@@ -132,19 +133,21 @@ export class FlushOutcome {
                     warn(
                         'ANI_DEV_LAYOUT_UNSUPPORTED',
                         element,
-                        `a participant cannot be animated exactly and snaps (${why[i] ?? 'unsupported'}).`
+                        WARNINGS.ANI_DEV_LAYOUT_UNSUPPORTED(why[i] ?? null)
                     )
                 } else if (reason === 'capped') {
                     warn(
                         'ANI_DEV_LAYOUT_MOVER_CAP',
                         this.#ports.diagnostics.subject,
-                        `more than ${this.#ports.config.maxNodes} visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.`
+                        WARNINGS.ANI_DEV_LAYOUT_MOVER_CAP(
+                            this.#ports.config.maxNodes
+                        )
                     )
                 } else if (reason === 'stale') {
                     warn(
                         'ANI_DEV_LAYOUT_STALE',
                         this.#ports.diagnostics.subject,
-                        'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.'
+                        WARNINGS.ANI_DEV_LAYOUT_STALE()
                     )
                 }
             }
@@ -213,7 +216,7 @@ export class FlushOutcome {
                 warn(
                     'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER',
                     list[i]!.element,
-                    'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).'
+                    WARNINGS.ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER()
                 )
             }
             this.#ports.diagnostics.diagnose(

@@ -298,7 +298,7 @@ describe('the capture-less flush report (§4.4)', () => {
             ],
         })
         expect(
-            warnings.filter((w) => w.includes('no valid measurement'))
+            warnings.filter((w) => w.includes('ANI_DEV_LAYOUT_STALE'))
         ).toHaveLength(1)
         // undriven nodes appear at A; driven ones keep their tracks, moved
         // with their layout
@@ -408,7 +408,7 @@ describe('the capture-less flush report (§4.4)', () => {
             ],
         })
         expect(
-            warnings.filter((w) => w.includes('no valid measurement'))
+            warnings.filter((w) => w.includes('ANI_DEV_LAYOUT_STALE'))
         ).toHaveLength(1)
         group.dispose()
     })

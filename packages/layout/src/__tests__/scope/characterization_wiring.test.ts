@@ -4,6 +4,7 @@ import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { UncapturedChangeCheck } from '../../dev/uncaptured'
+import { WARNINGS } from '../../dev/warnings'
 import { injectLayoutFault } from '../../fault'
 import type { Box } from '../../geometry'
 import { linkPresence } from '../../presence_link'
@@ -113,7 +114,7 @@ it('W4: taking a parent warns when a running child residual cannot fit reduced m
     expect(hold.state).toBe('held')
     expect(f.warn).toHaveBeenCalledWith(
         expect.stringContaining(
-            '[ANI_DEV_LAYOUT_REDUCED_NO_FIT] reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+            `[ANI_DEV_LAYOUT_REDUCED_NO_FIT] ${WARNINGS.ANI_DEV_LAYOUT_REDUCED_NO_FIT()}`
         )
     )
     f.mc.frame(16)

@@ -3987,7 +3987,7 @@
     {
         "id": "§7.5-01",
         "section": "7.5",
-        "quote": "**One channel.** Every development warning of `ani-layout` and `ani-react/layout` is printed by core's",
+        "quote": "**One channel.** Every development warning of `ani-layout` and of the bindings' layout entries is printed by",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/dev_checks.test.ts",

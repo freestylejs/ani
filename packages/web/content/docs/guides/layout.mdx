@@ -191,7 +191,7 @@ A new `clock`, `reducedMotion`, `threshold`, `maxNodes`, `maxParticipants`, `ret
 
 ### When a change animates
 
-The boxes are read as a participant, a `LayoutGroup`, an `AnimatePresence` or a caller of `useLayoutTrigger()` renders. A commit that renders none of them changes the page unseen, so it does not animate. This happens when the items are memoized and only their parent renders. Development builds notice it: [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors).
+The boxes are read as a participant, a `LayoutGroup`, an `AnimatePresence` or a caller of `useLayoutTrigger()` renders. A commit that renders none of them changes the page unseen, so it does not animate. This happens when the items are memoized and only their parent renders. Development builds notice it: [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors#ani_dev_layout_uncaptured).
 
 Any one of these repairs it:
 
@@ -273,7 +273,7 @@ In a crossfade between two elements with one `layoutId`, the one that leaves is 
 
 {/* Tested example: packages/react/src/__tests__/recipes/focus_rule.test.tsx */}
 
-**Focus stays where it is, unless you move it.** If focus is inside the element that leaves, layout does not make it `inert`, because that would take the focus away. The two do not crossfade: the new element is at its place, and the old one leaves by its presence alone. Development builds say [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors). Move focus in the commit that opens the new surface, and the crossfade runs:
+**Focus stays where it is, unless you move it.** If focus is inside the element that leaves, layout does not make it `inert`, because that would take the focus away. The two do not crossfade: the new element is at its place, and the old one leaves by its presence alone. Development builds say [`ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER`](/en/docs/errors#ani_dev_layout_focus_in_follower). Move focus in the commit that opens the new surface, and the crossfade runs:
 
 ```tsx
 import { useLayout } from '@freestylejs/ani-react/layout'
@@ -348,7 +348,7 @@ stop()
 
 An event has a `code`, the `scope` (a number for the group), the `engine`, the `action` it led to, and `metrics` such as how many elements moved and how many boxes were read. `element` and `reason` are there where they apply. The type is [`LayoutDiagnostic`](/en/docs/reference/layout). Without a listener nothing is collected. A listener that throws disturbs neither the engine nor the other listeners.
 
-Warnings in the console exist in development builds only. Each has a code and [a section of its own](/en/docs/errors).
+Warnings in the console exist in development builds only. Each has a code and [a section of its own](/en/docs/errors#development-warnings).
 
 ### Vanilla API
 

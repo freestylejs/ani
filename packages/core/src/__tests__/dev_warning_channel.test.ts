@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// The coded development-warning channel (ARCHITECTURE §7.5, errors.mdx):
+// The coded development-warning channel (ARCHITECTURE C-9.1, errors.mdx):
 // every library warning goes through core's `devWarn`, and every code has
 // exactly one entry on the error reference page.
 
@@ -92,7 +92,7 @@ describe('development warning channel', () => {
         const text = readFileSync(GESTURE_PRINT_SITE, 'utf8')
         const calls = text.split('\n').filter((line) => CONSOLE.test(line))
         expect(calls).toHaveLength(1)
-        expect(text).toMatch(/if \(!DEV \|\| message === null\) return/)
+        expect(text).toMatch(/if \(!DEV \|\| WORDS === null\) return/)
     })
 
     it('the scan detects a raw console call (negative control)', () => {

@@ -473,6 +473,19 @@ Every development warning goes through `devWarn(code, message, key)`: a coded me
 key; production builds carry no message text. A warning states a measured fact (an observed write, a disposed object
 used, a conflicting writer); a heuristic is never printed. What a type can stop is no warning (§6.4).
 
+This is the one rule of every package. Layout §7.5 and gesture G-8.1 add when a code of theirs is printed, and each part
+of a warning has one place:
+
+| Part | Its one place | Held by |
+|---|---|---|
+| the code | the union `AniDevWarningCode` (`src/error/ani_error.ts`) | the compiler at every `devWarn` |
+| the words | the package that prints it: `core/src`, `layout/src/dev/warnings.ts`, `gesture/src/diagnostics_console.ts`, `binding/src` | layout's and gesture's words are typed by the codes: a code without words, or words without a code, does not compile |
+| cause, consequence and remedy | the code's section in `packages/web/content/docs/errors.mdx`, where the docs anchor leads | `dev_warning_channel.test.ts`: a section per code, and no other |
+| the subject, and the text no production file may hold | `spec/dev_warnings.json`, for every package (thrown texts: `spec/dev_errors.json`) | the `dev_catalogue.test.*` suites fire every row; `tests/release/dev_sentinel.test.ts` reads the builds |
+
+A guide, a readme or a changeset names a code and links its section; it does not say it again. The words use the names an
+application knows: a group, a participant, a jump.
+
 ## 10. Surface and versions (C-10.1)
 This is the one release rule of every package. Layout §7.1, gesture G-11.2, `CONTRIBUTING.md` and the gates refer to it
 and restate nothing.

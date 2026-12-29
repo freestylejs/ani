@@ -1,9 +1,9 @@
 // The development-warning catalogue (production-grade task 3.C; findings F-05
 // and F-12): one row per `AniDevWarningCode`, in
-// `packages/layout/spec/dev_warnings.json`. Each package's catalogue test
+// `packages/core/spec/dev_warnings.json`. Each package's catalogue test
 // triggers every one of its rows through the real code path and asserts the
 // code string, the message text the row registers, the subject and the
-// once-per-(code, subject) key (ARCHITECTURE §7.5). The same rows are the
+// once-per-(code, subject) key (ARCHITECTURE C-9.1). The same rows are the
 // registry of development-only strings that the production sentinel
 // (`tests/release/dev_sentinel.test.ts`) greps every production bundle for.
 import { readFileSync } from 'node:fs'
@@ -21,7 +21,7 @@ export type CataloguePackage = 'core' | 'layout' | 'react' | 'gesture'
 export interface CatalogueRow {
     readonly code: AniDevWarningCode
     readonly package: CataloguePackage
-    /** Who the warning is keyed by (ARCHITECTURE §7.5). */
+    /** Who the warning is keyed by (ARCHITECTURE C-9.1). */
     readonly subject: string
     /** Literal, development-only message text the production bundles must lack. */
     readonly fragments: readonly string[]
@@ -31,10 +31,7 @@ export interface CatalogueRow {
 
 export function loadRegistry(): CatalogueRow[] {
     return JSON.parse(
-        readFileSync(
-            join(REPO, 'packages/layout/spec/dev_warnings.json'),
-            'utf8'
-        )
+        readFileSync(join(REPO, 'packages/core/spec/dev_warnings.json'), 'utf8')
     ) as CatalogueRow[]
 }
 

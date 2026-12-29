@@ -34,23 +34,19 @@ A participant is an element that layout moves. With `engine: 'waapi'` on the gro
 
 ## The development check
 
-In development, layout measures one fault: **a foreign write of a reserved property on a participant whose track is live** (running or held). `ANI_DEV_LAYOUT_OWNED_WRITE` is printed once per participant, and only for a form layout cannot take in as the author's value:
+In development, layout measures one fault: code that is not Ani changed a property layout owns, on an element that moves or is held, in a form layout cannot take in as the author's value. [`ANI_DEV_LAYOUT_OWNED_WRITE`](/en/docs/errors#ani_dev_layout_owned_write) says which changes these are, and what to write in their place.
 
-| What was measured | Printed? | Why |
-| :--- | :--- | :--- |
-| A plain inline replacement of `translate`, `scale` or the corner radius (a re-render of a `style` prop, your own CSS value) | **No** | The author path. Layout takes it in at the next flush, the run keeps its pose, and the settle leaves the new value. |
-| A change of one of those declarations at layout's own `!important` priority | **Yes** | Layout would take it as its own write and lose it at the settle: nothing makes it an author value. |
-| A change of the `opacity` presence animates | **Yes** | Presence overwrites it on every frame of its enter or exit. |
-| A change of the `inert` attribute of a held crossfade follower | **Yes** | While the attribute is present the follower cannot be focused or clicked; layout restores the authored attribute when it releases ownership. |
-| Ani's own writes (layout, presence, a value bound to the element) | **No** | They are the writers. |
+These are no fault, and print nothing:
 
-The message says what was measured and what layout does next. A write that leaves no trace when layout looks, because layout wrote over it in the same task, is not reported.
+-   a plain inline replacement of `translate`, `scale` or the corner radius (a re-render of a `style` prop, your own CSS value). This is the author's path: layout takes it in at the next flush, the run keeps its pose, and the end of the motion leaves the new value;
+-   Ani's own writes (layout, presence, a value bound to the element). They are the writers;
+-   a write that leaves no trace when layout looks, because layout wrote over it in the same task.
 
 The check has two limits. An engine that writes a reserved declaration *plainly* every frame is measured as the author's replacement, frame after frame, and is not reported. And when presence and foreign code both write an element's `opacity` in the same batch, the check cannot tell them apart and stays silent.
 
-To move a participant by hand, [`take`](/en/docs/guides/layout-direct-manipulation) it and `move` the hold instead of writing `translate`. Leave a held follower's `inert` to layout; it restores the authored attribute when it lets the follower go. See [`ANI_DEV_LAYOUT_OWNED_WRITE`](/en/docs/errors#ani_dev_layout_owned_write).
+To move a participant by hand, [`take`](/en/docs/guides/layout-direct-manipulation) it and `move` the hold instead of writing `translate`. Leave a held follower's `inert` to layout; it restores the authored attribute when it lets the follower go.
 
-**CSS transitions.** A CSS transition on `translate`, `scale` or `all` would animate layout's own writes, so the element jumps with `'unsupported'` and a development warning. Tailwind's `transition` and `transition-all` include them; use `transition-colors`, `transition-opacity` or a `transition-property` list without them. A running CSS animation of `translate` or `scale` jumps the same way.
+**CSS transitions.** A CSS transition on `translate`, `scale` or `all` would animate layout's own writes, so the element jumps with `'unsupported'` ([`ANI_DEV_LAYOUT_UNSUPPORTED`](/en/docs/errors#ani_dev_layout_unsupported)). Tailwind's `transition` and `transition-all` include them; use `transition-colors`, `transition-opacity` or a `transition-property` list without them. A running CSS animation of `translate` or `scale` jumps the same way.
 
 ## Surface and content
 

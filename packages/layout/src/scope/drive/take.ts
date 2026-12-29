@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { containsFlat, readOffsetSize, viewRect } from '../../dom'
 import { originVelocity } from '../../drawn_velocity'
 import { DriveOutcome } from '../../drive_outcome'
@@ -136,7 +137,7 @@ export class DriveTake {
                 this.#ports.warn(
                     'ANI_DEV_DRIVE_FOLLOWER_TAKE',
                     element,
-                    'take refused an exiting crossfade follower: it is inert and being removed.'
+                    WARNINGS.ANI_DEV_DRIVE_FOLLOWER_TAKE()
                 )
             this.#ports.diagnostics.diagnose('drive-rejected', 'none', {
                 element,

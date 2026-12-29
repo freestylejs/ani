@@ -9,6 +9,7 @@
 import { flatParent } from '../dom'
 import type { DevScopeView } from './index'
 import { type DevIO, type DevStyle, describe } from './io'
+import { WARNINGS } from './warnings'
 
 const NUMBER = /-?[\d.]+(?:e[-+]?\d+)?/gi
 
@@ -109,7 +110,11 @@ export class GeometryChecks {
             this.view.warn(
                 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM',
                 element,
-                `A non-participant ancestor (${describe(ancestor)}) of a layout participant (${describe(element)}) has a non-translating transform (${found}); layout assumes such ancestors only translate (§4.2), so this participant animates at the wrong scale. Make that ancestor a participant, or remove its transform.`
+                WARNINGS.ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM(
+                    describe(element),
+                    describe(ancestor),
+                    found
+                )
             )
             return
         }
@@ -124,7 +129,10 @@ export class GeometryChecks {
             this.view.warn(
                 'ANI_DEV_LAYOUT_FIXED_DESCENDANT',
                 element,
-                `A layout participant (${describe(element)}) contains a position: fixed descendant (${describe(descendant)}); while the participant is posed, its pose becomes that descendant's containing block (§4.6), so it moves and scales with the participant. Render it through a portal outside the participant.`
+                WARNINGS.ANI_DEV_LAYOUT_FIXED_DESCENDANT(
+                    describe(element),
+                    describe(descendant)
+                )
             )
             return
         }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import { DEV } from '../../env'
 import { type CappedPorts, cappedFlush } from '../../scope/flush/capped'
 import type { Participant, Run } from '../../scope/model'
@@ -186,9 +187,7 @@ describe('cappedFlush', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
             f.subject,
-            DEV
-                ? 'more than 7 connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.'
-                : ''
+            DEV ? WARNINGS.ANI_DEV_LAYOUT_PARTICIPANT_CAP(7) : ''
         )
         expect(f.resolveRun).not.toHaveBeenCalled()
         expect(f.interrupt.mock.calls).toEqual([[f.live], [f.ended]])

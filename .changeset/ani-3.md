@@ -23,7 +23,6 @@ Ani 3: one grammar, and nothing beside it. `import { ani } from '@freestylejs/an
 - **What cannot be drawn does not compile.** `bind(element)` and the `ref` and `style` of `useAni` take a value whose every key is a style; any other needs a `render`. A `render` that returns a name CSS does not have (`translateY`, `scaleX`, a slip) is an error at that name, and a value on `ani.browser` has no `scrub`. `Style` is the CSS a `render` returns, name by name.
 - **Breaking: a number means one thing.** It is in px for every style that is a length (`gap`, `fontSize`, `letterSpacing`, `maxHeight` had no unit before), and has none for the names React lists and for custom properties. A key, a `render`, the first paint, `ani.browser` and `ani.keyframes` say the same in every framework. `zIndex` and other integers are written as integers.
 - **Vue and Svelte follow `transition` and `count`** given as a getter, a ref or a store, as React and Solid do. Vue 3.2 or later is needed, as it was in fact.
-- Solid has a development build too.
 - **Faster.** No measured path is slower than version 2, and most are faster: a frame of a list spends about a third less time, a spring's settling time is solved about twice as fast, and an endless loop on `ani.browser` uses no main thread.
 - Fixed: an element that `popLayout` takes out of the flow while it still enters keeps the transform and the opacity it draws; a presence whose exit is turned back runs on the clock of the phase it is in; and a style React had rendered over is written again when the next phase starts.
 
