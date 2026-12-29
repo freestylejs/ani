@@ -50,4 +50,4 @@ card.to({ translateY: 0, scale: 1 })
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en) to read the documentation.

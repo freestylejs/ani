@@ -73,7 +73,7 @@ export function Draggable() {
 }
 ```
 
-Several recognizers on one element share one `ref` that calls each `attach`. Relations are instances: `useTap({ requireFailureOf: [double] })`. Options, events and reasons are in the [README of `@freestylejs/ani-gesture`](https://www.npmjs.com/package/@freestylejs/ani-gesture) and in [Input lifecycle](https://freestyle-ani.vercel.app/en/docs/gesture/input-lifecycle).
+Several recognizers on one element share one `ref` that calls each `attach`. Relations are instances: `useTap({ requireFailureOf: [double] })`. Options, events and reasons are in the [README of `@freestylejs/ani-gesture`](https://www.npmjs.com/package/@freestylejs/ani-gesture) and in [Input lifecycle](https://ani.freestylejs.dev/en/docs/gesture/input-lifecycle).
 
 ## Layout
 
@@ -105,8 +105,8 @@ export function List() {
 
 Layout looks at the page as something of it renders: a participant, a `LayoutGroup`, an `AnimatePresence`, or a component that calls `useLayoutTrigger()`. A change that renders none of them is not animated. Call `useLayoutTrigger()` in the component that owns the state, or wrap the change in `useLayoutGroup().update(fn)`.
 
-The guides: [Layout](https://freestyle-ani.vercel.app/en/docs/guides/layout), [Shared elements](https://freestyle-ani.vercel.app/en/docs/guides/layout-shared-elements), [Presence](https://freestyle-ani.vercel.app/en/docs/guides/layout-presence), [Direct manipulation](https://freestyle-ani.vercel.app/en/docs/guides/layout-direct-manipulation).
+The guides: [Layout](https://ani.freestylejs.dev/en/docs/guides/layout), [Shared elements](https://ani.freestylejs.dev/en/docs/guides/layout-shared-elements), [Presence](https://ani.freestylejs.dev/en/docs/guides/layout-presence), [Direct manipulation](https://ani.freestylejs.dev/en/docs/guides/layout-direct-manipulation).
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/react/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/react/use-ani) to read the documentation.

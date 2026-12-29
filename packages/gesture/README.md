@@ -246,7 +246,7 @@ per document, code and subject, as `[ANI_DEV_GESTURE_<WHAT>] message <docs url>`
 prints nothing. This holds in every framework and in vanilla code, with no setup.
 `PointerTracker.for(document).setDiagnostic(sink)` receives the same diagnostics as `(code, detail)`
 and replaces the default print (`setDiagnostic(null)` restores it). Every code has
-[a section of its own](https://freestyle-ani.vercel.app/en/docs/errors#development-warnings).
+[a section of its own](https://ani.freestylejs.dev/en/docs/errors#development-warnings).
 
 ## Reduced motion
 
@@ -327,7 +327,7 @@ under `prefers-reduced-motion: reduce`.
   finger. Up: the sheet rises to its top, then the list scrolls. Down: the list scrolls to 0, then the sheet
   sinks. At the lift the one that took the last part gets the velocity: the list coasts, the sheet springs to
   `snapTarget(offset, v, detents)`. The whole script, as the tests run it, is
-  [a sheet over a list](https://freestyle-ani.vercel.app/en/docs/recipes/sheet-and-list).
+  [a sheet over a list](https://ani.freestylejs.dev/en/docs/recipes/sheet-and-list).
   Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
   when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
   the sheet's grabber is a button that moves the sheet between its positions.

@@ -50,4 +50,4 @@ They are `@freestylejs/ani-react`, `/gesture` and `/layout`, name by name. [`src
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/solid/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/solid/use-ani) to read the documentation.

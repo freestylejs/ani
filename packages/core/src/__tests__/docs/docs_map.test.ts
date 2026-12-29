@@ -4,6 +4,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { docsFor } from '../../error'
+import { publicDocFiles } from './extractor'
 
 const ROOT = resolve(__dirname, '../../../../..')
 const DOCS = join(ROOT, 'packages/web/content/docs')
@@ -90,6 +92,33 @@ describe('P8-E: the site links resolve', () => {
             return brokenLinks(key, readFileSync(file, 'utf8'), pages)
         })
         expect(broken).toEqual([])
+    })
+
+    it('a readme and a changeset link to the site the errors link to, and reach a page there', () => {
+        const site = new URL(docsFor('ANI_INVALID_NODE')).origin
+        const files = publicDocFiles(ROOT)
+            .filter((file) => !file.startsWith(DOCS))
+            .concat(
+                walk(
+                    join(ROOT, '.changeset'),
+                    (n) => n.endsWith('.md'),
+                    new Set()
+                )
+            )
+        const links = files.flatMap((file) =>
+            [
+                ...readFileSync(file, 'utf8').matchAll(
+                    /\]\((https:\/\/[\w.-]*(?:vercel\.app|freestylejs\.dev))([^)\s]*)\)/g
+                ),
+            ].map((m) => ({ file: relative(ROOT, file), m }))
+        )
+        expect(links.length).toBeGreaterThan(10)
+        expect(links.filter(({ m }) => m[1] !== site)).toEqual([])
+        expect(
+            links.flatMap(({ file, m }) =>
+                brokenLinks(file, `](${m[2]})`, pages)
+            )
+        ).toEqual([])
     })
 
     it('a link to a missing page or heading is found (negative control)', () => {

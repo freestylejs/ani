@@ -69,7 +69,7 @@ A value goes to its end at once when the user prefers reduced motion. Pass `redu
 
 ## Documentation
 
-Read the [documentation](https://freestyle-ani.vercel.app/en), or start with [getting started](https://freestyle-ani.vercel.app/en/docs/introduction/getting-started).
+Read the [documentation](https://ani.freestylejs.dev/en), or start with [getting started](https://ani.freestylejs.dev/en/docs/introduction/getting-started).
 
 ## Contributing
 

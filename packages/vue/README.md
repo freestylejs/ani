@@ -45,8 +45,8 @@ const card = useAni(closed, {
 
 What a composable makes ends with its component or `effectScope`. On the server it gives the `style` an element starts with, and nothing moves.
 
-Gestures and layout need no adapter: see [Gesture and layout in Vue](https://freestyle-ani.vercel.app/en/docs/recipes/vue).
+Gestures and layout need no adapter: see [Gesture and layout in Vue](https://ani.freestylejs.dev/en/docs/recipes/vue).
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/vue/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/vue/use-ani) to read the documentation.

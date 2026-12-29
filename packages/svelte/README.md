@@ -42,8 +42,8 @@ npm install @freestylejs/ani-core @freestylejs/ani-svelte
 
 What a function makes ends with its component. On the server it gives the `style` an element starts with, and nothing moves.
 
-Gestures and layout need no adapter: see [Gesture and layout in Svelte](https://freestyle-ani.vercel.app/en/docs/recipes/svelte).
+Gestures and layout need no adapter: see [Gesture and layout in Svelte](https://ani.freestylejs.dev/en/docs/recipes/svelte).
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/svelte/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/svelte/use-ani) to read the documentation.

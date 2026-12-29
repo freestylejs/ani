@@ -60,4 +60,4 @@ An `ani.list` with an item for each element. A function of the index is asked on
 
 ## The rest
 
-The [reference](https://freestyle-ani.vercel.app/en/docs/reference/solid) lists every signature, and the doc comments say what each does.
+The [reference](https://ani.freestylejs.dev/en/docs/reference/solid) lists every signature, and the doc comments say what each does.
