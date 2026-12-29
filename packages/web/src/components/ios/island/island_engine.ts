@@ -183,7 +183,7 @@ interface Entry {
 }
 
 /** Moves nothing by itself: what is asked of a motion is where it would be. */
-const STILL = { subscribe() {}, unsubscribe() {} }
+const STILL = { subscribe: () => undefined, unsubscribe: () => undefined }
 
 /** One slot of a content layer: where it rests, and how present it is. */
 class ContentSlot {
