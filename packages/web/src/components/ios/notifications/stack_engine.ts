@@ -592,7 +592,11 @@ export class StackEngine {
         card.cleared = true
         if (this.landed.push(card) > 1) return
         queueMicrotask(() => {
-            const ids = this.landed.map(({ id }) => id)
+            // in the order of the cards, whichever the clock moved first
+            const at = [...this.cards.keys()]
+            const ids = this.landed
+                .map(({ id }) => id)
+                .sort((a, b) => at.indexOf(a) - at.indexOf(b))
             this.landed = []
             if (!this.disposed) this.options.onCleared(ids)
         })
