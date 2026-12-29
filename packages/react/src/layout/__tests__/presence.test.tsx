@@ -176,37 +176,31 @@ describe('react presence', () => {
 
     it('popLayout lifts a child, and not what leaves inside it', async () => {
         const clock = createManualClock()
-        for (const innerFirst of [false, true]) {
-            function Inside() {
-                const inside = usePresence(fadeOut, { clock: clock.clock })
-                return (
-                    <b
+        function Inside() {
+            const inside = usePresence(fadeOut, { clock: clock.clock })
+            return (
+                <b ref={inside.ref} style={inside.style} data-id="component" />
+            )
+        }
+        function Row({ innerFirst }: { innerFirst: boolean }) {
+            const first = usePresence(fadeOut, { clock: clock.clock })
+            const second = usePresence(fadeOut, { clock: clock.clock })
+            const [row, inside] = innerFirst ? [second, first] : [first, second]
+            return (
+                <li ref={row.ref} style={row.style} data-id="row">
+                    <i
                         ref={inside.ref}
                         style={inside.style}
-                        data-id="component"
+                        data-id="element"
                     />
-                )
-            }
-            function Row() {
-                const first = usePresence(fadeOut, { clock: clock.clock })
-                const second = usePresence(fadeOut, { clock: clock.clock })
-                const [row, inside] = innerFirst
-                    ? [second, first]
-                    : [first, second]
-                return (
-                    <li ref={row.ref} style={row.style} data-id="row">
-                        <i
-                            ref={inside.ref}
-                            style={inside.style}
-                            data-id="element"
-                        />
-                        <Inside />
-                    </li>
-                )
-            }
+                    <Inside />
+                </li>
+            )
+        }
+        for (const innerFirst of [false, true]) {
             const page = (shown: boolean) => (
                 <AnimatePresence initial={false} mode="popLayout">
-                    {shown && <Row key="row" />}
+                    {shown && <Row key="row" innerFirst={innerFirst} />}
                 </AnimatePresence>
             )
             const view = await mount(page(true))
