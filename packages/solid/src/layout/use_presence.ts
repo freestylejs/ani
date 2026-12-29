@@ -1,4 +1,5 @@
 import {
+    entranceOf,
     PresenceBinding,
     type PresenceContextValue,
     popStyle as popStyleOf,
@@ -72,10 +73,12 @@ export function usePresence<E extends HTMLElement>(
     const said = optionsNow()
     resolveMaxExit(said.maxExit, 'usePresence')
 
-    /** Once it is in, the page's own styles are what it has. */
-    const [entering, enter] = createSignal(true, { ownedWrite: true })
-    const binding = new PresenceBinding<E>(motionNow(), said, () =>
-        enter(false)
+    /** The entrance that is over: the page's own styles are what it has then. */
+    const [entered, enter] = createSignal<number | null>(null, {
+        ownedWrite: true,
+    })
+    const binding = new PresenceBinding<E>(motionNow(), said, (token) =>
+        enter(token)
     )
     const hear = (now: PresenceContextValue | null): void => {
         binding.context = now
@@ -104,6 +107,7 @@ export function usePresence<E extends HTMLElement>(
     const style = (): JSX.CSSProperties => {
         const now = context?.()
         if (now === undefined) return NOTHING
+        const entering = entered() !== entranceOf(now)
         const { element } = binding
         if (!now.present && now.popLayout && element) {
             // measured before the page changes, as the element is about to leave it
@@ -112,13 +116,13 @@ export function usePresence<E extends HTMLElement>(
                     token: now.token,
                     // an entrance cut short: what it is drawing stays its own to write
                     style: {
-                        ...(entering() ? entrance?.style : undefined),
-                        ...toCssNames(sheetOf(popStyleOf(element))),
+                        ...(entering ? entrance?.style : undefined),
+                        ...toCssNames(sheetOf(popStyleOf(element, now))),
                     },
                 }
             return popped.style
         }
-        if (!now.willEnter || !entering()) return NOTHING
+        if (!now.willEnter || !entering) return NOTHING
         if (entrance?.token !== now.token)
             entrance = {
                 token: now.token,

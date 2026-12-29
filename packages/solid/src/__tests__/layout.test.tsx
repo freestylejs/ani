@@ -107,6 +107,10 @@ describe('usePresence', () => {
         expect(el.textContent).toBe('b')
         await turn(5)
         expect(el.style.opacity).toBe('0.8')
+        await turn(6)
+        // in again, and as the page says again
+        expect(el.style.opacity).toBe('')
+        expect(el.style.transform).toBe('')
         await view.rerender({ shown: null })
         await turn(11)
         expect(toast()).toBeNull()

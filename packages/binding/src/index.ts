@@ -9,6 +9,7 @@ export { namespaceOf, OwnedScope, warnNested } from './group'
 export { Participant } from './participant'
 export { presenceClock } from './phase_clock'
 export {
+    entranceOf,
     PresenceBinding,
     type PresenceContextValue,
     popStyle,

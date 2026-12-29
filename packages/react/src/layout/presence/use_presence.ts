@@ -1,4 +1,5 @@
 import {
+    entranceOf,
     PresenceBinding,
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
@@ -80,13 +81,13 @@ export function usePresence<E extends HTMLElement>(
     resolveMaxExit(options?.maxExit, 'usePresence')
     const context = useContext(PresenceContext)
     const groupClock = useContext(LayoutContext)?.presenceClock
-    const [applyInitial, setApplyInitial] = useState(true)
+    // the entrance that is over. One that turns an exit back is another: React
+    // has to know its styles to take them away once it is over
+    const [entered, setEntered] = useState<number | null>(null)
     const [binding] = useState(
-        () =>
-            new PresenceBinding<E>(motion, options, () =>
-                setApplyInitial(false)
-            )
+        () => new PresenceBinding<E>(motion, options, setEntered)
     )
+    const applyInitial = context !== null && entered !== entranceOf(context)
     binding.context = context
     binding.groupClock = groupClock
     binding.motion = motion
@@ -118,7 +119,7 @@ export function usePresence<E extends HTMLElement>(
         // an entrance cut short: what it is drawing stays its own to write
         return {
             ...(applyInitial ? initialStyle : undefined),
-            ...popStyleOf(element),
+            ...popStyleOf(element, context!),
         }
     }, [popping, context?.token])
 

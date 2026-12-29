@@ -10,6 +10,8 @@ import { type PopReaders, popBox } from './pop_geometry'
 
 /** What `AnimatePresence` tells an element inside. */
 export interface PresenceContextValue {
+    /** The `AnimatePresence` it is in. */
+    readonly owner?: object
     readonly key: string
     readonly token: number
     readonly present: boolean
@@ -32,8 +34,32 @@ const POP_READERS: PopReaders<HTMLElement> = {
     view: (node) => node.ownerDocument.defaultView,
 }
 
-/** The style that lifts an exiting element out of the flow where it is (`popLayout`). */
-export function popStyle(element: HTMLElement) {
+/** What enters and leaves by a binding, by its element. */
+const bound = /*@__PURE__*/ new WeakMap<
+    Element,
+    PresenceBinding<HTMLElement>
+>()
+
+/** Whether an element around `element` leaves with it, and takes it along. */
+function carried(
+    element: HTMLElement,
+    { key, owner }: PresenceContextValue
+): boolean {
+    if (owner === undefined) return false
+    for (let at = element.parentElement; at; at = at.parentElement) {
+        const around = bound.get(at)?.context
+        if (around?.owner === owner && around.key === key) return true
+    }
+    return false
+}
+
+/**
+ * The style that lifts an exiting element out of the flow where it is
+ * (`popLayout`). One inside another that is lifted with it stays where it is
+ * in there.
+ */
+export function popStyle(element: HTMLElement, context: PresenceContextValue) {
+    if (carried(element, context)) return {}
     return {
         position: 'absolute',
         ...popBox(element, POP_READERS),
@@ -42,6 +68,10 @@ export function popStyle(element: HTMLElement) {
         pointerEvents: 'none',
     } as const
 }
+
+/** The phase an element came in with: the one of now, or the one before an exit. */
+export const entranceOf = ({ token, present }: PresenceContextValue): number =>
+    present ? token : token - 1
 
 /** One `usePresence`: what its last render said, and the handle of its element. */
 export class PresenceBinding<E extends HTMLElement> {
@@ -62,8 +92,8 @@ export class PresenceBinding<E extends HTMLElement> {
     constructor(
         public motion: PresenceMotion,
         public options: PresenceOptions | undefined,
-        /** The enter finished: the initial style may go. */
-        readonly entered: () => void
+        /** The enter that `token` began finished: the initial style may go. */
+        readonly entered: (token: number) => void
     ) {}
 
     readonly ref = (element: E | null): void => {
@@ -87,6 +117,7 @@ export class PresenceBinding<E extends HTMLElement> {
             clock: this.#phaseClock ?? options?.clock,
         })
         this.#bound = element
+        bound.set(element, this as unknown as PresenceBinding<HTMLElement>)
         this.#registration = context.register(element.ownerDocument)
         this.start()
     }
@@ -108,6 +139,7 @@ export class PresenceBinding<E extends HTMLElement> {
     #release(): void {
         this.#handle?.dispose()
         this.#handle = null
+        if (this.#bound) bound.delete(this.#bound)
         this.#bound = null
         this.#phaseClock = null
         this.#started = null
@@ -137,7 +169,7 @@ export class PresenceBinding<E extends HTMLElement> {
             // Keep the initial style until the enter has finished: React
             // would otherwise clear values the enter is writing.
             void handle.enter().then(() => {
-                if (live() && this.context?.present) this.entered()
+                if (live() && this.context?.present) this.entered(context.token)
             })
         }
     }

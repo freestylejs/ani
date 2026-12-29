@@ -153,6 +153,7 @@ export class PresenceList<T> {
     ): PresenceContextValue {
         const { registry, documents } = this
         return {
+            owner: registry,
             key: String(key),
             token,
             present,

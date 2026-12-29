@@ -129,6 +129,104 @@ describe('react presence', () => {
         }
     })
 
+    it('an exit turned back leaves no style behind, however often', async () => {
+        const clock = createManualClock()
+        const motion = {
+            enter: { opacity: 1, translateY: 0 },
+            exit: { opacity: 0, translateY: 10 },
+        }
+        function Toast() {
+            const toast = usePresence(motion, {
+                clock: clock.clock,
+                transition: ani.curve({ duration: 1, ease: 'linear' }),
+            })
+            return <p ref={toast.ref} style={toast.style} />
+        }
+        const page = (shown: boolean) => (
+            <AnimatePresence>{shown && <Toast key="toast" />}</AnimatePresence>
+        )
+        const view = await mount(page(false))
+        const turn = (frames: number) =>
+            act(async () => {
+                clock.frames(frames, 100)
+            })
+        try {
+            await view.rerender(page(true))
+            const toast = view.container.querySelector('p')!
+            expect(toast.style.opacity).toBe('0')
+            await turn(11)
+            expect(toast.style.cssText).toBe('')
+            for (let times = 0; times < 2; times++) {
+                await view.rerender(page(false))
+                await turn(4)
+                expect(toast.style.opacity).toBe('0.6')
+                await view.rerender(page(true))
+                // it goes on from where it is
+                expect(toast.style.opacity).toBe('0.6')
+                await turn(11)
+                expect(toast.style.cssText).toBe('')
+            }
+            await view.rerender(page(false))
+            await turn(11)
+            expect(view.container.querySelector('p')).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('popLayout lifts a child, and not what leaves inside it', async () => {
+        const clock = createManualClock()
+        for (const innerFirst of [false, true]) {
+            function Inside() {
+                const inside = usePresence(fadeOut, { clock: clock.clock })
+                return (
+                    <b
+                        ref={inside.ref}
+                        style={inside.style}
+                        data-id="component"
+                    />
+                )
+            }
+            function Row() {
+                const first = usePresence(fadeOut, { clock: clock.clock })
+                const second = usePresence(fadeOut, { clock: clock.clock })
+                const [row, inside] = innerFirst
+                    ? [second, first]
+                    : [first, second]
+                return (
+                    <li ref={row.ref} style={row.style} data-id="row">
+                        <i
+                            ref={inside.ref}
+                            style={inside.style}
+                            data-id="element"
+                        />
+                        <Inside />
+                    </li>
+                )
+            }
+            const page = (shown: boolean) => (
+                <AnimatePresence initial={false} mode="popLayout">
+                    {shown && <Row key="row" />}
+                </AnimatePresence>
+            )
+            const view = await mount(page(true))
+            await view.rerender(page(false))
+            const position = (id: string) =>
+                view.container.querySelector<HTMLElement>(`[data-id="${id}"]`)!
+                    .style.position
+            expect(['row', 'element', 'component'].map(position)).toEqual([
+                'absolute',
+                '',
+                '',
+            ])
+            await act(async () => {
+                clock.frames(20)
+            })
+            expect(view.container.querySelector('li')).toBeNull()
+            await view.unmount()
+        }
+    })
+
     it('keeps the same node when a key re-enters during exit', async () => {
         const clock = createManualClock()
         const motion = {
