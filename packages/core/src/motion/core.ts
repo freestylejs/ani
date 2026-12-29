@@ -375,6 +375,7 @@ export class Core {
             const item = aims.items[at]!
             const key = aims.keys[at]!
             item.changed = true
+            item.placed = false
             for (let part = 0; part < key.size; part++, lanes++) {
                 const lane = item.lanes[key.first + part]!
                 start(lane, lane, aims, at, part, pace)
@@ -551,6 +552,7 @@ export class Core {
             const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
             item.changed = true
+            item.placed = true
             for (const name in own) {
                 if (own[name] === undefined) continue
                 const key = item.shape.byName.get(name)!
@@ -835,7 +837,7 @@ export class Core {
     }
 
     /** Draws an item, and those that move exactly like it. */
-    protected show(item: Item): void {
+    show(item: Item): void {
         const { twins, painters } = item
         if (twins === null && painters.length === 1) {
             const painter = painters[0]!
@@ -1026,6 +1028,8 @@ export class Core {
         if (this.disposed) return
         this.sync()
         for (const item of this.items) {
+            // one that was just sent somewhere is on its way all the same
+            if (!item.changed) item.placed = true
             item.changed = true
             const from = item.lead ?? item
             const { snapshot } = from

@@ -70,6 +70,9 @@ function easingOver(lane: Lane, from: number, until: number): string | null {
  * Keyframes over `[from, until]`, in seconds from now. `turn`: they are drawn
  * over and over, so the last instant is the one before the next turn.
  *
+ * `phase`: when the first of the frames to come is, which samples are drawn
+ * for: what a page shows then is what was asked for that time, not between.
+ *
  * It walks the item's movement from one step to the next. Between two of them
  * every lane is on one leg.
  */
@@ -79,7 +82,8 @@ export function framesOf(
     index: number,
     from: number,
     until: number,
-    turn: boolean
+    turn: boolean,
+    phase = 0
 ): Keyframe[] {
     const { shape, lanes } = item
     const { declarations, count } = shape
@@ -212,15 +216,34 @@ export function framesOf(
         frames.push(frame)
     }
 
-    /** Draws `[t, next]` straight from sample to sample, from `a`. */
-    const samples = (t: number, next: number): void => {
+    /** The next sample, counting from the frame at `phase`. */
+    let beat = 0
+    const timeOfBeat = (): number => from + phase + beat * SAMPLE
+    /**
+     * Draws `[t, next]` straight from sample to sample. They keep one beat,
+     * the frames', whatever turns come between: an application may well draw
+     * something else at the very instant one lane turns, and no frame is then.
+     * Where nothing moves (`stands`) the first and the last of them do.
+     */
+    const samples = (t: number, next: number, stands: boolean): void => {
         legs(t)
-        const steps = Math.max(1, Math.ceil((next - t) / SAMPLE - 1e-6))
-        for (let i = 1; i <= steps; i++) {
-            key(t + ((i - 1) * (next - t)) / steps, 'linear')
-            if (i === steps) ends(next, a)
-            else reads(t + (i * (next - t)) / steps, a, false)
+        if (stands) {
+            const last = Math.ceil((next - EPSILON - from - phase) / SAMPLE) - 1
+            if (timeOfBeat() < next - EPSILON) {
+                key(timeOfBeat(), 'linear')
+                if (last > beat) {
+                    beat = last
+                    key(timeOfBeat(), 'linear')
+                }
+                beat++
+            }
+            return
         }
+        for (; timeOfBeat() < next - EPSILON; beat++) {
+            reads(timeOfBeat(), a, false)
+            key(timeOfBeat(), 'linear')
+        }
+        ends(next, a)
     }
 
     /**
@@ -295,6 +318,8 @@ export function framesOf(
 
     for (let i = 0; i < count; i++) a[i] = lanes[i]!.value(timeAt(i, from))
     let t = from
+    // before the first of the frames
+    if (!fitted && phase > EPSILON) key(t, 'linear')
     while (t < until - EPSILON) {
         // the next instant at which some lane goes another way
         let next = until
@@ -316,11 +341,11 @@ export function framesOf(
             ends(next, b)
             if (a.some(outside) || b.some(outside)) easing = null
         }
-        if (easing === '' || (fitted && easing !== null)) {
+        if (!fitted) samples(t, next, easing === '')
+        else if (easing !== null) {
             key(t, easing || 'linear')
             ends(next, a)
-        } else if (fitted) curves(t, next)
-        else samples(t, next)
+        } else curves(t, next)
         t = next
         if (turn && t >= until - EPSILON) break
         // a step at this very instant is drawn as the jump it is
@@ -331,6 +356,7 @@ export function framesOf(
         }
         if (jumps) key(t, 'linear')
         for (let i = 0; i < count; i++) a[i] = b[i]!
+        if (jumps && !fitted) key(t, 'linear')
     }
     key(until, 'linear')
     return frames

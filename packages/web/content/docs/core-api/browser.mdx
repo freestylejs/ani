@@ -31,7 +31,8 @@ Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api
 -   **There is no `scrub`.** An input moves a value on every frame, which is what the clock is for. The types of such a value do not have it, and a call from JavaScript throws.
 -   **It draws elements only.** `bind` throws for a target with no `animate`.
 -   **A clock of your own does not drive it.** The browser's time does, so a `timeScale` or a manual clock has no effect. The clock still says whether motion is reduced.
--   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values.
+-   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values. A style it gives only on the way, like a `clipPath`, starts from and ends at what your page's CSS gives the element.
+-   **A value your code sets again and again is drawn frame by frame meanwhile.** That is a hand that drags it with `set`. What else moves of it goes on, and the browser has it all back as soon as the hand rests or lets go with `to`.
 
 When a motion ends, the last styles are written on the element and the animation is taken away. None stays behind.
 
@@ -40,7 +41,7 @@ When a motion ends, the last styles are written on the element and the animation
 -   **Use it** for a motion that must stay smooth while the page works: a route that loads, a long list that renders.
 -   **Use it** for endless loops. A [loop](/en/docs/core-api/loop) becomes one animation that repeats by itself, with no work for the page.
 -   **Use the clock** for what follows a finger or a scroll, for text and canvas, and for tests with a clock turned by hand.
--   Only `transform`, `opacity` and a few others, like `filter`, can skip the page's main thread. A `width` is drawn by the browser too, but waits for the page like any other change.
+-   Only `transform`, `opacity` and a few others, like `filter`, can skip the page's main thread. A `width` is drawn by the browser too, but waits for the page like any other change. An element that moves both has them in animations of their own, so the `transform` does not wait for the `width`. How often a screen is drawn is for the device and the browser to say.
 
 ```ts live
 import { ani } from "@freestylejs/ani-core";

@@ -250,6 +250,9 @@ export function box(): Box {
             kept[name] = value
         },
     })
+    Object.defineProperty(kept, 'getPropertyValue', {
+        value: (name: string) => kept[name] ?? '',
+    })
     const element: Box = {
         style,
         get runs() {
@@ -283,6 +286,8 @@ export function drawn(element: Box, name: string): number[] {
     for (const animation of animationsOf(element)) {
         const { startTime, effect, keyframes, playState } = animation
         if (playState === 'idle' || startTime === null) continue
+        // another animation of the element draws that one
+        if (!(name in keyframes[0]!)) continue
         const { delay = 0, duration, iterations = 1, fill } = effect.options
         const length = duration as number
         const time = browser!.waapi.now - startTime - delay

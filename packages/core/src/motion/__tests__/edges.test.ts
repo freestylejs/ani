@@ -347,13 +347,16 @@ describe('the browser', () => {
             near(drawn(element, 'opacity')[0]!, taken, 0.0015)
             near(drawn(element, 'width')[0]!, Math.max(0, width), 0.15)
         }
-        for (const { frames } of element.runs)
-            for (const frame of frames) {
-                expect(
-                    Number.parseFloat(frame.width as string)
-                ).toBeGreaterThanOrEqual(0)
-                expect(frame.opacity).toBeLessThanOrEqual(1)
-            }
+        const drawnAs = (name: string) =>
+            element.runs.flatMap(({ frames }) =>
+                frames.flatMap((frame) =>
+                    name in frame
+                        ? [Number.parseFloat(String(frame[name]))]
+                        : []
+                )
+            )
+        expect(Math.min(...drawnAs('width'))).toBe(0)
+        expect(Math.max(...drawnAs('opacity'))).toBe(1)
     })
 
     it('draws a curve that comes back to where it began', () => {

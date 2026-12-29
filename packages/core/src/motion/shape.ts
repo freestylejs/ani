@@ -236,6 +236,8 @@ export class Item {
     dirty = false
     /** Whether its lanes went other ways since an engine last drew it. */
     changed = false
+    /** Whether that was a value put in place, and not a way to go. */
+    placed = false
     /** What draws it, when an engine does. */
     drawn: Drawn[] | null = null
     /** Its values as an object, until one changes. */
