@@ -117,6 +117,49 @@ describe('useAni of Vue', () => {
         unmount()
     })
 
+    it('a part kept in setup is where the value is, whatever renders', async () => {
+        const mc = createManualClock()
+        const label = ref('a')
+        const { container, unmount } = mount(
+            of(
+                `<i v-bind="dim" />
+                <i class="dim" v-bind="dim" />
+                <i style="left: 0" :ref="dim.ref" :style="dim.style" />
+                <i class="dot" v-bind="dot" />
+                <p>{{ label }}</p>`,
+                () => {
+                    const options = {
+                        to: { p: 1 },
+                        transition: line(1),
+                        clock: mc.clock,
+                    }
+                    const parts = {
+                        dim: ({ p }: { p: number }) => ({ opacity: p }),
+                    }
+                    const one = useAni({ p: 0 }, { ...options, parts })
+                    const many = useAniList({ p: 0 }, { ...options, parts })
+                    return {
+                        label,
+                        dim: one.part('dim'),
+                        dot: many.part('dim', 0),
+                    }
+                }
+            )
+        )
+        expect(opacities(container)).toEqual([0, 0, 0, 0])
+        for (const [frames, opacity] of [
+            [5, 0.5],
+            [5, 1],
+        ] as const) {
+            await nextTick()
+            mc.frames(frames, 100)
+            label.value += 'b'
+            await nextTick()
+            expect(opacities(container)).toEqual(Array(4).fill(opacity))
+        }
+        unmount()
+    })
+
     it('`transition` as a getter or a ref: the next motion goes by it', async () => {
         const mc = createManualClock()
         const goal = ref({ opacity: 0 })

@@ -225,6 +225,22 @@ function refsOf(link: ComponentLink) {
     }
 }
 
+/** What an element of `parts` is given. It may be kept: its style is asked for at every patch. */
+const elementOf = (
+    link: ComponentLink,
+    refAt: ReturnType<typeof refsOf>,
+    index: number,
+    name: string
+): AniElement => ({
+    ref: refAt(index, name),
+    get style() {
+        return styleNow(link, index, name) as StyleValue
+    },
+    set style(_) {
+        // Vue normalizes the props of `v-bind` in place: nothing to keep
+    },
+})
+
 /** What a value is given, one by one: an engine makes the object faster than by a copy. */
 interface Given {
     ref: AniElement['ref']
@@ -264,10 +280,7 @@ export function useAni<
     styled(made, () => styleNow(link))
     const bound = made as object as Given
     bound.ref = refAt()
-    bound.part = (name) => ({
-        ref: refAt(0, name),
-        style: styleNow(link, 0, name),
-    })
+    bound.part = (name) => elementOf(link, refAt, 0, name)
     return markRaw(made) as unknown as ReturnType<typeof useAni<I, P, E, R, S>>
 }
 
@@ -302,10 +315,8 @@ export function useAniList<
         Object.assign(made, {
             ref: (index: number) => refAt(index),
             style: (index: number) => styleNow(link, index),
-            part: (name: string, index: number) => ({
-                ref: refAt(index, name),
-                style: styleNow(link, index, name),
-            }),
+            part: (name: string, index: number) =>
+                elementOf(link, refAt, index, name),
         })
     ) as unknown as ReturnType<typeof useAniList<I, P, E, R, S>>
 }

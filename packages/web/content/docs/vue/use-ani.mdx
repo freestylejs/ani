@@ -39,8 +39,8 @@ const card = useAni(closed, {
 ### What it gives
 
 -   **`card.ref`** shows the value on one element, or on the root element of a component. An element that comes later shows the value as it is then.
--   **`card.style`** is how the element looks as the component renders, on the server too. Add styles of your own with an array: `:style="[card.style, { color }]"`.
--   **`card.part(name)`** has a `ref` and a `style` for one of several elements: `v-bind="card.part('shadow')"`.
+-   **`card.style`** is how the element looks as the component renders, on the server too. Add styles of your own with an array: `:style="[card.style, { color }]"`. Read it there, in the template: a `style` taken out of `card` in setup stays as it was.
+-   **`card.part(name)`** has a `ref` and a `style` for one of several elements: `v-bind="card.part('shadow')"`. It can be kept in a constant.
 -   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.timeline(motion)`, `card.stop()`, `card.value`.
 
 ### From an event
