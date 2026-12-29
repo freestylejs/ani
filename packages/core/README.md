@@ -43,7 +43,9 @@ card.to({ translateY: 0, scale: 1 })
 
 | Entry | What it has |
 | :--- | :--- |
-| `@freestylejs/ani-core` | `ani`, the clock, errors, and `channel` and `FrameEngine` for engines of your own |
+| `@freestylejs/ani-core` | `ani`, the clock and errors |
+| `@freestylejs/ani-core/ani` | What is in `ani`, name by name |
+| `@freestylejs/ani-core/engine` | `channel` and `FrameEngine`, for engines of your own |
 | `@freestylejs/ani-core/values` | Codecs for colors, lengths and CSS strings |
 | `@freestylejs/ani-core/testing` | A clock you turn by hand |
 | `@freestylejs/ani-core/adapter` | For Ani's own packages, not for applications |

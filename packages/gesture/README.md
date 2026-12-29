@@ -234,8 +234,8 @@ a draggable card can stay a `<button>`.
   finger lands); `set(offset)` restores one; `setBounds(min, max, now, size?)` follows a content
   or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
 
-Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
-argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
+Every function but `recordSample`, which ignores a sample that is not finite, throws `RangeError` with
+`code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
 duration option above 30 (`ScrollModel`'s `bounceDuration` included) throws with "durations are in
 seconds". `Infinity` is accepted by one duration option, `Tap.maxDuration` (no limit); it is not a general
 error elsewhere: `Pan`'s `maxPointers: Infinity` is valid.
@@ -339,10 +339,10 @@ under `prefers-reduced-motion: reduce`.
 
 `@freestylejs/ani-gesture/testing` drives recognizers in jsdom without a private harness:
 `pointerEvent(type, x, y, time, options?)` builds a `PointerEvent` with a position and a `timeStamp`
-(jsdom has neither), `new Finger({ kind?, id?, clock? })` scripts `down`, `move`, `up`, `cancel` and
+(jsdom has neither), `new Finger({ kind?, id?, primary?, clock? })` scripts `down`, `move`, `up`, `cancel` and
 `lostCapture` on an element (the timestamp is the positional `time` argument of `down`, `move`, `up` and
 `cancel`, else the injected `clock`'s `now()`; neither is a `TypeError`; `lostCapture` is the one synthetic
-event, with a `timeStamp` of 0), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
+event, with a `timeStamp` of 0; the second finger of a pinch needs `primary: false`), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
 function. Pass `ManualClock.timers` from `@freestylejs/ani-core/testing` as `timers` to run a Tap or a
 LongPress on manual time.
 

@@ -10,6 +10,7 @@
         "performance",
         "reduced-motion",
         "testing",
-        "ssr"
+        "ssr",
+        "migration"
     ]
 }

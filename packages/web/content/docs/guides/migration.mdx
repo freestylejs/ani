@@ -1,0 +1,159 @@
+---
+title: Migrating from 1.x
+description: What each name of Ani 1.x is in Ani 3, and what behaves differently.
+---
+
+Ani 3 follows 1.3 on npm; there was no version 2. Every package is new, so move them together: `ani-core` and the package of your framework, all at version 3. There is no codemod. The types name most of what is left to change.
+
+### What changed
+
+In 1.x you built a **timeline** from nodes and played it `from` a state. In Ani 3 a [**value**](/en/docs/core-api/value) has a state, and goes where you say from wherever it is.
+
+```text
+// 1.x
+const timeline = a.rafTimeline(
+  a.sequence([
+    a.ani({ to: { opacity: 1, translateY: 0 }, duration: 0.3, timing: a.timing.easeOut() }),
+    a.delay(1),
+    a.ani({ to: { opacity: 0 }, duration: 0.2 }),
+  ])
+);
+timeline.onUpdate(({ state }) => Object.assign(element.style, createStyleSheet(state)));
+timeline.play({ from: { opacity: 0, translateY: 24 } });
+```
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const toast = ani.value({ opacity: 0, translateY: 24 });
+toast.bind(element); // draws it, each key as a style
+
+const timeline = toast.to(
+  ani.sequence([
+    ani.to({ opacity: 1, translateY: 0 }, ani.curve({ duration: 0.3, ease: "out" })),
+    ani.delay(1),
+    ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: "linear" })),
+  ])
+);
+timeline.pause();
+```
+
+### Motions
+
+| 1.x | Ani 3 |
+| :--- | :--- |
+| `import { a }` | `import { ani }` |
+| `a.ani({ to, duration, timing })` | [`ani.to(to, transition)`](/en/docs/core-api/motion) |
+| `a.sequence`, `a.parallel`, `a.delay` | `ani.sequence`, `ani.parallel`, `ani.delay` |
+| `a.stagger(nodes, offset)` | [`ani.stagger(motions, offset)`](/en/docs/core-api/stagger), and one motion over the items of an [`ani.list`](/en/docs/core-api/list) |
+| `a.loop(node, times)` | `ani.loop(motion, times)`; with no number it never ends |
+| the `timing` of a sequence, a parallel, a stagger or a loop | `ani.to(motion, transition)` around it |
+| the `id` of a node | none |
+
+### Timing
+
+A step that names no transition is a spring now. In 1.x it was linear.
+
+| 1.x | Ani 3 |
+| :--- | :--- |
+| `T`, `a.timing` | [`ani.curve` and `ani.spring`](/en/docs/core-api/transition) |
+| `linear()`, `ease()`, `easeIn()`, `easeOut()`, `easeInOut()` | `ease: "linear"`, `"ease"`, `"in"`, `"out"`, `"inOut"` |
+| `bezier({ p2, p3 })` | `ease: [p2.x, p2.y, p3.x, p3.y]` |
+| `spring({ m, k, c })`, `dynamicSpring(...)` | `ani.spring({ duration, bounce })`; each one keeps the speed it is met with |
+| a `TimingFunction` of your own | [`ease` as a function](/en/docs/core-api/advanced/custom-curves) |
+
+The same spring, by its numbers:
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const springOf = (m: number, k: number, c: number) => {
+  const damping = c / (2 * Math.sqrt(k * m));
+  return ani.spring({
+    duration: 2 * Math.PI * Math.sqrt(m / k),
+    bounce: damping <= 1 ? 1 - damping : 1 / damping - 1,
+  });
+};
+
+ani.value({ x: 0 }).to({ x: 100 }, springOf(1, 100, 10));
+```
+
+### Timelines
+
+These names are gone, and the classes `RafAniTimeline` and `WebAniTimeline` with them. What they did is now a value's, or the timeline's that `to` returns.
+
+| 1.x | Ani 3 |
+| :--- | :--- |
+| `rafTimeline(node)`, `a.dynamicTimeline(node)` | `ani.value(start)`, then `value.to(motion)`; [`value.timeline(motion)`](/en/docs/core-api/timeline) for one that does not play yet |
+| `webTimeline(node)`, `a.timeline(node)`, `a.waapiTimeline(node)` | the same, with [`{ engine: ani.browser }`](/en/docs/core-api/browser) |
+| `play({ from })` | the state the value has; a motion that begins with `ani.set(from)` starts there each time |
+| `play({ repeat: n })`, which played `n + 1` times | `ani.loop(motion, n + 1)`, the motion beginning with an `ani.set` |
+| `play({ delay: 500 })`, in milliseconds | `ani.delay(0.5, motion)`, in seconds |
+| `play({ keyframes, durations })` | a function that [returns the motion](/en/docs/core-api/motion#reuse) |
+| `play(config, canBeIntercepted)` | a motion can always be sent elsewhere; ask `value.status` where it should not be |
+| `resume()` | `play()` |
+| `reset()` | `value.set(start)` |
+| `cancel()` | `value.stop()` |
+| `seek(seconds)`, which paused | `seek(seconds)`; a playing timeline plays on from there |
+| `getCurrentValue()` | `value.value` |
+| `onUpdate(({ state }) => ...)` of the timeline | `value.onUpdate(({ value }) => ...)` |
+| `resolver`, `propertyResolver` | the [`render`](/en/docs/core-api/value#drawing) of `bind` |
+| `createStyleSheet(state)` | `bind` writes the styles; `style` of `useAni` has the first ones, on a server too |
+| `compileToKeyframes(plan, from)`, `calculateSegmentState` | [`ani.keyframes(motion)`](/en/docs/core-api/keyframes) |
+| `createStates({ initial, states })`, `transitionTo(state)` | [an object of goals](/en/docs/core-api/motion#states), and `value.to(POSES[state])` |
+| `AnimationClock.create()`, `AnimationClock.configure(max)` | [`ani.clock`](/en/docs/core-api/clock), `ani.clock.configure({ maxDeltaTime: max })`, or a `createClock` of your own |
+| `EventManager`, the `events` option | the event handlers of your framework |
+
+### Components
+
+`useAni` keeps its name and does something else: it makes the value, and the component does not render while it moves. The hooks have the same names in React, Vue, Svelte and Solid.
+
+| 1.x | Ani 3 |
+| :--- | :--- |
+| `useAniRef(ref, { timeline, initialValue })` | `useAni(initial, { to })`; put its `ref` and `style` on the element |
+| `const [state, timeline] = useAni(timeline, initial)` | `useAni(initial, { to })`, and `useAniValue(value, select)` where a render shows a number |
+| `useAniStates(ref, { initial, states })` | `useAni(POSES[state], { to: POSES[state] })`, the state kept by the component |
+| Solid: `createAni`, `createAniRef`, `createAniStates` | `useAni`, for Solid 2 |
+
+```tsx
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
+import { useState } from "react";
+
+const POSES = {
+  rest: { scale: 1, opacity: 0.7 },
+  hover: { scale: 1.05, opacity: 1 },
+};
+const quick = ani.spring({ duration: 0.3 });
+
+export function Button() {
+  const [state, setState] = useState<keyof typeof POSES>("rest");
+  const button = useAni(POSES.rest, { to: POSES[state], transition: quick });
+
+  return (
+    <button
+      ref={button.ref}
+      style={button.style}
+      onPointerEnter={() => setState("hover")}
+      onPointerLeave={() => setState("rest")}
+    >
+      Save
+    </button>
+  );
+}
+```
+
+`@freestylejs/ani-solid` 3 needs Solid 2. With Solid 1, stay on 1.x of the Solid package and of `ani-core`.
+
+### What the types do not tell you
+
+-   **Reduced motion is respected.** With the preference on, a motion is at its end at once. [Choose per value](/en/docs/guides/reduced-motion).
+-   **A number is in pixels for every style that is a length**, and has no unit for the others. See [Drawing](/en/docs/core-api/value#drawing).
+-   **`ani-core` is a peer dependency** of the other packages: install it beside them, so a page has one clock.
+-   **When the browser drew a motion**, its last styles are written on the element, and the animation is taken away.
+-   **A mistake throws where it is written.** What a wrong number, key or unit says is on the [errors](/en/docs/errors) page.
+
+### Related
+
+-   [Getting started](/en/docs/introduction/getting-started) - Ani 3 from the beginning.
+-   [Core concepts](/en/docs/introduction/core-concepts) - Values, motions and timelines.

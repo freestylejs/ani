@@ -321,8 +321,8 @@ export class PointerTracker {
     }
 
     /**
-     * Routes this document's development diagnostics (§8) to `sink`, or stops
-     * them with `null`. A duplicate package copy found earlier is reported to
+     * Routes this document's development diagnostics (§8) to `sink`; `null`
+     * prints them on the console again. A duplicate package copy found earlier is reported to
      * the new sink at once.
      */
     setDiagnostic(sink: DiagnosticSink | null): void {

@@ -8,7 +8,7 @@ Ani for Solid 2: values, lists, gestures, layout and presence, by the names the 
 npm install @freestylejs/ani-core @freestylejs/ani-solid
 ```
 
-`solid-js` and `@solidjs/web` `^2.0.0` are peer dependencies (Solid 2 needs Node 22.12 or later for its server). `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `/layout` needs `@freestylejs/ani-layout`, `/gesture` needs `@freestylejs/ani-gesture`. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. For Solid 1, stay on version 2 of this package.
+`solid-js` and `@solidjs/web` `^2.0.0` are peer dependencies (Solid 2 needs Node 22.12 or later for its server). `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `/layout` needs `@freestylejs/ani-layout`, `/gesture` needs `@freestylejs/ani-gesture`. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone. For Solid 1, stay on version 1 of this package and of `@freestylejs/ani-core`.
 
 ## Quick start
 

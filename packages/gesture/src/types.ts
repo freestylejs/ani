@@ -12,8 +12,8 @@ export interface Point {
 export type PointerKind = 'touch' | 'pen' | 'mouse'
 
 /**
- * Why a live (began) recognizer was cancelled (G-3.4). Members may be added in
- * a minor release: treat an unknown reason like `'owner'`.
+ * Why a live (began) recognizer was cancelled (G-3.4). Members change only in
+ * a major release (G-11.2).
  */
 export type CancelReason =
     | 'browser'
@@ -27,8 +27,7 @@ export type CancelReason =
 
 /**
  * Why a recognizer failed before it began, or a discrete one before it
- * recognized (G-3.4). Members may be added in a minor release: treat an
- * unknown reason like `'owner'`.
+ * recognized (G-3.4). Members change only in a major release (G-11.2).
  */
 export type FailReason =
     | 'lifted'
