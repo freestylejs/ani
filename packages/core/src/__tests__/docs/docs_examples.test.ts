@@ -393,10 +393,19 @@ describe('P8-E: no trace of a removed API in the public documents', () => {
                     : []
             )
 
+    // the one page that says what became of each removed name
+    const GUIDE = 'packages/web/content/docs/guides/migration.mdx'
+
     it('finds none in the READMEs, the API.md files and the docs site', () => {
-        const found = publicDocFiles(repoRoot).flatMap((path) =>
-            traces(relative(repoRoot, path), readFileSync(path, 'utf8'))
+        const files = publicDocFiles(repoRoot).map((path) =>
+            relative(repoRoot, path)
         )
+        expect(files).toContain(GUIDE)
+        const found = files
+            .filter((file) => file !== GUIDE)
+            .flatMap((file) =>
+                traces(file, readFileSync(resolve(repoRoot, file), 'utf8'))
+            )
         expect(found).toEqual([])
     })
 

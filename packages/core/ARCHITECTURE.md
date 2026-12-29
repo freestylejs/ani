@@ -60,7 +60,7 @@ by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscribe
 |---|---|
 | arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
 | joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
-| an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled. The part of a frame an idle clock starts in never counts as one |
+| an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled. The part of a frame an idle clock starts in never makes that less |
 | a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
 
 An explicit origin is used only where this document or layout's names it; an ordinary join never takes

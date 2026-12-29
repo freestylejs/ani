@@ -75,7 +75,7 @@ const springOf = (m: number, k: number, c: number) => {
   });
 };
 
-ani.value({ x: 0 }).to({ x: 100 }, springOf(1, 100, 10));
+export const snappy = springOf(1, 100, 10); // 0.63 s, bounce 0.5
 ```
 
 ### Timelines

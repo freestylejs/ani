@@ -36,7 +36,7 @@ export class TimeBase {
     // to its first frame is a part of one, and never makes it less.
     #startLimit = DEFAULT_FRAME
     #lastTimestamp = 0
-    // Whether that was a frame, and not the start of an idle clock.
+    // Whether that was a frame, and not an idle clock that started between two.
     #sinceFrame = false
     // The frame being run (valid while `ticking`): its timestamp and its time
     // scale, so `startDelta` measures with the scale `dt` was computed with.
@@ -87,8 +87,9 @@ export class TimeBase {
     }
 
     public restart(now: number): void {
+        // started again at the instant of a frame, the gap to the next is whole
+        if (now !== this.#lastTimestamp) this.#sinceFrame = false
         this.#lastTimestamp = now
-        this.#sinceFrame = false
     }
 
     public beginFrame(timestamp: number, suspended: boolean): number {

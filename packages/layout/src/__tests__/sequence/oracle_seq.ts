@@ -92,7 +92,7 @@ export const ORDINARY_LIMIT_MS = 50
 /**
  * Settles a segment's time origin at the first frame that draws it. A track
  * from rest advances by the time since its origin, at most one ordinary
- * frame (§4.5): the clock's latest frame gap of at most 50 ms, `ordinary`.
+ * frame (§4.5): the clock's latest whole frame gap of at most 50 ms, `ordinary`.
  */
 export function firstFrame(
     s: Segment,

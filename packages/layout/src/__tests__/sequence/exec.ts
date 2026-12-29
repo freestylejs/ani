@@ -280,6 +280,7 @@ export async function runSequence(
     let at = -1
     let lastFrame = mc.now
     let ordinaryMs = 1000 / 60
+    let whole = false
     let resumed = false
     let frames = 0
     let scaled = false
@@ -1701,12 +1702,19 @@ export async function runSequence(
                 const evaluations = platform.dev?.evaluations ?? 0
                 // the clock's ordinary frame: the latest gap of at most 50 ms
                 // of a frame it ran (an idle clock runs none; the first frame
-                // after a hidden period is a suspension, not a gap)
-                const ticks = mc.pending > 0 && !world.hidden && !resumed
+                // after a hidden period is a suspension, not a gap). The gap
+                // from an idle clock's start is a part of one: it only raises it
+                const ran = mc.pending > 0
+                const ticks = ran && !world.hidden && !resumed
                 resumed = false
                 mc.frame(FRAME_MS[name])
-                if (ticks && FRAME_MS[name] <= ORDINARY_LIMIT_MS)
+                if (
+                    ticks &&
+                    FRAME_MS[name] <= ORDINARY_LIMIT_MS &&
+                    (whole || FRAME_MS[name] > ordinaryMs)
+                )
                     ordinaryMs = FRAME_MS[name]
+                whole = ran
                 await platform.settle()
                 if (platform.dev && before) {
                     const measured = platform.dev.evaluations - evaluations
