@@ -123,7 +123,7 @@ export function Cards({ cards }: { cards: CardData[] }) {
 ### The rules
 
 -   **Who leads.** The newest element with the id that is not leaving. Two that both stay warn [`ANI_DEV_LAYOUT_DUPLICATE_ID`](/en/docs/errors#ani_dev_layout_duplicate_id), and the older one moves on its own.
--   **After a gap.** The place of an element that went is kept for one second (`retain` of the group). It is not used if the element left a container that was scrolling: the new one then only enters.
+-   **After a gap.** The place of an element that went is kept for one second (`retain` of the group). It is not used if the element left a container that was still scrolling: the new one then only enters.
 -   **Crossfade.** It takes place when the old element is still leaving under presence. Both are drawn in the same box: the new one fades in over the first half, the old one fades out over the second, so nothing behind them shows through. `layoutCrossfade: false` on either turns it off.
 -   **Corners** go from the radius of the old element to that of the new one. `radius: false` on either leaves them alone.
 -   **Opacity** belongs to layout here. A presence that animates `opacity` on the element itself turns the crossfade off and warns [`ANI_DEV_LAYOUT_PRESENCE_OPACITY`](/en/docs/errors#ani_dev_layout_presence_opacity). Put that presence on an element inside.

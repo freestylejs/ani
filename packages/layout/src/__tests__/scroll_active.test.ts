@@ -329,13 +329,32 @@ describe('§5.8 the degraded handoff', () => {
         group.dispose()
     })
 
-    it('without scrollend, a container that has scrolled since the listeners were armed degrades every handoff out of it', async () => {
+    it('without scrollend, a handoff flies once the container has been quiet for 150 ms', async () => {
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+        const { clock, group, scroller, item, removeItem } = await setup({
+            scrollEnd: false,
+        })
+        scroller.dispatchEvent(new Event('scroll'))
+        now.mockReturnValue(1100)
+        scroller.dispatchEvent(new Event('scroll'))
+        now.mockReturnValue(1251)
+        const { lead, run } = handoff(group, item, removeItem, document.body)
+        expect(lead.style.translate).toBe('-350px 60px')
+        clock.frames(30)
+        expect(await run).toEqual({ status: 'ended', snapped: [] })
+        expect(handoffs()).toEqual([])
+        group.dispose()
+    })
+
+    it('without scrollend, a container that has just scrolled degrades a handoff out of it', async () => {
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
         const { group, scroller, item, removeItem } = await setup({
             scrollEnd: false,
         })
         scroller.dispatchEvent(new Event('scroll'))
         // not listened to where the browser has none
         scroller.dispatchEvent(new Event('scrollend'))
+        now.mockReturnValue(1149)
         const { lead, authored, run } = handoff(
             group,
             item,

@@ -178,8 +178,8 @@ ends; it only animates the visual difference back to that truth.
   Rects, scroll offsets and the engine's transforms are layout-viewport coordinates, so the visual
   viewport is a uniform camera. Toolbars and the on-screen keyboard that move fixed elements are
   browser layout changes, which measurement captures.
-- **`scrollend`** is baseline in all three engines. The design uses it only to clear the
-  "actively scrolling" state (§5.8).
+- **`scrollend`** is in Chromium, in Firefox and in Safari from 26.2. The design uses it only to clear the
+  "actively scrolling" state, and has a rule for a browser without it (§5.8).
 
 ### 3.2 Spaces and maps
 
@@ -868,8 +868,8 @@ the same keep test applies (§10).
   node is inside an active container while the new lead is outside it, does not fly: the lead
   enters as a presence enter (or appears at A when it has no presence), with diagnostic
   `handoff-scroll-active`. Time never clears the state; only `scrollend` does. Where `scrollend` is
-  unavailable, every such handoff out of a container that has scrolled since the scope bound
-  degrades the same way. The listeners are one passive capture-phase `scroll` and `scrollend` pair
+  unavailable (Safari before 26.2), a container is active until it has sent no `scroll` event for
+  150 ms: a scroll under way sends one a frame. The listeners are one passive capture-phase `scroll` and `scrollend` pair
   per event root: the `Document` and every `ShadowRoot` on a participant's flat-ancestor chain
   (each walked node's root and each assigned slot's root, collected by the walks of the capture and
   the flush, with no reads). They are armed while the scope has a shared participant. Disarming is
