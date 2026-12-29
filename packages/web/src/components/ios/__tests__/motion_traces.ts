@@ -431,6 +431,8 @@ const NS = 'http://www.w3.org/2000/svg'
 const WIDTH = 353
 
 interface IslandBench extends Bench {
+    /** What a long press does. */
+    whenHeld(run: () => void): void
     layer(
         key: string,
         kind: LayerKind,
@@ -520,10 +522,10 @@ async function island(
         ...b,
         layer,
         present,
-        set held(run: () => void) {
+        whenHeld(run) {
             held = run
         },
-    } as IslandBench & { held: () => void })
+    })
     engine.dispose()
     return rec.trace
 }
@@ -872,8 +874,7 @@ export const SCENARIOS: Readonly<Record<string, () => Promise<Trace>>> = {
         island(async (e, b) => {
             const timer = b.layer('timer', 'compact', TIMER)
             const card = b.layer('card', 'expanded', EXPANDED)
-            ;(b as unknown as { held: () => void }).held = () =>
-                b.present('expanded', [card])
+            b.whenHeld(() => b.present('expanded', [card]))
             b.present('compact', [timer], { instant: true })
             await b.run(0.05)
             e.pressDown(true)
