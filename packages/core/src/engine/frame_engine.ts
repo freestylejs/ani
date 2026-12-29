@@ -130,6 +130,11 @@ export abstract class FrameEngine implements Animatable {
         if (i >= 0) this.#scheduled.splice(i, 1)
     }
 
+    /** @internal The clock let go of it: its next `wake()` subscribes again. */
+    dropped(): void {
+        this.#subscribed = false
+    }
+
     #sleep(): void {
         if (!this.#subscribed) return
         this.#subscribed = false

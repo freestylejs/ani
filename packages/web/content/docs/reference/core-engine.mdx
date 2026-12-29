@@ -64,6 +64,7 @@ abstract class FrameEngine implements Animatable
   protected cancel(id: number): void;
   update(dt: number): void;
   commit(): void;
+  dropped(): void;
   protected sheet?(time: number): Sheet;
   protected drawSheet(time: number): void;
   protected get nativePlaying(): boolean;

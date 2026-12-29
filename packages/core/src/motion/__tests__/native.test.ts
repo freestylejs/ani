@@ -268,6 +268,28 @@ describe('ani.browser', () => {
         is(es.map(live), [1, 1, 0])
     })
 
+    it('a duration asked for while items move alike leaves all of them on their way', () => {
+        for (const cut of [false, true]) {
+            const h = host(),
+                es = [box(), box(), box()],
+                l = ani.list({ translateX: 0 }, { engine: h.engine })
+            l.bind(es)
+            let other = l.timeline({ translateX: 0 }, line(1))
+            if (cut) {
+                other = l.to({ translateX: 50 }, line(1))
+                h.pass(200)
+            }
+            l.to({ translateX: 100 }, line(1))
+            h.pass(400)
+            near(other.duration, 1)
+            h.pass(5000)
+            is(
+                es.map((e) => e.style.transform),
+                es.map(() => 'translateX(100px)')
+            )
+        }
+    })
+
     it('a definition that ends with set()', async () => {
         for (const def of [
             ani.sequence([

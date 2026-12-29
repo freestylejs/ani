@@ -9,6 +9,11 @@ export interface Animatable {
     update(dt: number): void
     /** Commit phase: write the results of this frame. */
     commit?(): void
+    /**
+     * The clock let go of it by itself: the clock was disposed, or the
+     * animatable threw in three frames in a row. It may subscribe again.
+     */
+    dropped?(): void
 }
 
 /**

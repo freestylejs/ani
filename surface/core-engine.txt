@@ -15,6 +15,7 @@ abstract class FrameEngine implements Animatable
   protected cancel(id: number): void;
   update(dt: number): void;
   commit(): void;
+  dropped(): void;
   protected sheet?(time: number): Sheet;
   protected drawSheet(time: number): void;
   protected get nativePlaying(): boolean;
@@ -30,7 +31,7 @@ type Sheet = readonly SheetEntry[];
 interface SheetEntry { readonly element: Element; readonly style: SheetStyle; }
 type SheetStyle = Readonly<Record<string, string>>;
 interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
-reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; dropped?(): void; }
 reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
 reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
 reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }

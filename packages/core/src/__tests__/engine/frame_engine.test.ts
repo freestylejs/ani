@@ -81,6 +81,38 @@ describe('subscribes only while something moves (C-5.1)', () => {
     })
 })
 
+describe('a clock that lets go of it (C-2.2)', () => {
+    it('a command after clock.dispose() draws again', () => {
+        const m = createManualClock()
+        const box = new Box(m.clock)
+        box.moveTo(100)
+        m.frames(3)
+        m.clock.dispose()
+        expect(m.clock.size).toBe(0)
+        box.moveTo(50)
+        m.frames(120)
+        expect(box.drawn.at(-1)).toBe(50)
+        expect(m.clock.size).toBe(0)
+    })
+
+    it('so does one after three frames that threw', () => {
+        const onError = vi.fn()
+        const m = createManualClock({ onError })
+        const box = new Box(m.clock)
+        const drawn = vi.spyOn(box.drawn, 'push').mockImplementation(() => {
+            throw new Error('broken')
+        })
+        box.moveTo(100)
+        m.frames(5)
+        expect(onError).toHaveBeenCalledTimes(4)
+        expect(m.clock.size).toBe(0)
+        drawn.mockRestore()
+        box.moveTo(50)
+        m.frames(120)
+        expect(box.drawn.at(-1)).toBe(50)
+    })
+})
+
 describe('the engine keeps its own time (C-5.2)', () => {
     it('asleep, time stands still; the first frame after the wake advances by the time since the wake', () => {
         const m = createManualClock()

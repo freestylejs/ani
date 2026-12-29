@@ -72,7 +72,7 @@ interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Go
 *interface* · `import type { Animatable } from '@freestylejs/ani-core'`
 
 ```text
-interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+interface Animatable { read?(): void; update(dt: number): void; commit?(): void; dropped?(): void; }
 ```
 
 ## `AnimationClockInterface`

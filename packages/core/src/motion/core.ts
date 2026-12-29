@@ -303,6 +303,7 @@ export class Core {
                     : this.doing(aims)
             if (doing !== null) {
                 spare = aims.clear()
+                this.tick()
                 return doing
             }
             this.open()
@@ -689,6 +690,11 @@ export class Core {
         else this.clock.unsubscribe(this as Animatable)
     }
 
+    /** The clock let go of it: what is sent somewhere next goes back on it. */
+    dropped(): void {
+        this.ticking = false
+    }
+
     update(seconds: number): void {
         const { origin } = this
         this.origin = null
@@ -818,6 +824,8 @@ export class Core {
 
     private redo(item: Item): void {
         item.dirty = false
+        // one that was touched before it moved like another is drawn with that one
+        if (item.lead !== null) return this.touch(item.lead)
         if (this.stage !== null) {
             // what moves is the engine's to draw
             if (item.moving > 0) return

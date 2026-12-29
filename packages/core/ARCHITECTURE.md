@@ -60,7 +60,7 @@ by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscribe
 |---|---|
 | arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
 | joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
-| an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled |
+| an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled. The part of a frame an idle clock starts in never counts as one |
 | a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
 
 An explicit origin is used only where this document or layout's names it; an ordinary join never takes
@@ -69,7 +69,8 @@ An explicit origin is used only where this document or layout's names it; an ord
 ### 2.2 Phases (C-2.2)
 A frame runs queued `read` callbacks, then every subscriber's `read`, `update` and `commit` in that order. `read`
 measures and must not write; `update` computes and must not touch the DOM; `commit` writes. A subscriber added during a
-frame joins the next one.
+frame joins the next one. One the clock lets go of by itself (`dispose()`, three frames in a row that threw) is told by
+`dropped`, so the next command to a value, an engine or a layout scope subscribes it again.
 
 ### 2.3 Scale, pause, visibility (C-2.3)
 `timeScale` multiplies animation time (0 freezes it while frames run). `pause()` stops frames and keeps subscribers;

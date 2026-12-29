@@ -9,7 +9,7 @@ class AniError extends Error
   static [Symbol.hasInstance](value: unknown): boolean;
 type AniErrorCode = 'ANI_INVALID_NODE' | 'ANI_UNREACHABLE_NODE' | 'ANI_INVALID_CONFIG' | 'ANI_INVALID_OPTIONS' | 'ANI_CODEC_MISMATCH' | 'ANI_SUBSCRIBER_QUARANTINED';
 interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; }
-interface Animatable { read?(): void; update(dt: number): void; commit?(): void; }
+interface Animatable { read?(): void; update(dt: number): void; commit?(): void; dropped?(): void; }
 interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
 interface AniText { readonly [TEXT]: true; }
 interface AniValue<G> extends AniBrowserValue<G, Timeline>, Scrubbable<G> { }

@@ -36,6 +36,10 @@ export function createRaf(
             driver.commit()
             if (finished) realizer.stop()
         },
+        // the clock let go of it: the next start goes back on it
+        dropped() {
+            running = false
+        },
     }
     const realizer: Realizer = {
         start() {

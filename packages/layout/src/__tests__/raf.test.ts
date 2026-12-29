@@ -2,6 +2,7 @@
 // subscriber. The engine rows exercise it indirectly; this pins the idle
 // getter and the idempotent start/stop edges that the coverage gate counts.
 import type { Animatable, AnimationClockInterface } from '@freestylejs/ani-core'
+import { createManualClock } from '@freestylejs/ani-core/testing'
 import { describe, expect, it, vi } from 'vitest'
 import { createRaf } from '../realize/raf'
 
@@ -51,5 +52,16 @@ describe('createRaf', () => {
         animatable!.update(16)
         animatable!.commit?.()
         expect(unsubscribe).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes back on a clock that let go of it', () => {
+        const manual = createManualClock()
+        const driver = { update: vi.fn(() => true), commit: vi.fn() }
+        const realizer = createRaf(manual.clock, driver)
+        realizer.start()
+        manual.clock.dispose()
+        realizer.start()
+        manual.frame()
+        expect(driver.update).toHaveBeenCalledTimes(1)
     })
 })

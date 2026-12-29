@@ -288,6 +288,7 @@ class AnimationClock implements Clock {
      * Stops the frame loop and drops every subscriber and queued read.
      */
     public dispose(): void {
+        const dropped = [...this.#subscribers]
         this.#subscribers.clear()
         this.#removals++
         this.#joinedAt.clear()
@@ -301,6 +302,16 @@ class AnimationClock implements Clock {
         this.#cancelPending()
         this.#armed = false
         this.#visibility.detach()
+        for (const subscriber of dropped) this.#drop(subscriber)
+    }
+
+    /** Tells one that the clock let go of it. */
+    #drop(subscriber: Animatable): void {
+        try {
+            subscriber.dropped?.()
+        } catch (error) {
+            this.#report(error)
+        }
     }
 
     /**
@@ -406,6 +417,7 @@ class AnimationClock implements Clock {
                 continue
             }
             this.unsubscribe(subscriber)
+            this.#drop(subscriber)
             const error = createAniError(
                 Error,
                 'ANI_SUBSCRIBER_QUARANTINED',

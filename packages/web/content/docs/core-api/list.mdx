@@ -53,7 +53,7 @@ deck.to({ translateY: 0 });
 
 ### Elements and count
 
--   `bind(elements, render?)` draws element `i` from item `i`, and makes the list as long as the elements. `render(value, index)` is told which item it draws. With one parameter it is called once for items that show the same numbers.
+-   `bind(elements, render?)` draws element `i` from item `i`. The list grows to the elements, and never gets shorter: `resize` does that. `render(value, index)` is told which item it draws. With one parameter it is called once for items that show the same numbers.
 -   `bindAt(index, element, render?)` binds one element. Use it where elements come one at a time. It does not change the count: an element bound to an item that is not there yet waits for it.
 -   `count` in the options, or `resize(count)`, says how many items there are. Items go from the end. The ones that go stay as they were drawn, and new ones start from `initial`.
 

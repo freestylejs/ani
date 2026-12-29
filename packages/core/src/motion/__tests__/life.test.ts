@@ -89,6 +89,23 @@ describe('errors, promises and lifetimes', () => {
         if (!b.idle) throw Error('kept')
     })
 
+    it('a value whose clock was reset moves again when it is sent somewhere', () => {
+        const b = bench(),
+            m = ani.value({ x: 0 }, { clock: b.clock })
+        for (const again of [{ x: 1 }, { x: 2 }]) {
+            m.to({ x: 1 }, line(1))
+            b.run(0.5)
+            b.clock.dispose()
+            is(b.idle, true)
+            // the same target, and another one
+            m.to(again, line(1))
+            b.run(2)
+            is(m.value.x, again.x)
+            is([m.status, b.idle], ['IDLE', true])
+            m.set({ x: 0 })
+        }
+    })
+
     it('a transition is a plain value other packages can read', () => {
         const all: Transition[] = [
             springOf({ duration: 0.4, bounce: 0.1 }),
