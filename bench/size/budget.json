@@ -11,13 +11,14 @@
     },
     "motion-browser": {
         "measured": {
-            "gzip": 19925,
-            "brotli": 18125
+            "gzip": 21247,
+            "brotli": 19305
         },
         "budget": {
-            "gzip": 20523,
-            "brotli": 18669
-        }
+            "gzip": 21885,
+            "brotli": 19885
+        },
+        "approvedBy": ".changeset/browser-engine-apart.md"
     },
     "motion-react": {
         "measured": {
@@ -31,13 +32,14 @@
     },
     "motion-react-all": {
         "measured": {
-            "gzip": 31259,
-            "brotli": 27819
+            "gzip": 32382,
+            "brotli": 28809
         },
         "budget": {
-            "gzip": 32197,
-            "brotli": 28654
-        }
+            "gzip": 33354,
+            "brotli": 29674
+        },
+        "approvedBy": ".changeset/browser-engine-apart.md"
     },
     "motion-react-layout": {
         "measured": {
