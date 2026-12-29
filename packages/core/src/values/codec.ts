@@ -1,4 +1,4 @@
-import { AniError } from '../error'
+import { type AniError, createAniError } from '../error'
 import { decimal } from '../style/decimal'
 
 declare const __ANI_DEV__: boolean
@@ -63,9 +63,18 @@ export function clamp01(value: number): number {
     return Math.min(1, Math.max(0, value))
 }
 
-/** Builds an `ANI_CODEC_MISMATCH` error. Internal to the codecs. */
+/**
+ * Builds an `ANI_CODEC_MISMATCH` error. Not by the class: a page that only
+ * moves values would carry it. Internal to the codecs.
+ */
 export function mismatch(message: string): AniError {
-    return new AniError('ANI_CODEC_MISMATCH', __ANI_DEV__ ? message : '')
+    const error = createAniError(
+        Error,
+        'ANI_CODEC_MISMATCH',
+        __ANI_DEV__ ? message : ''
+    )
+    error.name = 'AniError'
+    return error
 }
 
 /** Escapes regex metacharacters so a literal can be embedded. Internal. */
