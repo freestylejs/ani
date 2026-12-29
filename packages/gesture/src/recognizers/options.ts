@@ -17,7 +17,10 @@ type AnyRecognizer = Recognizer<any, any>
 
 /** Options every recognizer takes (G-1.4). */
 export interface RecognizerOptions<E> {
-    /** `false` fails a waiting recognizer and cancels a live one with `'owner'` (G-3.3). */
+    /**
+     * `false` fails a waiting recognizer and cancels a live one with `'owner'`
+     * (G-3.3), and leaves its element's `touch-action` and selection to the page.
+     */
     enabled?: boolean
     /** Recognizers this one never blocks; symmetric, so declaring one side is enough. */
     simultaneousWith?: readonly AnyRecognizer[]

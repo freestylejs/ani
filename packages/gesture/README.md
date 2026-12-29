@@ -117,7 +117,8 @@ you build in `onChange` is as fresh as the event of `onEnd`; still, decide a rel
 event (its `travel` and `velocity`) rather than from state your own code cached.
 
 Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceive(target)`,
-`touchAction: false` and `promote`. `promote` names a `will-change` value (for example
+`touchAction: false` and `promote`. With `enabled: false` the element scrolls and selects as if
+the recognizer were not there. `promote` names a `will-change` value (for example
 `'transform'`) that is set at the `pointerdown` starting a press, before `onPress`, and removed at
 the press's end, cancel or failure, so what your handlers move has its compositor layer before the
 first moving frame. It is off by default, shared by the recognizers pressing one element, never

@@ -223,7 +223,8 @@ export abstract class RecognizerCore<
     }
 
     touchActionNeed(): TouchActionNeed | null {
-        return this.options.touchAction === false ? null : this.need()
+        const { enabled, touchAction } = this.options
+        return enabled === false || touchAction === false ? null : this.need()
     }
 
     holds(pointer: TrackedPointer): boolean {

@@ -491,7 +491,8 @@ at 3 px that click would become a Pan and the click canceller would swallow it, 
 thresholds. Pen inherits touch until a Pencil session exists. Tap's `slop` (10 px) stays at least every Pan's, for
 every type.
 
-- **Recognition:** the centroid has moved at least `slop` from the press. With `axis`, the movement along the
+- **Recognition:** the centroid has moved, and at least `slop` from the press (with `slop: 0` any movement will do;
+  a press that does not move stays a click). With `axis`, the movement along the
   axis must reach `slop` before the cross movement does; otherwise it fails with `'axis'`. A lift before the
   slop fails with `'lifted'`.
 - **When it asks.** The criteria run on every sample of an event (coalesced samples, and the up sample), but the
@@ -681,7 +682,8 @@ Evidence: in `09-55-11` a touch hold settled 6.1 px from the press 17 ms after d
     change requested during a press is applied once no pointer is down.
   - At the last detach it restores the previous inline value, but only if the inline value is still the one the
     lease wrote.
-  - `touchAction: false` on a recognizer leaves it out of the derivation.
+  - `touchAction: false` and `enabled: false` on a recognizer leave it out of the derivation, so the element of a
+    gesture that is switched off scrolls and selects as the page has it; `native: 'suppress'` rests with it (§5.8).
 - **Validation (development).** At `pointerdown` the tracker walks the composed path it already holds, from the
   target up to each participant; it reads computed style there and never on a move. When a scroll container lies
   on that path and its own `touch-action` is not at least as restrictive as the participant's derived value, it
