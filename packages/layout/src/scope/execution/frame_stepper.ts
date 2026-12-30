@@ -117,12 +117,12 @@ export class FrameStepper {
             'translate',
             `${format(pose.tx + pose.sx * a.tx)}px ${format(pose.ty + pose.sy * a.ty)}px`
         )
-        writes.writeValue(
-            element,
-            d,
-            'scale',
-            `${format(pose.sx * a.sx)} ${format(pose.sy * a.sy)}`
-        )
+        const sx = pose.sx * a.sx
+        const sy = pose.sy * a.sy
+        // most only change place
+        const scale =
+            sx === 1 && sy === 1 ? '1 1' : `${format(sx)} ${format(sy)}`
+        writes.writeValue(element, d, 'scale', scale)
         // only while it owns a fade: a lead gives its opacity back at the end
         if (solved.opacity !== null && d.fade !== null) {
             writes.writeValue(element, d, 'opacity', format(solved.opacity))

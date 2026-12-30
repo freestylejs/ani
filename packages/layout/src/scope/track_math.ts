@@ -1,3 +1,4 @@
+import { decimal } from '@freestylejs/ani-core/adapter'
 import {
     aboutOrigin,
     type Box,
@@ -334,7 +335,7 @@ function format(n: number): string {
             const rounded = (fraction < 0.5 ? floor : floor + 1) / 1e6
             // `toFixed` writes a negative value that rounds to zero as
             // `-0.000000`, which parses to −0 and prints as `0`
-            return rounded === 0 ? '0' : String(rounded)
+            return rounded === 0 ? '0' : decimal(rounded)
         }
     }
     return String(Number(n.toFixed(6)))
