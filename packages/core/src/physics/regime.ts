@@ -899,10 +899,7 @@ export class UnderdampedRegime extends DampingRegime {
         const f = Math.abs((a * u + c * w) * e)
         let settled = first
         if (
-            !(
-                f < inside &&
-                ((crest * beta) / Math.sqrt(omega2)) * e < inside
-            )
+            !(f < inside && ((crest * beta) / Math.sqrt(omega2)) * e < inside)
         ) {
             const other = this.exitPlainly(a, da, eps)
             if (other < 0) return -1
