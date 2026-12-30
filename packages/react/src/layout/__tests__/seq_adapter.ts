@@ -87,8 +87,8 @@ export function layoutOf(state: State): Map<string, Box> {
 
 export function styleOf(it: RItem, box: Box) {
     return {
-        position: 'absolute',
-        boxSizing: 'border-box',
+        position: 'absolute' as const,
+        boxSizing: 'border-box' as const,
         transformOrigin: '50% 50%',
         left: box.x,
         top: box.y,
