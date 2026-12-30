@@ -8,3 +8,4 @@ Motion starts for less. `ani.browser` tells most tries of its fitting from the o
 size budget: motion-browser the fitting tells of its tries from one lane.
 size budget: motion-react-all the fitting tells of its tries from one lane.
 size budget: motion-solid-all the fitting tells of its tries from one lane.
+size budget: everything the fitting tells of its tries from one lane.
