@@ -32,6 +32,16 @@ export function settleFocus(
         ): void
     }
 ): Set<Participant> {
+    return read.focusChain !== null || read.result.degraded.length > 0
+        ? settleFocused(topology, read, settling, fades, diagnostics)
+        : new Set()
+}
+
+function settleFocused(
+    ...[topology, read, settling, fades, diagnostics]: Parameters<
+        typeof settleFocus
+    >
+): ReturnType<typeof settleFocus> {
     const { list, index } = topology
     // §8: a pair skipped for focus is not coupled, even when one of its
     // nodes is static under a moving ancestor and does not settle here.

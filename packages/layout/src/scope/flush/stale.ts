@@ -34,7 +34,16 @@ export function staleReports(
     staleReportedAt: number[],
     config: { readonly threshold: number }
 ): void {
-    if (!read.stale) return
+    // the split keeps the engine from compiling, on a page's first flush, a
+    // body that most flushes never run
+    if (read.stale) reportStale(entry, read, snapped, staleReportedAt, config)
+}
+
+function reportStale(
+    ...[entry, read, snapped, staleReportedAt, config]: Parameters<
+        typeof staleReports
+    >
+): ReturnType<typeof staleReports> {
     const { list, parents } = entry.topology
     const {
         rects,
