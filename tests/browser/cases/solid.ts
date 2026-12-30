@@ -262,6 +262,7 @@ export async function SB6(): Promise<void> {
     const frame = () => mc.frame(16)
     const told = listPage(mc.clock, { told: true })
     const quiet = await hearing(async () => {
+        await later()
         told.show(['c', 'a', 'b'])
         await later()
         expectClose(topOf(told, 'c'), 40, 0.01, 'it starts from where it was')
@@ -296,6 +297,7 @@ export async function SB6(): Promise<void> {
 export async function SB7(): Promise<void> {
     const mc = createManualClock()
     const page = listPage(mc.clock, { told: true, engine: 'waapi' })
+    await later()
     page.show(['c', 'a', 'b'])
     await later()
     const row = byId(page, 'c')
@@ -341,6 +343,7 @@ export async function SB9(): Promise<void> {
             expectClose(a[side], b[side], 0.5, `${name}: ${side}`)
     }
     page.show(['a', 'b'])
+    await later()
     for (let n = 0; n < 8; n++) mc.frame(16)
     const entering = boxOf('b')
     if (!(entering.width > 80 && entering.width < 100))
@@ -351,6 +354,7 @@ export async function SB9(): Promise<void> {
     same(boxOf('b'), entering, 'on its way in')
     // it comes back, and is where the page has it
     page.show(['a', 'b'])
+    await later()
     for (let n = 0; n < 40; n++) mc.frame(16)
     await later()
     expectEqual(byId(page, 'b').style.position, '')
