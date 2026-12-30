@@ -41,8 +41,9 @@ import { AnimatePresence, LayoutGroup, useLayout, usePresence } from '../layout'
 import { act, hearsNothing } from './helpers'
 
 vi.mock('@freestylejs/ani-layout/adapter', async (original) => {
-    const { wrapLayout } =
-        await import('../../../react/src/layout/__tests__/ordering_tally')
+    const { wrapLayout } = await import(
+        '../../../react/src/layout/__tests__/ordering_tally'
+    )
     return wrapLayout(
         await original<typeof import('@freestylejs/ani-layout/adapter')>()
     )
