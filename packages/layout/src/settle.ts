@@ -40,6 +40,12 @@ const PAD = 1.0000000002328306
  * that rounding could flip, and the bound takes the later answer.
  */
 const LEVEL = 1e-9
+/**
+ * States let go at rest differ in size only, so of two the larger settles
+ * later: one smaller than this part of the largest, by a time far above what
+ * rounding moves an exact settle by, and it is not asked.
+ */
+const SMALLER = 0.999999
 /** Newton steps on a piece's crossing; it is tight to ulps within four or five. */
 const NEWTON_STEPS = 8
 /** A step this small, relative to the time, ends the search. */
@@ -84,11 +90,18 @@ export abstract class SettleBounds {
     protected readonly omega2: number
     /** `ln eps` of the exit being bounded. */
     protected logEps = 0
+    /**
+     * Whether a larger state let go at rest is later by a time that shows: not
+     * where a swing barely fades and a peak decides, nor where a mode is over
+     * in no time.
+     */
+    public readonly ordered: boolean
 
     protected constructor(spring: Spring) {
         // as core computes them, so a loaded response is core's to the bit
         this.omega2 = spring.omega * spring.omega
         this.alpha = spring.zeta * spring.omega
+        this.ordered = spring.zeta > 1e-3 && spring.zeta < 10
     }
 
     /** The bounds of `spring`'s damping regime. */
@@ -717,11 +730,29 @@ export class SettleQueries {
         const n = this.count
         const { x, v, bound, tight } = this
         const settles = SpringSettles.of(spring)
-        for (let i = 0; i < n; i++) {
-            bound[i] = settles.bounds.envelope(x[i]!, v[i]!)
-            tight[i] = 0
-        }
+        let largest = 0
+        if (settles.bounds.ordered)
+            for (let i = 0; i < n; i++)
+                if (v[i] === 0) largest = Math.max(largest, Math.abs(x[i]!))
+        const least = largest * SMALLER
+        // what is left when all of them were let go at rest needs no rank:
+        // they are one number and what rounding makes of it
         let t = 0
+        let ranked = false
+        for (let i = 0; i < n; i++)
+            if (v[i] !== 0 || largest === 0) ranked = true
+            else if (Math.abs(x[i]!) >= least) {
+                const exact = settles.exact(x[i]!, v[i]!)
+                if (exact > t) t = exact
+            }
+        if (!ranked) return t
+        for (let i = 0; i < n; i++) {
+            tight[i] = 0
+            bound[i] =
+                v[i] === 0 && largest > 0
+                    ? -1
+                    : settles.bounds.envelope(x[i]!, v[i]!)
+        }
         for (;;) {
             let k = -1
             let best = t

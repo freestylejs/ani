@@ -692,7 +692,8 @@ displacement:
   found between the response's zeros and extremes, where its magnitude is monotone (an envelope
   alone ends an underdamped run up to several frames late). The track's `T_s` is the latest over
   its channels, edge offsets and anchor offsets (`settle.ts`). An edge equal to its channel's
-  origin is not asked. The others are ranked by a closed-form decay envelope (at half the
+  origin is not asked. Of the states let go at rest only the largest is (with those within 10⁻⁶ of it): they are
+  one response at different sizes, and a larger one settles later. The others are ranked by a closed-form decay envelope (at half the
   tolerances) and asked of core highest first; each later one is first bounded tightly (the last
   exit of the closed-form response from its tolerance shrunk by 2⁻²⁰, found per regime between the
   response's zeros and extremes) and asked only while that bound is above the running latest.

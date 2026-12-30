@@ -100,6 +100,14 @@ const CLEAR = 1e-7
 /** Past this phase one ulp of time is no small angle: only the search tells. */
 const STEADY = 1e4
 
+/**
+ * Where a peak's height is this far from the tolerance, in peaks, and it is
+ * among the first so many, no rounding moves it over: the closed form alone
+ * tells which peak is the last above it, and the evaluated curve is not asked.
+ */
+const PLAIN = 1e-5
+const PLAINLY = 1000
+
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
 const NEWTON_STEPS = 64
 /**
@@ -272,6 +280,8 @@ export abstract class DampingRegime {
     public readonly slowRate: number
     /** A time of the spring's own order (its duration): the first width a search tries. */
     public readonly scale: number
+    /** How fast it swings, `√(ω² − α²)`; 0 where it does not. */
+    public readonly beta: number
     /** `⌊log₂ ω⌋`: the order of a velocity against a displacement. */
     private readonly omegaExponent: number
     /** This regime's key in the answer tables, from 1. */
@@ -281,12 +291,14 @@ export abstract class DampingRegime {
         alpha: number,
         omega2: number,
         slowRate: number,
-        scale: number
+        scale: number,
+        beta = 0
     ) {
         this.alpha = alpha
         this.omega2 = omega2
         this.slowRate = slowRate
         this.scale = scale
+        this.beta = beta
         this.id = ++regimes
         BITS[0] = Math.sqrt(omega2)
         this.omegaExponent = exponent()
@@ -391,8 +403,19 @@ export abstract class DampingRegime {
         const speed = QUERY[QUERY_SPEED]!
         S[POSITION] = position
         S[SPEED] = speed
-        this.scaleExit(POSITION_SCALE)
-        this.scaleExit(SPEED_SCALE)
+        // far from any order that needs a scale
+        const { alpha, omega2 } = this
+        const growth = 1 + alpha + omega2
+        if (
+            this.beta > 0 &&
+            (Math.abs(S[QX]!) + Math.abs(S[QV]!)) * growth * growth < 1e280
+        ) {
+            S[POSITION_SCALE] = 1
+            S[SPEED_SCALE] = 1
+        } else {
+            this.scaleExit(POSITION_SCALE)
+            this.scaleExit(SPEED_SCALE)
+        }
         // the exit that is the later one as a rule comes first: where the
         // other quantity can only be inside from there on, its own exit is
         // earlier and is not searched
@@ -576,7 +599,12 @@ export abstract class DampingRegime {
      * unless this regime's last evaluation was at the same time.
      */
     protected evaluate(): void {
-        this.ready()
+        const t = S[T]!
+        if (basisOwner !== this || t !== BASIS[BT]) {
+            basisOwner = this
+            BASIS[BT] = t
+            this.basis()
+        }
         this.respond()
     }
 
@@ -751,11 +779,12 @@ export abstract class DampingRegime {
  * between it and the next zero of `f`.
  */
 export class UnderdampedRegime extends DampingRegime {
-    private readonly beta: number
     /** `atan2(α, β)`: how far a peak precedes the crest of the cosine. */
     private readonly delta: number
     /** `ln(β/ω)`: the height of a peak over the envelope, in logs. */
     private readonly logPeakRatio: number
+    /** Whether a peak is clearly lower than the one before it, and seen as one. */
+    private readonly distinct: boolean
 
     /** `g2 = ω²(ζ² − 1) < 0`. */
     public constructor(
@@ -764,10 +793,10 @@ export class UnderdampedRegime extends DampingRegime {
         g2: number,
         scale: number
     ) {
-        super(alpha, omega2, alpha, scale)
-        this.beta = Math.sqrt(-g2)
+        super(alpha, omega2, alpha, scale, Math.sqrt(-g2))
         this.delta = Math.atan2(alpha, this.beta)
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(omega2)
+        this.distinct = alpha > 1e-3 * this.beta && alpha < 4 * this.beta
     }
 
     protected override basis(): void {
@@ -779,8 +808,14 @@ export class UnderdampedRegime extends DampingRegime {
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
-        S[RATE] = this.alpha * t
-        this.decay(BE1)
+        const rate = this.alpha * t
+        if (rate <= EXP_SPLIT) {
+            BASIS[BE1] = Math.exp(-rate)
+            BASIS[BE2] = 1
+        } else {
+            S[RATE] = rate
+            this.decay(BE1)
+        }
     }
 
     /**
@@ -844,13 +879,22 @@ export class UnderdampedRegime extends DampingRegime {
         const q = ay / big
         const envelope = Math.log(big) + 0.5 * Math.log(p * p + q * q)
         const above = envelope + this.logPeakRatio - Math.log(eps)
+        // whether no rounding can move what the closed form says of a peak
+        let plain = false
         if (above > 0) {
             // the last peak strictly above eps, from its height in closed form
             const last = above / this.alpha
-            n = Math.max(
-                first - 1,
-                Math.ceil((this.beta * last - phi + this.delta) / Math.PI) - 1
-            )
+            const height = (this.beta * last - phi + this.delta) / Math.PI
+            const next = Math.ceil(height)
+            n = Math.max(first - 1, next - 1)
+            plain =
+                this.distinct &&
+                n >= first &&
+                next - height > PLAIN &&
+                height - n > PLAIN &&
+                height < PLAINLY
+        }
+        if (above > 0 && !plain) {
             // the true last peak is n − 1, n or n + 1, and the exit follows it
             S[PEAK] = n - 1
             this.atPeak()
@@ -893,7 +937,7 @@ export class UnderdampedRegime extends DampingRegime {
         // first zero, one, two, four, … half periods later, that is (the cap
         // the last tried: outside there, the exit is past it)
         S[T] = zero
-        if (this.exceeds()) {
+        if (!plain && this.exceeds()) {
             let k = 1
             let inside = false
             for (
