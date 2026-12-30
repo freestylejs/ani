@@ -90,6 +90,16 @@ function settledSlot(
 /** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
 const SERIES = 1e-3
 
+/**
+ * How far off an exit `settledAt` tells without solving it: in seconds (a
+ * caller may take instants this close as one), and as a part of a tolerance,
+ * far above what rounding moves a reading or a crest by.
+ */
+const INSTANT = 4e-9
+const CLEAR = 1e-7
+/** Past this phase one ulp of time is no small angle: only the search tells. */
+const STEADY = 1e4
+
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
 const NEWTON_STEPS = 64
 /**
@@ -340,6 +350,36 @@ export abstract class DampingRegime {
         memo[at + 4] = speed
         memo[at + 5] = settled
         return settled
+    }
+
+    /**
+     * Whether the query in `QUERY` is settled at `t`, as `t >= settleTime()`
+     * says, where that can be told from the reading at `t` alone: it is not
+     * while the speed is past its tolerance, and it is once nothing to come
+     * can pass either (`calm`). `null` where only the exact time tells.
+     */
+    public settledAt(t: number): boolean | null {
+        if (!(t > 0 && t < MAX_SETTLE)) return null
+        const x = this.position(t, QUERY[QUERY_X0]!, QUERY[QUERY_V0]!)
+        const v = this.velocity(t, QUERY[QUERY_X0]!, QUERY[QUERY_V0]!)
+        const speed = QUERY[QUERY_SPEED]!
+        const { alpha, omega2 } = this
+        const push = -omega2 * x - 2 * alpha * v
+        const fast = Math.abs(v)
+        if (fast - speed > INSTANT * Math.abs(push) + CLEAR * fast) return false
+        if (!(fast < speed * (1 - CLEAR))) return null
+        S[X] = x
+        S[V] = v
+        S[DA] = push
+        return this.calm()
+    }
+
+    /**
+     * `settledAt` for a response within both tolerances now: displacement
+     * `S[X]`, velocity `S[V]`, and how fast that changes, `S[DA]`.
+     */
+    protected calm(): boolean | null {
+        return null
     }
 
     /** `settleTime` as solved, without the memo. */
@@ -741,6 +781,32 @@ export class UnderdampedRegime extends DampingRegime {
                 : Math.sin(bt) / beta
         S[RATE] = this.alpha * t
         this.decay(BE1)
+    }
+
+    /**
+     * In place for good once its envelope is inside, and then the next crest
+     * of its speed tells: every later one is lower.
+     */
+    protected override calm(): boolean | null {
+        const { alpha, beta, omega2 } = this
+        if (!(beta * S[T]! < STEADY)) return null
+        const x = S[X]!
+        const v = S[V]!
+        const push = S[DA]!
+        const position = QUERY[QUERY_POSITION]!
+        const speed = QUERY[QUERY_SPEED]!
+        const swing = (v + alpha * x) / beta
+        if (!(x * x + swing * swing < position * position * (1 - CLEAR)))
+            return null
+        const turn = (push + alpha * v) / beta
+        let phase = Math.atan((push * beta) / (omega2 * v + alpha * push))
+        if (!(phase > 0)) phase += Math.PI
+        const crest =
+            Math.sqrt((v * v + turn * turn) / omega2) *
+            beta *
+            Math.exp((-alpha * phase) / beta)
+        if (crest < speed * (1 - CLEAR)) return true
+        return crest > speed * (1 + CLEAR) ? false : null
     }
 
     protected override enclosed(): boolean {

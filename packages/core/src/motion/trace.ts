@@ -114,6 +114,17 @@ export function framesOf(
      * is worked out once for them. `null`: each is read by itself.
      */
     let spring: DampingRegime | null = null
+    /** What each of `live` puts in that: its `x0`, its `v0 + alpha * x0`, and where it goes. */
+    let sways: number[] = []
+    let drifts: number[] = []
+    let goals: number[] = []
+    /** When it set off, and the time of its lanes: they share both. */
+    let origin = 0
+    let pass = 1
+    let zero = 0
+    let speed = 1
+    /** Whether the browser takes any number each of `live` may have. */
+    let free: boolean[] = []
 
     /** What time it is for a lane at `t`. */
     const timeAt = (i: number, t: number): number => starts[i]! + t * paces[i]!
@@ -146,8 +157,9 @@ export function framesOf(
         spring = first.how && first.how.spring
         if (
             spring !== null &&
-            // one that creeps in is the sum of two
-            (spring.slowRate !== spring.alpha ||
+            (live.length === 0 ||
+                // one that creeps in is the sum of two
+                spring.slowRate !== spring.alpha ||
                 live.some((i) => {
                     const { block, base, how, run } = lanes[i]!
                     return (
@@ -159,6 +171,24 @@ export function framesOf(
                 }))
         )
             spring = null
+        free = live.map((i) => least === null || least[i] === -Infinity)
+        if (spring === null) return
+        const { alpha } = spring
+        const { block, base } = first
+        origin = block[base + AT]!
+        pass = block[base + RATE]!
+        zero = starts[live[0]!]!
+        speed = paces[live[0]!]!
+        sways = []
+        drifts = []
+        goals = []
+        for (const i of live) {
+            const lane = lanes[i]!
+            const x0 = lane.block[lane.base + X0]!
+            sways.push(x0)
+            drifts.push(lane.block[lane.base + V0]! + alpha * x0)
+            goals.push(lane.block[lane.base + TO]!)
+        }
     }
 
     /** Where `live` are at `t`, between two turns, or how fast: as each lane says it. */
@@ -252,6 +282,7 @@ export function framesOf(
      */
     const near = (t: number, next: number): string | null => {
         const all = live
+        const joint = spring
         const span = next - t
         let lead = -1
         let reach = 0
@@ -276,11 +307,29 @@ export function framesOf(
             const u = probeAt(k, probes)
             const v = 1 - u
             const p = 3 * u * v * (v * y1 + u * y2) + u * u * u
-            reads(t + u * span, real, false)
+            const time = t + u * span
+            if (joint === null) {
+                reads(time, real, false)
+                for (const i of all) {
+                    const drawn = starting[i]! + going[i]! * p
+                    const off = clamp(drawn, i) - clamp(real[i]!, i)
+                    if (!(Math.abs(off) <= limits[i]!)) return null
+                }
+                continue
+            }
+            joint.position((zero + time * speed - origin) * pass, 0, 0)
+            const bu = BASIS[BU]!
+            const bw = BASIS[BW]!
+            const e1 = BASIS[BE1]!
+            const e2 = BASIS[BE2]!
             for (let n = 0; n < all.length; n++) {
                 const i = all[n]!
+                const now =
+                    goals[n]! + (sways[n]! * bu + drifts[n]! * bw) * e1 * e2
                 const drawn = starting[i]! + going[i]! * p
-                const off = clamp(drawn, i) - clamp(real[i]!, i)
+                const off = free[n]
+                    ? drawn - now
+                    : clamp(drawn, i) - clamp(now, i)
                 if (!(Math.abs(off) <= limits[i]!)) return null
             }
         }

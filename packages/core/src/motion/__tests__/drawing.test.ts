@@ -57,6 +57,30 @@ describe('drawing', () => {
         near(+e.style.opacity, 0.5)
     })
 
+    it('styles that move alike and styles that part are written as each one says', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value(
+                { translateX: 0, translateY: 0, scale: 1 },
+                { clock: b.clock }
+            )
+        m.bind(e)
+        const drawn = (x: string, y: string, scale: string) =>
+            is(
+                e.style.transform,
+                `translateX(${x}px) translateY(${y}px) scale(${scale})`
+            )
+        m.to({ translateX: 100, translateY: 100 }, line(1))
+        b.run(0.25)
+        drawn('25', '25', '1')
+        m.to({ translateY: 0, scale: 2 }, line(1))
+        b.run(0.25)
+        drawn('50', '18.75', '1.25')
+        // back on one number
+        m.set({ translateX: 7, translateY: 7, scale: 7 })
+        drawn('7', '7', '7')
+    })
+
     it('an element is no longer written once unbound', () => {
         const b = bench(),
             e = box(),

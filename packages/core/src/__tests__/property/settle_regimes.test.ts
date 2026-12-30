@@ -8,7 +8,9 @@
  * settled side over the whole valid domain (heavy overdamping and
  * near-undamped ringing included), and that it stays settled; the exact 10⁴ s
  * cap at its boundary in every regime; continuity across regimes; bounded
- * work and exact answers at extreme magnitudes; the duration range; the
+ * work and exact answers at extreme magnitudes; that what is told of a time
+ * without solving the settle time is what the settle time says; the duration
+ * range; the
  * shared spring authority and its validation parity (C-3.4, C-4.6); and that
  * a query allocates no object (C-4.5).
  */
@@ -18,6 +20,12 @@ import {
     CriticalRegime,
     MAX_SETTLE,
     OverdampedRegime,
+    QUERY,
+    QUERY_POSITION,
+    QUERY_SPEED,
+    QUERY_V0,
+    QUERY_X0,
+    regimeOf,
     UnderdampedRegime,
 } from '~/physics/regime'
 import { SpringRegistry, sharedSpring, springOf } from '~/physics/registry'
@@ -816,6 +824,46 @@ describe('settle time per damping regime (C-3.2)', () => {
         }
         expect(most).toBeLessThanOrEqual(UI_WORK_MOST)
         expect(total / all.length).toBeLessThanOrEqual(UI_WORK_MEAN)
+    })
+
+    it('R15: settledAt tells of a time what the settle time says, or nothing, and mostly tells', () => {
+        const next = generator(0x5e771d)
+        let told = 0
+        let asked = 0
+        for (const domain of ['ui', 'wide', 'heavy', 'ringing'] as const)
+            for (const c of cases(0x5e771e, 40 * RUNS, domain)) {
+                const regime = regimeOf(c.duration, c.bounce)
+                const end = spring(c).settleTime(c.x0, c.v0, c)
+                const last = Number.isFinite(end) ? end : MAX_SETTLE
+                const times = [
+                    last * next(),
+                    last * (1 + 0.2 * (next() - 0.5)),
+                    // too near to be told, or told right
+                    last + 1e-6 * (next() - 0.5),
+                    last + 1e-9,
+                    last - 1e-9,
+                    last,
+                ]
+                for (const [i, t] of times.entries()) {
+                    // where the engine asks: within its tolerance of place
+                    const x = Math.abs(regime.position(t, c.x0, c.v0))
+                    if (!(t > 0 && x < c.position)) continue
+                    QUERY[QUERY_X0] = c.x0
+                    QUERY[QUERY_V0] = c.v0
+                    QUERY[QUERY_POSITION] = c.position
+                    QUERY[QUERY_SPEED] = c.speed
+                    const settled = regime.settledAt(t)
+                    if (domain === 'ui' && c.bounce > 0.1 && i < 2) {
+                        asked++
+                        if (settled !== null) told++
+                    }
+                    if (settled === null) continue
+                    expect(settled, JSON.stringify({ ...c, t, end })).toBe(
+                        t >= end - 1e-9
+                    )
+                }
+            }
+        expect(told / asked).toBeGreaterThan(0.8)
     })
 
     it('R13: where one ulp of time moves the phase a sizeable angle, the result is settled on both tolerances', () => {

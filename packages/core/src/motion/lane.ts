@@ -322,10 +322,9 @@ export class Lane {
         if (how.spring === null)
             return x0 + (to - x0) * how.ease!(s > 0 ? s / how.duration : 0)
         const x = s > 0 ? how.spring.position(s, x0, block[base + V0]!) : x0
-        // its settling is solved once, and only when it is already that near
         return Math.abs(x) < this.rest.position &&
             block[base + ENDS] === Number.POSITIVE_INFINITY &&
-            t >= this.settles() - EPSILON
+            this.lands(t, s)
             ? to
             : to + x
     }
@@ -364,10 +363,7 @@ export class Lane {
             how !== null &&
             how.spring !== null
         ) {
-            QUERY[QUERY_X0] = block[base + X0]!
-            QUERY[QUERY_V0] = block[base + V0]!
-            QUERY[QUERY_POSITION] = this.rest.position
-            QUERY[QUERY_SPEED] = this.rest.speed
+            this.query()
             block[base + ENDS] =
                 block[base + AT]! +
                 how.spring.settleTime() / block[base + RATE]!
@@ -388,7 +384,34 @@ export class Lane {
         const s = (t - block[base + AT]!) * block[base + RATE]!
         const x0 = block[base + X0]!
         const x = s > 0 ? how.spring.position(s, x0, block[base + V0]!) : x0
-        return Math.abs(x) < this.rest.position && t >= this.settles() - EPSILON
+        return Math.abs(x) < this.rest.position && this.lands(t, s)
+    }
+
+    /**
+     * Whether a spring that is within its tolerance of place at `t`, `s`
+     * seconds into its leg, has settled there. How it moves then mostly tells;
+     * else its end is solved, once.
+     */
+    private lands(t: number, s: number): boolean {
+        const { block, base } = this
+        if (
+            block[base + RATE] === 1 &&
+            block[base + ENDS] === Number.POSITIVE_INFINITY
+        ) {
+            this.query()
+            const settled = this.how!.spring!.settledAt(s)
+            if (settled !== null) return settled
+        }
+        return t >= this.settles() - EPSILON
+    }
+
+    /** Asks its spring about its leg. */
+    private query(): void {
+        const { block, base, rest } = this
+        QUERY[QUERY_X0] = block[base + X0]!
+        QUERY[QUERY_V0] = block[base + V0]!
+        QUERY[QUERY_POSITION] = rest.position
+        QUERY[QUERY_SPEED] = rest.speed
     }
 }
 

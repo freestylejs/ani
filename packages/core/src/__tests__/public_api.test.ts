@@ -46,6 +46,7 @@ describe('public api surface', () => {
             'behind',
             'createAniError',
             'dampingGap',
+            'decimal',
             'devKey',
             'devWarn',
             'drawnAgain',

@@ -25,7 +25,7 @@ given.
 | `@freestylejs/ani-core/engine` | `channel` and `FrameEngine` (§4, §5), for a renderer of your own | semver; snapshot |
 | `@freestylejs/ani-core/values` | value codecs | semver; snapshot |
 | `@freestylejs/ani-core/testing` | `createManualClock`, `resetDefaultClock` | semver; snapshot |
-| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need: the warning channel, `createAniError`, the links of a component (§6.6), `physics` and the timing functions of layout, and its settle bounds (`sharedSpring`, `dampingGap`, `SETTLE_POSITION`, `SETTLE_SPEED`, `MAX_SETTLE`) | stable within one release of the lockstep group only; not an application API |
+| `@freestylejs/ani-core/adapter` | what sibling `@freestylejs/*` packages need: the warning channel, `createAniError`, the links of a component (§6.6), `physics` and the timing functions of layout, and its settle bounds (`sharedSpring`, `dampingGap`, `SETTLE_POSITION`, `SETTLE_SPEED`, `MAX_SETTLE`), `decimal`, the text of a number (§6.4) | stable within one release of the lockstep group only; not an application API |
 
 `package.json` lists every entry explicitly; there is no wildcard subpath. Every other module is private.
 
@@ -153,6 +153,11 @@ search), or when a scaled exit's tolerance underflows to 0. A query allocates no
 from a module-wide `Float64Array` written by `Spring.settleTime`, its intermediate numbers live in one module-wide
 typed scratch used by one query at a time, and no internal call takes or returns a computed number, so the engine
 boxes at most the one result.
+
+`settledAt(t)` tells whether a query is settled at `t` without solving its exit, where the reading at `t` is enough: not
+while the speed is past its tolerance, and for an underdamped spring once its envelope is inside the position tolerance,
+by the next crest of its speed, the highest still to come. It answers what `t >= settleTime` answers, or `null`, where only
+the exit itself tells: too near it, slow on one of the other two regimes, or at a phase one ulp of time moves visibly.
 
 ### 3.3 Projection is gesture's (C-3.3)
 Core has no release projection. The one formula is `@freestylejs/ani-gesture`'s `project(velocity, rate)`.
@@ -374,7 +379,8 @@ its timeline's time in both directions. So `pause`, `seek` and `scrub` copy noth
 and its lanes' numbers live in one array of doubles. A **plan** is what a definition says about one key, read out of
 the tree once and kept on it; a pose needs none, so an app that only sends poses ships no reader.
 - A frame advances every playing timeline's time, then reads each lane that moves, once. A lane that settled is not
-  read again. Nothing is allocated but the text of the styles that changed.
+  read again. Nothing is allocated but the text of the styles that changed. A spring near its place is asked
+  `settledAt` first, so many that arrive in one frame do not each solve their exit in it.
 - A value that never moved has no lanes: they are made when something is to move. Items that start alike share their
   numbers and one look until then.
 - Sending a value again to where it already goes, the same way, is the timeline that does it.

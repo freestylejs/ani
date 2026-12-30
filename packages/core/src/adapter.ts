@@ -46,6 +46,7 @@ export {
     SETTLE_SPEED,
 } from './physics/regime'
 export { sharedSpring } from './physics/registry'
+export { decimal } from './style/decimal'
 export { sheetOf } from './style/keys'
 export {
     BezierTimingFunction,

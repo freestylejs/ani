@@ -120,9 +120,17 @@ export function textOf(
         // a keyframe with a fraction of an integer is dropped by the browser
         return first.steps === 1 ? Math.round(value) : value
     }
-    let text = partOf(first, values[first.lane]!)
-    for (let i = 1; i < parts.length; i++)
-        text += partOf(parts[i]!, values[parts[i]!.lane]!)
+    const x = values[first.lane]!
+    // one that moves like the last is written like it; the texts of any other are nobody's to keep
+    const alike = x === first.near
+    let text = partOf(first, x)
+    for (let i = 1; i < parts.length; i++) {
+        const part = parts[i]!
+        const y = values[part.lane]!
+        text = alike
+            ? text + partOf(part, y)
+            : text + part.open + decimal(y) + part.close
+    }
     return text
 }
 
