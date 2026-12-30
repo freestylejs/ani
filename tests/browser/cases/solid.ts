@@ -129,6 +129,8 @@ export async function SB4(): Promise<void> {
         await until(() => opacityOf(page.element) > 0.4, 'on its way')
         page.dispose()
         expectEqual(page.element.isConnected, false)
+        // its value ends after everything else of it, as React's does
+        await Promise.resolve()
         expectEqual(page.element.getAnimations().length, 0)
     }
 }
