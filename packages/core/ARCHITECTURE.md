@@ -416,7 +416,9 @@ velocity and a status are the frame engine's to 1e-7.
   frame. One that joins others keeps their time; a key that goes on loses none to one that starts.
 - A CSS easing is handed over as it is. Any other movement becomes the fewest `cubic-bezier` pieces that stay within
   0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. A number the browser does not take (an opacity
-  above 1, a width below 0) is drawn as the nearest it does. What `render` draws, colors, lengths and custom
+  above 1, a width below 0) is drawn as the nearest it does. Lanes that all set off from rest on one spring draw one
+  curve, each at its size, so a try is told near enough or not from the lane that shows most; what that cannot tell
+  within a rounding is held against every lane, so the curves are the same to the digit. What `render` draws, colors, lengths and custom
   properties are sampled at 1/120 s. A jump is two keyframes at one offset.
 - An endless loop becomes one animation with `iterations: Infinity` once its keys repeat with one period, however long
   it waits. Loops of different periods on one element, and movements longer than 60 s (10 s where sampled), are drawn

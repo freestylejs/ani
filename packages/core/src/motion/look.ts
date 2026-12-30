@@ -361,8 +361,11 @@ export function textsOf(
     const texts = new Array<string | number>(declarations.length)
     for (let i = 0; i < declarations.length; i++) {
         const d = declarations[i]!
-        for (const { lane, steps } of d.parts)
+        const { parts } = d
+        for (let p = 0; p < parts.length; p++) {
+            const { lane, steps } = parts[p]!
             if (steps !== 0) near[lane] = quantize(near[lane]!, steps)
+        }
         texts[i] = textOf(d, near)
     }
     return texts
