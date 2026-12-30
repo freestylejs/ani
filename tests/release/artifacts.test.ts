@@ -210,6 +210,31 @@ for (const platform of ['browser', 'node'] as const) {
     })
 }
 
+test('esbuild keeps only what is used of `import * as ani` from the entry of its names', async () => {
+    const sizeOf = async (line: string) => {
+        const { outputFiles } = await build({
+            stdin: {
+                contents: `${line}\nglobalThis.x = ani.value({ x: 0 }).to({ x: 1 }, ani.spring({ duration: 0.4 }))`,
+                resolveDir: consumer,
+                sourcefile: 'one-value.js',
+            },
+            bundle: true,
+            minify: true,
+            write: false,
+            format: 'esm',
+            define: { 'process.env.NODE_ENV': '"production"' },
+            logLevel: 'silent',
+        })
+        return outputFiles[0]!.text.length
+    }
+    // esbuild takes a namespace that is exported again whole
+    const whole = await sizeOf("import { ani } from '@freestylejs/ani-core'")
+    const used = await sizeOf(
+        "import * as ani from '@freestylejs/ani-core/ani'"
+    )
+    assert.ok(used < 0.7 * whole, `${used} of ${whole} bytes`)
+})
+
 for (const pkg of PACKAGES) {
     test(`publint and attw pass on the ${pkg.name} tarball`, () => {
         const tarball = tarballs[pkg.dir] as string

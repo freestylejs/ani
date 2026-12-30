@@ -96,6 +96,14 @@ What a `render` function draws, colors, lengths and custom properties are sample
 | `ani.value` and `ani.browser` | 20 KB |
 | `useAni` of React, core included | 18.2 KB |
 
+esbuild on its own (also as `tsup` or a plain script uses it) keeps a name like `ani` whole. There, import the same names from the entry that has nothing else, and the rest of the code stays as it is: one `ani.value` with a spring goes from 33 KB to 18 KB.
+
+```ts
+import * as ani from "@freestylejs/ani-core/ani";
+```
+
+Rollup, and Vite with it, needs no such line.
+
 Every entry has a budget that CI checks. A budget goes down by itself, and up only with a stated reason.
 
 ### Development and production builds

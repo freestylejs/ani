@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as adapter from '../../adapter'
 import * as engine from '../../engine/index'
 import * as core from '../../index'
+import * as names from '../../motion/namespace'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
 import { typecheckFences } from './check'
@@ -63,6 +64,7 @@ describe('P3B: every docs code example is a test', () => {
 
         const customRequire = (spec: string): unknown => {
             if (spec === '@freestylejs/ani-core') return core
+            if (spec === '@freestylejs/ani-core/ani') return names
             if (spec === '@freestylejs/ani-core/adapter') return adapter
             if (spec === '@freestylejs/ani-core/engine') return engine
             if (spec === '@freestylejs/ani-core/testing') return testing
