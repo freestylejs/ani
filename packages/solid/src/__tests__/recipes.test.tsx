@@ -51,12 +51,20 @@ const said = (code: string) =>
 /** A `ref` that puts its element where `box` says, as the page changes. */
 function placed(box: () => Box): (element: HTMLElement) => void {
     let own: HTMLElement | undefined
-    createRenderEffect(box, (now) => {
-        if (own) w.model.place(own, now)
-    })
+    let last!: Box
+    createRenderEffect(
+        () => {
+            last = box()
+            return last
+        },
+        (now) => {
+            if (own) w.model.place(own, now)
+        }
+    )
+    // a `ref` may read nothing that a condition of JSX says
     return (element) => {
         own = element
-        w.model.place(element, box())
+        w.model.place(element, last)
     }
 }
 

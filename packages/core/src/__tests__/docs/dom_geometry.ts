@@ -80,6 +80,14 @@ export function mockComputedStyle(): void {
                         html.style.transformOrigin ||
                         `${width / 2}px ${height / 2}px`
                     )
+                // jsdom says `auto` and nothing where a browser says px
+                if (prop === 'width') return `${width}px`
+                if (prop === 'height') return `${height}px`
+                if (prop === 'boxSizing') return 'border-box'
+                if (prop === 'getPropertyValue')
+                    return (name: string) =>
+                        target.getPropertyValue(name) ||
+                        (name.endsWith('-radius') ? '0px' : '')
                 if (prop === 'transitionDuration') return '0s'
                 if (prop === 'transitionDelay') return '0s'
                 if (prop === 'transitionProperty') return 'none'

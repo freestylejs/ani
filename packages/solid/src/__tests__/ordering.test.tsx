@@ -204,7 +204,7 @@ async function wrongOf(
             document.querySelector<HTMLElement>(`[data-unit="${id}"]`)
         )
         await close()
-        styles = boxes.map((box) => box?.getAttribute('style') ?? 'none')
+        styles = boxes.map((box) => box?.style.cssText ?? 'none')
     })
     const wrong: string[] = []
     const adds = seen.tallies.reduce((sum, t) => sum + t.adds, 0)
