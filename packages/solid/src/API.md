@@ -13,6 +13,7 @@ A component of React runs again; one of Solid runs once. Everything below follow
 | `useAniEngine(create, deps)` gives the engine. | `useAniEngine(create)` gives the engine; with `deps`, an accessor of what they say, it gives an accessor. |
 | `rows.ref(i)` with the index of this render. | `rows.ref(i)` with a number, or the accessor `<For>` gives. |
 | `useLayout({ ref })` | `ref={[own, useLayout()]}`: Solid takes several. |
+| An error in a render reaches the error boundary. | Options are read in effects, and what is wrong in them reaches the `<Errored>` around the component all the same. |
 | Every render of a `LayoutGroup` or a `useLayout` looks at the page before it changes. | `<LayoutGroup on={state()}>`, `useLayoutTrigger(() => state())` or options that read it say what moves elements. Elements that come or go, and children of `AnimatePresence`, are seen without it. |
 | `AnimatePresence` holds on to the children it was given. | It makes them, as `<Show>` and `<For>` do: `when` with `keyed`, or `each` with `keyed`. |
 | `onExitComplete(key)` | `onExitComplete(item)` |
@@ -23,9 +24,11 @@ A component of React runs again; one of Solid runs once. Everything below follow
 
 ## Ownership and timing
 
-- What a hook makes ends with the component. An element that goes before its component does lets go of its value, its gesture and its place in the layout as it leaves the page.
+- What a hook makes ends with the component, after everything else of it: a gesture that is cancelled as the component goes may still tell the value where to go. An element that goes before its component does lets go of its value, its gesture and its place in the layout as it leaves the page.
 - Options are asked for before the page changes, so layout sees where elements were. What they say is done after it has changed.
 - Options that wait for data (`async` memos) do not hold the component: the value is there with `initial`, and goes where they say once the data has come. `engine`, `clock`, `tolerance` and `reducedMotion` are read before that; a function that brings one of them late throws `ANI_INVALID_OPTIONS`.
+- What a `LayoutGroup` is told by `on` may wait for data too. Until it comes, the group and its options work as they are.
+- The elements in a `<Loading>` are made before their data is there and shown after it, and Solid has no hook before that change. They move what they push aside only where the group is told of the data (`on={data()}`); without it development says `ANI_DEV_LAYOUT_UNCAPTURED`.
 - On a server a hook gives the `style` everything starts with, and nothing moves. A page that Solid takes over goes on from there.
 
 ## `useAni`

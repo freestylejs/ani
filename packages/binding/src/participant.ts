@@ -97,7 +97,7 @@ export class Participant<O extends EngineOptions> {
         for (const scope of this.#touched) scope.touch()
     }
 
-    commit(): void {
+    commit(sameTask?: boolean): void {
         const { element } = this
         const scope = this.#scope
         if (element && scope) {
@@ -107,9 +107,9 @@ export class Participant<O extends EngineOptions> {
                 scope.set(element, resolved)
             }
             scope.captureAdded(element)
-            scope.commit()
+            scope.commit(sameTask)
         }
-        for (const touched of this.#touched) touched.commit()
+        for (const touched of this.#touched) touched.commit(sameTask)
     }
 
     attach(element: HTMLElement): void {

@@ -7,7 +7,7 @@ description: Elements of a Solid component that enter, and stay until they have 
 
 ### Example
 
-```tsx
+```tsx smoke
 import { AnimatePresence, usePresence } from "@freestylejs/ani-solid/layout";
 import { createSignal } from "solid-js";
 
@@ -35,6 +35,41 @@ export function App() {
   );
 }
 ```
+
+### How it enters and leaves
+
+`usePresence(motion, options?)` takes motions like any other: values to go to, or a [definition](/en/docs/core-api/motion) such as `ani.sequence([...])`.
+
+-   **`enter`** ends as the page has the element anyway. Once the element is in, its styles are yours again.
+-   **`exit`** is how it goes. `enter` has to name every key that `exit` moves.
+-   **`initial`** is what it comes in from. Without it, the element comes in from where `exit` ends.
+
+```tsx
+import { ani } from "@freestylejs/ani-core";
+import { usePresence } from "@freestylejs/ani-solid/layout";
+
+export function Dialog() {
+  const dialog = usePresence(
+    {
+      initial: { opacity: 0, scale: 0.8 },
+      enter: { opacity: 1, scale: 1 },
+      exit: ani.to({ opacity: 0, scale: 0.95 }, ani.curve({ duration: 0.15, ease: "in" })),
+    },
+    { transition: ani.spring({ duration: 0.4, bounce: 0.2 }), maxExit: 2 }
+  );
+
+  return (
+    <div
+      role="dialog"
+      ref={dialog.ref}
+      style={dialog.style}
+      inert={!dialog.isPresent}
+    />
+  );
+}
+```
+
+`ref` and `style` go on the element. `isPresent` is `false` while it leaves, and reads as a signal does. `maxExit` is the longest an exit may take, in seconds. An exit that is turned back goes on from where the element is, as fast as it moves.
 
 ### It makes its children
 
@@ -83,6 +118,8 @@ export function List() {
 }
 ```
 
+The row that leaves takes no room, so the others close up at once, moved by layout. It stands where it stood, counted from the nearest positioned ancestor: give the list `position: relative` if it scrolls or clips.
+
 ### Options
 
 -   **`mode`**: `sync` (default), `popLayout` (a child that leaves takes no room) or `wait` (one leaves before the next comes).
@@ -90,9 +127,84 @@ export function List() {
 -   **`onExitComplete(item)`** is told of the item whose child has left.
 -   **`custom`** reaches the children as `usePresence().custom`.
 
-`usePresenceControl()` is for an exit of your own: call `safeToRemove()` when it has ended. Read it as the exit starts (`const { safeToRemove } = control`): it then ends that exit and no later one.
+### An exit that depends on the change
+
+A child that leaves may need to know what took its place: which way a carousel turned, for example. `custom` says it to every child, those that leave included.
+
+```tsx
+import { AnimatePresence, usePresence } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+function Slide(props: { page: number }) {
+  const slide = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } });
+  const way = () => (slide.custom === "next" ? "to-left" : "to-right");
+
+  return (
+    <li ref={slide.ref} style={slide.style}>
+      <div class={slide.isPresent ? "slide" : `slide ${way()}`}>{props.page}</div>
+    </li>
+  );
+}
+
+export function Slides() {
+  const [turn, setTurn] = createSignal({ page: 1, way: "next" });
+
+  return (
+    <>
+      <button onClick={() => setTurn({ page: turn().page - 1, way: "previous" })}>
+        Previous
+      </button>
+      <button onClick={() => setTurn({ page: turn().page + 1, way: "next" })}>
+        Next
+      </button>
+      <ul>
+        <AnimatePresence each={[turn().page]} custom={turn().way}>
+          {(page) => <Slide page={page} />}
+        </AnimatePresence>
+      </ul>
+    </>
+  );
+}
+```
+
+### An exit of your own
+
+`usePresenceControl({ maxExit? })` is for an exit that something else plays, such as a CSS transition. Call `safeToRemove()` when it has ended.
+
+```tsx
+import { AnimatePresence, usePresenceControl } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+function Sheet() {
+  const control = usePresenceControl({ maxExit: 0.5 });
+  // your CSS fades `[data-leaving="true"]`
+  return (
+    <div
+      role="dialog"
+      data-leaving={control.isPresent ? "false" : "true"}
+      onTransitionEnd={() => control.safeToRemove()}
+    />
+  );
+}
+
+export function Screen() {
+  const [isOpen, setOpen] = createSignal(false);
+
+  return (
+    <>
+      <button onClick={() => setOpen(!isOpen())}>Sheet</button>
+      <AnimatePresence when={isOpen()}>
+        <Sheet />
+      </AnimatePresence>
+    </>
+  );
+}
+```
+
+If nobody calls it, the child goes after `maxExit` seconds, 10 by default. When an exit may be turned back while your motion still runs, read it as the exit starts (`const { safeToRemove } = control`): it then ends that exit and no later one.
 
 ### Related
 
--   [Presence guide](/en/docs/guides/layout-presence), [Layout](/en/docs/solid/layout).
+-   [Layout](/en/docs/solid/layout), [Shared elements](/en/docs/solid/shared-elements).
+-   [Presence guide](/en/docs/guides/layout-presence) - Every option, and presence without a framework.
 -   [Reference](/en/docs/reference/solid-layout).

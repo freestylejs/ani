@@ -128,3 +128,8 @@ export function Cards({ cards }: { cards: CardData[] }) {
 -   **Corners** go from the radius of the old element to that of the new one. `radius: false` on either leaves them alone.
 -   **Opacity** belongs to layout here. A presence that animates `opacity` on the element itself turns the crossfade off and warns [`ANI_DEV_LAYOUT_PRESENCE_OPACITY`](/en/docs/errors#ani_dev_layout_presence_opacity). Put that presence on an element inside.
 -   **Focus.** The element that leaves is `inert` during the crossfade. If focus is inside it, there is no crossfade: [move focus as you open the new surface](/en/docs/guides/layout#accessibility).
+
+### Related
+
+-   [Layout](/en/docs/guides/layout), [Presence](/en/docs/guides/layout-presence).
+-   [Shared elements in Solid](/en/docs/solid/shared-elements).

@@ -9,13 +9,13 @@ import type { JSX } from '@solidjs/web'
 import {
     type Accessor,
     createComponent,
-    createEffect,
     createMemo,
     createSignal,
     For,
     untrack,
     useContext,
 } from 'solid-js'
+import { follow } from '../reading'
 import { beforeNext, LayoutContext, PresenceContext } from './context'
 
 interface AnyPresenceProps<T> {
@@ -158,7 +158,7 @@ export function AnimatePresence<T>(
         }
     })
 
-    createEffect(
+    follow(
         () => {
             const now = rendered()
             // the before-boxes of the scopes its children live in (§4.1)
@@ -171,7 +171,7 @@ export function AnimatePresence<T>(
             return { now, touched }
         },
         ({ now: { entries, waiting }, touched }) => {
-            for (const scope of touched) scope.commit()
+            for (const scope of touched) scope.commit(true)
             current = entries
             list.entries = entries
             list.commit(entries)

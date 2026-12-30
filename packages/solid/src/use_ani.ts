@@ -41,7 +41,7 @@ import {
 } from 'solid-js'
 import { toCssNames } from './css'
 import { DEV } from './env'
-import { read, type Said, whenGone } from './reading'
+import { follow, ownAtEnd, read, type Said, whenGone } from './reading'
 
 /** Shows a value on the element it is given. */
 export type ElementRef = (element: HTMLElement) => void
@@ -177,7 +177,7 @@ function useLinked<O extends object>(
     /** What the options threw before there was a value. */
     let thrown: unknown
     let early = false
-    createEffect(
+    follow(
         () => {
             again?.[0]()
             let now: O
@@ -244,7 +244,7 @@ function useLinked<O extends object>(
         link = untrack(() => make(early ? ({} as O) : onceOf(options)))
     }
     const made = link as ComponentLink
-    onCleanup(() => made.dispose())
+    ownAtEnd(made)
     if (!each) return { link: made, moved: ignore }
 
     const [, ask] = again!

@@ -39,7 +39,7 @@ export interface LayoutScope {
     /** Render of a participant, group or presence: the before-boxes. */
     touch(): void
     /** Layout effect: queues the commit's one flush. */
-    commit(): void
+    commit(sameTask?: boolean): void
     add(element: HTMLElement, options: EngineOptions): () => void
     set(element: HTMLElement, options: EngineOptions): void
     /** Package-internal: a post-render mount takes its current box as B. */
@@ -123,8 +123,8 @@ export function createLayoutScope(
             schedule.touch()
         },
 
-        commit() {
-            schedule.commit()
+        commit(sameTask) {
+            schedule.commit(sameTask)
         },
 
         add(element, participant) {

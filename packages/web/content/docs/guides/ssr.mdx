@@ -47,6 +47,26 @@ export function Panel({ isOpen }: { isOpen: boolean }) {
 }
 ```
 
+### In Solid
+
+`style` holds what the value starts with, and Solid's hydration takes the page over from there. Options that wait for data do not hold the page back: the server sends the element as `initial` has it, and the browser moves it once the data is there.
+
+```tsx
+import { useAni } from "@freestylejs/ani-solid";
+
+const below = { opacity: 0, translateY: 20 };
+const there = { opacity: 1, translateY: 0 };
+
+export function Card() {
+  // the server sends opacity 0 and translateY(20px); the browser moves it to `there`
+  const card = useAni(below, { to: there });
+
+  return <article ref={card.ref} style={card.style} />;
+}
+```
+
+The first children of an `AnimatePresence` are sent as they are at rest. With its prop `initial` they are sent as they come in, and enter in the browser.
+
 ### What runs on the server
 
 -   **Definitions and values.** `ani.to(...)`, `ani.value(...)` and `ani.list(...)` need no DOM.

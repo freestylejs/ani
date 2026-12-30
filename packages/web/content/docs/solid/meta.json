@@ -1,4 +1,12 @@
 {
     "title": "Solid",
-    "pages": ["use-ani", "use-ani-list", "gesture", "layout", "presence"]
+    "pages": [
+        "use-ani",
+        "use-ani-list",
+        "gesture",
+        "layout",
+        "shared-elements",
+        "presence",
+        "direct-manipulation"
+    ]
 }

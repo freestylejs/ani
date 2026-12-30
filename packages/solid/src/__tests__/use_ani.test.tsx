@@ -773,7 +773,7 @@ describe('useAniEngine', () => {
 })
 
 describe('elements of a list that come and go', () => {
-    it('are asked for in the flush they come in', () => {
+    it('are asked for in the flush they come in', async () => {
         const mc = createManualClock()
         const [count, setCount] = createSignal(2)
         let list!: { readonly status: string; readonly count: number }
@@ -800,6 +800,7 @@ describe('elements of a list that come and go', () => {
             1,
         ])
         dispose()
+        await act()
         expect(mc.clock.size).toBe(0)
     })
 })

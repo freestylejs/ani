@@ -7,7 +7,7 @@ description: Pan, Tap, LongPress, Pinch and Rotation on an element of a Solid co
 
 ### Example
 
-```tsx
+```tsx smoke
 import { ani } from "@freestylejs/ani-core";
 import { useAni } from "@freestylejs/ani-solid";
 import { usePan } from "@freestylejs/ani-solid/gesture";
@@ -36,8 +36,90 @@ export function Draggable() {
 
 Say them as a function, and they are given to the recognizer again when what they read changes: `usePan(() => ({ enabled: !isLocked(), axis: "x" }))`. Handlers may read signals as they are: they run when something happens.
 
+```tsx
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-solid";
+import { usePan } from "@freestylejs/ani-solid/gesture";
+import { createSignal } from "solid-js";
+
+export function Drawer() {
+  const [isLocked, lock] = createSignal(false);
+  const drawer = useAni(
+    { translateX: 0 },
+    { transition: ani.spring({ duration: 0.35 }) }
+  );
+  let start = 0; // where the drawer is as the drag begins
+  const pan = usePan(() => ({
+    axis: "x",
+    enabled: !isLocked(),
+    onBegin: () => {
+      start = drawer.value.translateX;
+    },
+    onChange: ({ travel }) => drawer.set({ translateX: start + travel.x }),
+    onEnd: ({ velocity }) =>
+      void drawer.to(
+        { translateX: velocity.x > 0 ? 240 : 0 },
+        { velocity: { translateX: velocity.x } }
+      ),
+    onCancel: () => void drawer.to({ translateX: 0 }),
+  }));
+
+  return (
+    <aside ref={[drawer.ref, pan.attach]} style={drawer.style}>
+      <button onClick={() => lock(!isLocked())}>
+        {isLocked() ? "Unlock" : "Lock"}
+      </button>
+    </aside>
+  );
+}
+```
+
+### Several on one element
+
+Give them all to one `ref`. How they stand to each other is said with the instances: a tap that waits for a double tap to fail, or two that go on together.
+
+```tsx
+import { useAni } from "@freestylejs/ani-solid";
+import { usePinch, useRotation, useTap } from "@freestylejs/ani-solid/gesture";
+
+const DEGREES = 180 / Math.PI;
+
+export function Photo() {
+  const photo = useAni({ scale: 1, rotate: 0 });
+  let start = { scale: 1, rotate: 0 }; // how it is as the fingers begin
+  const begin = () => {
+    start = { ...photo.value };
+  };
+
+  const twice = useTap({
+    taps: 2,
+    onRecognize: () => void photo.to({ scale: 1, rotate: 0 }),
+  });
+  const once = useTap({
+    requireFailureOf: [twice],
+    onRecognize: () => void photo.to({ scale: 2 }),
+  });
+  const pinch = usePinch({
+    onBegin: begin,
+    onChange: ({ zoom }) => photo.set({ scale: start.scale * zoom }),
+  });
+  const turn = useRotation({
+    simultaneousWith: [pinch],
+    onBegin: begin,
+    onChange: ({ turn }) => photo.set({ rotate: start.rotate + turn * DEGREES }),
+  });
+
+  return (
+    <div
+      ref={[photo.ref, twice.attach, once.attach, pinch.attach, turn.attach]}
+      style={photo.style}
+    />
+  );
+}
+```
+
 ### Related
 
--   [A card dragged into place](/en/docs/recipes/solid) - With layout.
+-   [Direct manipulation](/en/docs/solid/direct-manipulation), [a card dragged into place](/en/docs/recipes/solid) - With layout.
 -   [Input lifecycle](/en/docs/gesture/input-lifecycle).
 -   [Reference](/en/docs/reference/solid-gesture).

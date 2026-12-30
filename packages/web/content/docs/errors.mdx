@@ -163,7 +163,7 @@ Stop using it, or dispose it later. In a component, `useAni`, `useAniList` and `
 A participant's layout box moved or resized by at least 1 px after a DOM change that no capture covered, so the change did not animate: the element jumped to its new layout. The check is the same in every framework: it observes the parents of the participants (child list, text, `class` and `style`), sets aside what Ani wrote itself, and then measures the participants' transform-free boxes against the last flush. A change that moves no box, such as a paint-only style, a custom property feeding a transform, or a text that keeps its box, never warns. Held elements are excluded. The message names the element and its offset. Printed once per element.
 
 - **React:** call `useLayoutTrigger()` in the component that owns the state; or render the `LayoutGroup` inside that component, so its commits render the group; or wrap an imperative change in `useLayoutGroup().update(fn)`.
-- **Solid:** pass what moves the elements to `on` of the `LayoutGroup`.
+- **Solid:** pass what moves the elements to `on` of the `LayoutGroup`, name it in `useLayoutTrigger(() => state())`, or wrap the change in `useLayoutGroup().update(fn)`. For an element that a `<Loading>` shows, read its data there too.
 - **Vue, Svelte and plain TypeScript:** call `group.update(fn)`, or `group.capture()` in the same task before the change and `group.flush()` after it.
 
 ## ANI_DEV_LAYOUT_OWNED_WRITE
