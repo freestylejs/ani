@@ -4,6 +4,13 @@
     "version": "2.0.0",
     "description": "Core functionality for the Ani animation library.",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/core"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },
@@ -105,24 +112,24 @@
                 "default": "./dist/adapter.cjs"
             }
         },
-        "./next": {
+        "./engine": {
             "development": {
                 "import": {
-                    "types": "./dist/next.d.ts",
-                    "default": "./dist/dev/next.js"
+                    "types": "./dist/engine.d.ts",
+                    "default": "./dist/dev/engine.js"
                 },
                 "require": {
-                    "types": "./dist/next.d.cts",
-                    "default": "./dist/dev/next.cjs"
+                    "types": "./dist/engine.d.cts",
+                    "default": "./dist/dev/engine.cjs"
                 }
             },
             "import": {
-                "types": "./dist/next.d.ts",
-                "default": "./dist/next.js"
+                "types": "./dist/engine.d.ts",
+                "default": "./dist/engine.js"
             },
             "require": {
-                "types": "./dist/next.d.cts",
-                "default": "./dist/next.cjs"
+                "types": "./dist/engine.d.cts",
+                "default": "./dist/engine.cjs"
             }
         },
         "./ani": {

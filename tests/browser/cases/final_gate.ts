@@ -1,9 +1,5 @@
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
-import { useWaapiFollow } from '@freestylejs/ani-react'
-import { createElement } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 import { expectClose, expectEqual, nextFrame } from './assert'
 
 // Independent critical spring solution, not the runtime's Channel or sampler.
@@ -199,71 +195,5 @@ export async function TIME_AXIS(): Promise<string> {
     } finally {
         animation.cancel()
         element.remove()
-    }
-}
-
-// Public adapter observation: the core construction options are frozen,
-// but the resolver is captured at each bind, not at the first render.
-export async function REACT_RESOLVER_LIFETIME(): Promise<string> {
-    const container = document.createElement('div')
-    document.body.append(container)
-    const root = createRoot(container)
-    let current!: ReturnType<
-        typeof useWaapiFollow<{ translateX: number }>
-    >['follower']
-    function Owner(props: {
-        factor: number
-        visible: boolean
-        generation: number
-    }) {
-        const { ref, style, follower } = useWaapiFollow(
-            { translateX: 5 },
-            {
-                resolver: {
-                    translateX: (v) => ({
-                        key: 'transform',
-                        value: `translateX(${v * props.factor}px)`,
-                    }),
-                },
-            }
-        )
-        current = follower
-        return props.visible
-            ? createElement('div', { key: props.generation, ref, style })
-            : null
-    }
-    const render = (factor: number, visible: boolean, generation: number) =>
-        flushSync(() =>
-            root.render(createElement(Owner, { factor, visible, generation }))
-        )
-    const drawn = () =>
-        (container.firstElementChild as HTMLElement).style.transform
-    try {
-        render(1, false, 0)
-        const original = current
-        render(2, true, 0)
-        expectEqual(
-            drawn(),
-            'translateX(10px)',
-            'late bind uses latest resolver'
-        )
-        render(3, true, 0)
-        current.jump({ translateX: 6 })
-        expectEqual(
-            drawn(),
-            'translateX(12px)',
-            'existing binding retains resolver'
-        )
-        render(3, true, 1)
-        expectEqual(
-            drawn(),
-            'translateX(18px)',
-            'replacement bind uses latest resolver'
-        )
-        expectEqual(current === original, true, 'same follower')
-        return 'first render 1×; late bind 2×; existing bind retains 2×; replacement bind 3×; stable owner'
-    } finally {
-        flushSync(() => root.unmount())
-        container.remove()
     }
 }

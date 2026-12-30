@@ -20,19 +20,15 @@ export const SOURCE_ENTRIES = {
     '@freestylejs/ani-core/values': 'packages/core/src/values/index.ts',
     '@freestylejs/ani-core/testing': 'packages/core/src/testing/index.ts',
     '@freestylejs/ani-core/adapter': 'packages/core/src/adapter.ts',
-    '@freestylejs/ani-core/next': 'packages/core/src/next.ts',
+    '@freestylejs/ani-core/engine': 'packages/core/src/engine/index.ts',
     '@freestylejs/ani-core/ani': 'packages/core/src/motion/namespace.ts',
     '@freestylejs/ani-gesture': 'packages/gesture/src/index.ts',
     '@freestylejs/ani-gesture/testing': 'packages/gesture/src/testing/index.ts',
     '@freestylejs/ani-layout': 'packages/layout/src/index.ts',
     '@freestylejs/ani-layout/adapter': 'packages/layout/src/adapter.ts',
-    '@freestylejs/ani-layout/next': 'packages/layout/src/next.ts',
     '@freestylejs/ani-react': 'packages/react/src/index.ts',
     '@freestylejs/ani-react/gesture': 'packages/react/src/gesture/index.ts',
     '@freestylejs/ani-react/layout': 'packages/react/src/layout/index.ts',
-    '@freestylejs/ani-react/next': 'packages/react/src/next/index.ts',
-    '@freestylejs/ani-react/next/layout':
-        'packages/react/src/next/layout/index.ts',
 }
 
 /**

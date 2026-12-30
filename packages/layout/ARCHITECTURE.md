@@ -64,12 +64,11 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 - Dependency direction: `ani-layout → ani-core`; `ani-react/layout → ani-layout + ani-core`. Core
   knows nothing of layout. Core is a peer dependency of `ani-layout` and of every adapter, so one
   copy of its singletons (`defaultClock`, `AniError`, the warning channel) serves the page.
-- Layout uses only core's public exports: the clock (`Animatable { read?, update(dt), commit? }`,
-  `Clock`, `defaultClock`, `Clock.inFrame`, `Clock.read`), timing functions and their classes, the
-  `physics` module, `ani` and `createStates` (presence), the reduced-motion, run-result, resolver
-  and groupable-record types, and, from `@freestylejs/ani-core/adapter` (the entry for sibling
-  packages, not an application API), `createAniError`, `DEV` and the development-warning channel
-  (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`).
+- Layout uses only core's exports: the clock (`Animatable { read?, update(dt), commit? }`, `Clock`,
+  `defaultClock`, `Clock.inFrame`, `Clock.read`), `ani.value` (presence), and, from
+  `@freestylejs/ani-core/adapter` (the entry for sibling packages, not an application API), the timing
+  functions and their classes, the `physics` module, `createAniError` and the development-warning
+  channel (`devWarn`, `devKey`, `noteOwnedWrite`, `ownedWritesOf`).
 - Core gains exactly two additive surfaces (D2): the pure numeric `physics` module (§5.3) and the
   read-only `Clock.inFrame` flag (true while the clock runs a frame: read callbacks, update and
   commit). Core gains no DOM or layout types.
@@ -119,7 +118,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 
 | Area | Exact | Defined degradation | Not supported (documented) |
 |---|---|---|---|
-| Packages | `@freestylejs/ani-layout` (vanilla), `@freestylejs/ani-react/layout` (React 18.3, 19; the manifest's `react >= 18.0.0` peer admits 18.0–18.2, which no gate exercises) | React 19 `<Activity>` and a Suspense re-hide longer than a microtask: correct but not identity-preserving (owned objects are disposed and re-created from their initial value, `packages/react/src/API.md`) | Vue, Solid, Svelte layout bindings |
+| Packages | `@freestylejs/ani-layout` (vanilla), `@freestylejs/ani-solid/layout` (Solid 2), `@freestylejs/ani-react/layout` (React 18.3, 19; the manifest's `react >= 18.0.0` peer admits 18.0–18.2, which no gate exercises) | React 19 `<Activity>` and a Suspense re-hide longer than a microtask: correct but not identity-preserving (owned objects are disposed and re-created from their initial value) | Vue and Svelte layout bindings |
 | Engines | Chromium, Gecko, WebKit | — | — |
 | Scroll | Page and nested scrollers, scroll anchoring, smooth scroll, scroll snap, momentum, rubber-band, sticky | A shared handoff out of an actively scrolling container → presence enter (§5.8) | — |
 | Roots | Fixed, top layer (dialog, popover), transformed containing blocks | — | A viewport-fixed descendant *inside* a posed participant is re-contained by the pose (development warning `ANI_DEV_LAYOUT_FIXED_DESCENDANT`; the fix is a portal, §4.6) |
@@ -138,7 +137,7 @@ is blocked) is not promised for layout; it exists only as the optional WAAPI eng
 | P2 | The ownership of one element between layout and an engine is a public statement: layout-owned and engine-owned properties, multiplicative composition, one measured diagnostic, one browser row (X-COMPOSE), no bridge API | §6.1, §7.6 |
 | P3 | `@freestylejs/ani-layout/adapter` carries the adapter-only helpers; the root entry exports an explicit list of values and types (no `export type *`) | §7.1, §7.4 |
 | P4 | Release shape: core, layout, react, vue, svelte and solid move together (one version group, first lockstep release 3.0.0); gesture is independent (1.0.0); peers `^3.0.0` and `^1.0.0`; the declaration snapshot of each entry pins the surface under the one shared release rule of core `ARCHITECTURE.md` C-10.1 | §7.1 |
-| P6 | v1 framework scope: layout has a React adapter only (Ani 3 adds Solid 2, §7.7); Vue, Svelte and Solid use the vanilla API through a recipe and one smoke test each | §7.1 |
+| P6 | v1 framework scope: layout has adapters for React and Solid 2 (§7.7); Vue and Svelte use the vanilla API through a recipe and one smoke test each | §7.1 |
 | P5 | `physics.decay` leaves core (gesture `project` is the one projection) | §7.4 |
 
 ### 2.6 Open items from the optimization review (2026-12)
@@ -147,17 +146,13 @@ Not contracts; each closes only with its own contract and proof.
 
 - **WAAPI engine for drives and velocity-carrying retargets.** §2.1 keeps them out of scope and §10 accepts flat,
   from-rest moves only. The optimization review proposed extending the engine so a moving layout keeps its
-  velocity on the document timeline (core §13.1 is the same question for `follow`). It stays open until the
+  velocity on the document timeline. It stays open until the
   device session C (`NATIVE_QUALITY.md`) shows the frame-clock engine missing the display's own rate where the
   document timeline holds it; until then `engine: 'raf'` stays the default and §10 is unchanged.
-  Core's composition (core C-11.15 to C-11.19, `waapiFollow({ retarget: 'compose' })`) carries velocity across a
-  retarget on the document timeline by adding a from-rest step on a second property, `translate`, which layout
-  reserves on a participant (§6.1); a composing follower therefore never binds a participant. Layout's own track
-  already plays on `translate`, so a layout composition needs a second compositable translation, which needs
-  `composite: 'add'` (core §13.2: not run by Chromium's compositor) or a wrapper element (rejected: it changes
-  stacking and containing blocks); it waits for the same device evidence.
-- **Bundle parse cost on low-end Safari.** The optimization raised the layout bundle (changeset
-  `perf-native-grade-size`). Session C measures parse and first call (`opt_parse_layout`); if it misses one
+  Layout's own track plays on `translate`, so adding a from-rest step to it needs a second compositable
+  translation: `composite: 'add'` (which Chromium does not run on its compositor) or a wrapper element (rejected:
+  it changes stacking and containing blocks). It waits for the same device evidence.
+- **Bundle parse cost on low-end Safari.** The optimization raised the layout bundle (`bench/size/budget.json`). Session C measures parse and first call (`opt_parse_layout`); if it misses one
   frame of the low-end profile, a layout-only settle entry (layout needs only the spring regime's settle) is the
   first remedy.
 
@@ -183,8 +178,8 @@ ends; it only animates the visual difference back to that truth.
   Rects, scroll offsets and the engine's transforms are layout-viewport coordinates, so the visual
   viewport is a uniform camera. Toolbars and the on-screen keyboard that move fixed elements are
   browser layout changes, which measurement captures.
-- **`scrollend`** is baseline in all three engines. The design uses it only to clear the
-  "actively scrolling" state (§5.8).
+- **`scrollend`** is in Chromium, in Firefox and in Safari from 26.2. The design uses it only to clear the
+  "actively scrolling" state, and has a rule for a browser without it (§5.8).
 
 ### 3.2 Spaces and maps
 
@@ -634,7 +629,7 @@ each layer and on the effective motion:
 - both: finite `delay ≥ 0`;
 - `bounce`: finite and strictly inside (−1, 1), never on a timing layer; `timing` never on a spring
   layer;
-- a timing must be stateless with a finite initial slope `e′(0)` (§5.2).
+- a timing must have a finite initial slope `e′(0)` (§5.2).
 
 The types say what an option is called, its kind and which layer takes it, so run time checks numbers
 and combinations only.
@@ -643,6 +638,10 @@ A refused track (the settle cap of §5.3, or no reduced-motion fit, §9.4) snaps
 in which no track ran but a node was refused by reduced motion resolves `'reduced'` (§9.3).
 
 **Comparison** in the keep test is by effective value after the merge (§5.7).
+
+An application says how elements move with `transition` (`ani.spring(...)` or `ani.curve(...)`) and
+`delay`; `motion` throws `ANI_INVALID_OPTIONS`. `transition.ts` turns the two into the engine's own `LayoutMotion` where they
+are given, once; a frame does no more work for it.
 
 ### 5.2 Timing track
 
@@ -667,10 +666,9 @@ c(τ) = A + (B − A)·(1 − e(τ)) + k·τ·(1 − τ)²,   k = v·D + (B − 
   equation.
 - **Delay** applies to a node at rest at the flush: before it, the channels hold B. A node moving
   at the flush starts its new track at once, so its velocity is never dropped.
-- A stateful timing (`timing.spring`, core C-7.1: the physical spring, which layout spells
-  `type: 'spring'`) or a curve that starts vertically (a bezier with `x1 = 0` and `y1 ≠ 0`, or a
-  custom timing whose initial secants do not converge) throws `ANI_INVALID_OPTIONS` when the option
-  is given: `k` must be finite.
+- A curve that starts vertically (a bezier with `x1 = 0` and `y1 ≠ 0`, or a custom one whose initial
+  secants do not converge) throws `ANI_INVALID_OPTIONS` when the option is given: `k` must be
+  finite.
 
 ### 5.3 Spring track
 
@@ -694,7 +692,8 @@ displacement:
   found between the response's zeros and extremes, where its magnitude is monotone (an envelope
   alone ends an underdamped run up to several frames late). The track's `T_s` is the latest over
   its channels, edge offsets and anchor offsets (`settle.ts`). An edge equal to its channel's
-  origin is not asked. The others are ranked by a closed-form decay envelope (at half the
+  origin is not asked. Of the states let go at rest only the largest is (with those within 10⁻⁶ of it): they are
+  one response at different sizes, and a larger one settles later. The others are ranked by a closed-form decay envelope (at half the
   tolerances) and asked of core highest first; each later one is first bounded tightly (the last
   exit of the closed-form response from its tolerance shrunk by 2⁻²⁰, found per regime between the
   response's zeros and extremes) and asked only while that bound is above the running latest.
@@ -790,8 +789,8 @@ scale became.
    was planned with (a presence `transform` that changed since is a visual layer, not a move); and
 2. its size target equals its previous size target within `threshold`; and
 3. its track options are unchanged by effective value: `layout`, `layoutAnchor`, `radius` and the
-   merged `motion` (`{}` equals `{ motion: { delay: 0 } }`; a timing compared by its class and
-   parameters in any key order, so an inline `timing.easeOut()` equals the previous render's).
+   merged motion (`{}` equals `{ delay: 0 }`; a curve compared by its class and parameters in any key
+   order, so an inline `ani.curve(...)` equals the previous render's).
 
 A presented scroll or layout shift moved `L_k` and A together, so the track is kept. A change in the
 commit's own task (the mutation, an unpresented scroll) moved A only, so the node retargets from
@@ -870,8 +869,8 @@ the same keep test applies (§10).
   node is inside an active container while the new lead is outside it, does not fly: the lead
   enters as a presence enter (or appears at A when it has no presence), with diagnostic
   `handoff-scroll-active`. Time never clears the state; only `scrollend` does. Where `scrollend` is
-  unavailable, every such handoff out of a container that has scrolled since the scope bound
-  degrades the same way. The listeners are one passive capture-phase `scroll` and `scrollend` pair
+  unavailable (Safari before 26.2), a container is active until it has sent no `scroll` event for
+  150 ms: a scroll under way sends one a frame. The listeners are one passive capture-phase `scroll` and `scrollend` pair
   per event root: the `Document` and every `ShadowRoot` on a participant's flat-ancestor chain
   (each walked node's root and each assigned slot's root, collected by the walks of the capture and
   the flush, with no reads). They are armed while the scope has a shared participant. Disarming is
@@ -1173,13 +1172,11 @@ renderer). It shares an element with layout only by the split below, which resta
 ## 7. Public API
 
 The vocabulary is Motion's (`layout`, `layoutId`, `layoutAnchor`, `layoutCrossfade`,
-`layoutDependency`, `type: 'spring'`) with Ani's own `motion` in seconds.
+`layoutDependency`); how a thing moves is said with `ani`'s own definitions, in seconds.
 
 ### 7.1 Vanilla — `@freestylejs/ani-layout`
 
 ```ts
-type LayoutMotion = /* §5.1 */
-
 interface LayoutOptions {
   readonly layout?: true | 'position' | 'size'   // default true
   readonly layoutId?: string
@@ -1189,12 +1186,14 @@ interface LayoutOptions {
   readonly layoutKey?: unknown                   // semantic identity (§4.7)
   readonly radius?: boolean                      // default: true with a layoutId, else false
   readonly promote?: boolean                     // will-change while moved (§6); default false
-  readonly motion?: LayoutMotion
+  readonly transition?: Transition               // ani.spring(...) or ani.curve(...) (§5.1)
+  readonly delay?: number                        // seconds; default 0
 }
 
 interface LayoutGroupOptions {
   readonly clock?: Clock                         // default defaultClock
-  readonly motion?: LayoutMotion
+  readonly transition?: Transition               // for every participant that says none
+  readonly delay?: number
   readonly reducedMotion?: ReducedMotionPolicy   // default 'jump'
   readonly threshold?: number                    // px, default 1
   readonly maxNodes?: number                     // visible movers, default 300
@@ -1245,6 +1244,8 @@ interface LayoutGroup extends LayoutDrive {
 function createLayoutGroup(options?: LayoutGroupOptions): LayoutGroup
 
 // `@freestylejs/ani-layout/adapter` (below), for adapters that merge their own layers
+function createEngineGroup(options?: EngineGroupOptions): EngineGroup   // the group as the engine takes it: `motion`
+function layoutMotioned(options: { transition?, delay? }): { motion?: LayoutMotion }
 function mergeLayoutMotion(layers: readonly (LayoutMotion | undefined)[]): LayoutMotion  // kind explicit, defaults absent
 function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefined): boolean  // by effective value
 ```
@@ -1272,7 +1273,8 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   `retimeViewTransition`, the probes `supportsViewTransition` and `supportsLinearEasing`, and an
   explicit list of types; nothing is re-exported by pattern (no `export type *`).
   `@freestylejs/ani-layout/adapter` carries what a framework adapter needs and an application does
-  not: `mergeLayoutMotion`, `sameLayoutMotion`, `validateMotion`, `validateMotionLayers`,
+  not: `createEngineGroup`, `layoutMotioned`, `enteringStyle`, `ExitWatchdog`, `resolveMaxExit`,
+  `mergeLayoutMotion`, `sameLayoutMotion`, `validateMotion`, `validateMotionLayers`,
   `reconcilePresence`, `settlePresence` and `hasDOM`. A helper that no entry needs
   (`activeViewTransition`, `reducedLayoutMotion`, `cssEasing`) is not exported.
 - **The surface is pinned.** The declaration snapshot of each entry is built from the packed
@@ -1285,11 +1287,10 @@ function sameLayoutMotion(a: LayoutMotion | undefined, b: LayoutMotion | undefin
   `ani-solid` are released together under one version number, so the `/adapter` entries of
   `ani-core` and `ani-layout` are stable only within one release of the group. `ani-gesture`
   imports none of them and is versioned alone.
-- **Frameworks.** In v1 layout has one adapter, `@freestylejs/ani-react/layout`. Vue, Svelte and
-  Solid have no layout adapter and no layout entry: they use `createLayoutGroup` with `add`,
-  `set`, `update` and `take` from their lifecycle hooks, shown by one recipe and checked by one
-  smoke test each (phase E). An adapter for them is additive and is not part of v1. Ani 3 adds one for
-  Solid 2 (§7.7).
+- **Frameworks.** Layout has two adapters, `@freestylejs/ani-react/layout` and
+  `@freestylejs/ani-solid/layout` (§7.7). Vue and Svelte have no layout adapter and no layout entry:
+  they use `createLayoutGroup` with `add`, `set`, `update` and `take` from their lifecycle hooks,
+  shown by one recipe. An adapter for them is additive.
 
 ### 7.2 Runtime and diagnostics
 
@@ -1364,7 +1365,7 @@ const layoutRuntime: LayoutRuntime
 
 ```ts
 useLayout<E extends HTMLElement>(options?: LayoutOptions & { ref?: Ref<E> }): RefCallback<E>
-<LayoutGroup id? clock? motion? reducedMotion? threshold? maxNodes? maxParticipants? retain? onSnap? engine?>  // no DOM
+<LayoutGroup id? clock? transition? delay? reducedMotion? threshold? maxNodes? maxParticipants? retain? onSnap? engine?>  // no DOM
 useLayoutGroup(): { update(fn: () => void): Promise<LayoutReport>; finish(): void }
 useLayoutTrigger(): void             // capture in render + flush in a layout effect, no participant
 useLayoutDrive(): LayoutDrive        // a dispatcher (below)
@@ -1377,7 +1378,7 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   pair (the participant's `ownerDocument`), created lazily and disposed when its last participant
   leaves. A portal into another document joins that document's implicit scope (§4.6).
 - The outermost `LayoutGroup` owns a scope. Nested groups join it: they namespace `layoutId`s
-  (`id`) and supply `motion` layers; scope options (`clock`, `reducedMotion`, `threshold`,
+  (`id`) and supply `transition` and `delay`; scope options (`clock`, `reducedMotion`, `threshold`,
   `maxNodes`, `maxParticipants`, `retain`, `onSnap`, `engine`) are read from the outermost group
   only, and a nested group that sets one warns `ANI_DEV_LAYOUT_NESTED_GROUP_OPTION` (once per
   nested group). A change of a scope option
@@ -1397,8 +1398,8 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   participant. `useLayoutGroup().update(fn)` runs a queued flush first, then captures, commits and
   flushes by itself; nothing queued or owed survives it. A render that React abandons after a
   commit's layout effects still leaves the capture it was owed open until the next flush.
-- A participant's `motion` is merged over its groups' `motion` by the kind-level rule of §5.1 (the
-  same function as the vanilla scope).
+- The nearest `transition` holds, with the `delay` around it where it says none: a participant's
+  layer is merged over its groups' by the rule of §5.1 (the same function as the vanilla scope).
 - **`useLayoutDrive()`** always returns a dispatcher. `take(el)` routes to the live scope that
   currently owns the registered element: the explicit group when it owns `el`, otherwise the
   implicit scope of `el.ownerDocument`. If no scope owns `el`, `take` throws
@@ -1428,7 +1429,7 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   same element in that task keeps its registration, its captured B and its live hold. The
   outermost group disposes its scope one microtask after its layout effect's cleanup, unless the
   effect re-ran.
-- **Presence styles.** `usePresence().style` carries `motion.initial` from the first render until
+- **Presence styles.** `usePresence().style` carries what the element comes in from, from the first render until
   the enter has finished, so React never clears the values the enter is writing. Under
   `popLayout`, the exiting render measures the box relative to its containing block (§6) and the
   style lifts it there.
@@ -1484,7 +1485,8 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
 | Pure | `env.ts` | `DEV`, this package's build-time development flag: `true` from source and in the `development` export (`dist/dev`), `false` in the production build, so every development message and check folds away in this package's own bundle (§7.5). The React layout binding has its own (`packages/react/src/layout/env.ts`). |
 | Shell | `fault.ts` | The internal fault-injection seam of the transactional boundary (§9.2); inert in production, not exported. |
 | Shell (dev) | `dev/index.ts`, `dev/uncaptured.ts`, `dev/geometry.ts`, `dev/io.ts` | The development checks of §7.5: `UncapturedChangeCheck` (`uncaptured.ts`: observer, coverage, ledger subtraction, measured boxes), `GeometryChecks` (`geometry.ts`: ancestor transform, fixed descendant), their injected DOM access (`io.ts`) and `createLayoutDevChecks` (`index.ts`). The scope constructs them only when `DEV` and calls them from its capture and flush read phases. |
-| Kept | `presence.ts`, `presence_state.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence (its exit watchdog, §9.6), View Transitions. |
+| Shell | `transition.ts` | `transition` and `delay` as the engine's `LayoutMotion` (§5.1). |
+| Shell | `presence.ts`, `presence_life.ts`, `presence_state.ts`, `exit_watchdog.ts`, `view_transition.ts`, `feature.ts`, `easing.ts` | Presence (its exit watchdog, §9.6), View Transitions. |
 | Shell | `adapter.ts` | The `@freestylejs/ani-layout/adapter` entry (§7.1); no logic of its own. |
 
 The pure modules and `physics` import nothing from the DOM or the clock. Participant layout/computed-style
@@ -1500,7 +1502,7 @@ fallback implementation.
 ```tsx
 // List reorder: mark the items, nothing else
 function Item({ item }) {
-  const ref = useLayout({ layout: 'position', motion: { type: 'spring', bounce: 0.15 } })
+  const ref = useLayout({ layout: 'position', transition: ani.spring({ bounce: 0.15 }) })
   return <li ref={ref}>{item.label}</li>
 }
 
@@ -1514,9 +1516,10 @@ function Toast({ toast }) {
 
 ### 7.5 Development checks and warnings
 
-**One channel.** Every development warning of `ani-layout` and `ani-react/layout` is printed by
-core's `devWarn(code, message, key)`: `[CODE] message <docs url>`, where the docs URL is the
-`errors.mdx` anchor of the code (cause, consequence, remedy). Package sources contain no other
+**One channel.** Every development warning of `ani-layout` and of the bindings' layout entries is
+printed by core's `devWarn(code, message, key)`: `[CODE] message <docs url>`. What is written where
+is core's C-9.1: the words are in `src/dev/warnings.ts`, cause, consequence and remedy in the code's
+section of `errors.mdx`; the table below says when each is printed. Package sources contain no other
 console call. A production build prints nothing: the calls are behind `DEV` and the checks below
 do not run. `devWarn` and `devKey` come from `@freestylejs/ani-core/adapter`.
 
@@ -1666,26 +1669,20 @@ because nothing remains to measure.
   foreign code both write that opacity in a batch, the ledger cannot distinguish them, so that batch
   does not support a warning for the property.
 
-### 7.7 Beside it: the entries of Ani 3
+### 7.7 View transitions, presence and Solid
 
-`@freestylejs/ani-layout/next` and `@freestylejs/ani-react/next/layout` are this package said in the
-definitions of `ani` (core C-14.1). They take the roots over in a later release; until then both work, on one
-engine, in one page.
-
-- **Layout.** The group, its reads, drives and reports are §3 to §6's own. `transition` (`ani.spring(...)` or
-  `ani.curve(...)`) and `delay` stand where `motion` does, and `motion` throws. They are turned into the motion of
-  §5.1 where they are given, once; a frame does no more work than before. Without them the defaults of §5.1 hold.
 - **View transitions** take `ani.curve(...)` only: the browser plays them.
-- **Presence** is `{ enter, exit, initial? }`, each any definition, on the engine of core C-14.3 or
+- **Presence** is `{ enter, exit, initial? }`, each any definition, on the engine of core C-6.3 or
   `ani.browser`. It comes in from where `exit` ends,
   or from `initial`. So `enter` names every key that `exit` or `initial` moves; one it leaves out throws
   `ANI_INVALID_CONFIG`. `enter` ends as the page has the element anyway: React gives the styles back to the page
-  then, the vanilla handle leaves them written. An exit turned back goes on from where the element is, with its speed.
+  then, the vanilla handle leaves them written. An exit turned back goes on from where the element is, with its speed,
+  on the clock of the phase that starts.
 - An element that is there and rests has no animation and no subscription to a clock.
-- The watchdog of §9.6, the retention of §9.5 and the ownership of §6 hold as written. `maxExit` counts from the
-  exit's own length, `Infinity` turns it off, and an exit that never ends has 10 seconds.
-- `presence_next.ts` and `transition.ts` are the shell of it, `next.ts` the entry.
-- **Solid 2.** `@freestylejs/ani-solid/layout` has the names of `@freestylejs/ani-react/next/layout`. What both do is
+- `maxExit` (§9.6) counts from the exit's own length, `Infinity` turns it off, and an exit that never ends has 10 seconds.
+- A phase that starts binds the element again, so what a render wrote over it meanwhile is written once more.
+- `presence.ts` and `transition.ts` are the shell of it.
+- **Solid 2.** `@freestylejs/ani-solid/layout` has the names of `@freestylejs/ani-react/layout`. What both do is
   one code, the private package `packages/binding` (scopes, participants, the list of presence, exits), built into
   each adapter. Solid works out everything before it writes the page and in one task: the before-boxes of §4.1 are
   taken there, where React renders, and the flush is queued once the page is written, where React commits. Nothing
@@ -1821,9 +1818,10 @@ a watchdog at `exit()`.
 
 ```ts
 interface PresenceOptions {
-  readonly clock?: AnimationClockInterface   // the exit's and the watchdog's clock; default by the one-clock rule
+  readonly clock?: Clock                     // the exit's and the watchdog's clock; default by the one-clock rule
   readonly reducedMotion?: ReducedMotionPolicy
-  readonly resolver?: Resolver<Record<string, number>>
+  readonly engine?: Engine                   // ani.browser: Web Animations
+  readonly render?: (value) => Style         // default: each key is the style of its name
   readonly maxExit?: number                  // seconds; default: exit duration + 1, or 10 when endless; Infinity disables
 }
 ```
@@ -2079,7 +2077,7 @@ Chromium and WebKit on real layout (`layout_seq`, which certifies geometry).
   held in-place resize adopted by its cancel or release read, like `c.bare`, are presented at once
   at their CSS box; a reduced flush leaves held nodes and their riders at the held point), with the time origins
   of §4.5 (a first update from rest capped at one ordinary frame, the clock's latest frame gap of
-  at most 50 ms), and an enter's first frame is its t = 0 through the presence resolver; I3 at most one
+  at most 50 ms), and an enter's first frame is its t = 0 through presence's `render`; I3 at most one
   visible non-follower per `layoutId`; I4 no `capture-less-flush` or `capture-aged`, and (jsdom)
   no flush reads layout (rect, offset or computed style) after its first write (§4.3); I5 at idle and
   after dispose the CSSOM serialization of each element equals that of the author's declarations

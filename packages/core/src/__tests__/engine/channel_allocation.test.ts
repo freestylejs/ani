@@ -11,7 +11,7 @@
  * return) adds at least 32 bytes per pair. No time is measured.
  */
 import { describe, expect, it } from 'vitest'
-import { channel } from '~/index'
+import { channel } from '~/engine'
 import { AllocationProbe } from '../support/allocation_probe'
 
 /**

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     pointerEvent,
     stubPointerCapture,

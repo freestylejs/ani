@@ -1,11 +1,12 @@
+import { sheetOf } from '~/style/keys'
 import { Core, unstyledError } from './core'
 import { fail } from './fault'
 import type { Motion } from './grammar'
 import { DEFAULT } from './how'
 import { EPSILON } from './lane'
-import { type Style, textOf } from './look'
+import { type Drawing, type Render, textOf } from './look'
 import { Node, SELF } from './node'
-import type { Values } from './shape'
+import type { Drawable, OnlyStyles, Style } from './styles'
 import { color, length } from './text'
 
 declare const __ANI_DEV__: boolean
@@ -41,11 +42,18 @@ const textual = (value: unknown): unknown =>
             : color(value)
         : value
 
+interface Frames {
+    readonly duration: number
+    readonly keyframes: readonly Drawing[]
+}
+
 /** Frames of a motion you play yourself. It starts from the `ani.set(...)` it begins with. */
-export function keyframes<V>(
+export function keyframes<V, S extends Style>(
     motion: Motion<V>,
-    render?: (value: Readonly<V>) => Style
-): { readonly duration: number; readonly keyframes: readonly Style[] } {
+    render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined
+): Frames
+export function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
+export function keyframes(motion: Motion<any>, render?: Render): Frames {
     const start = opening(motion)
     if (start === null)
         fail(
@@ -76,7 +84,7 @@ export function keyframes<V>(
         keyframes: Array.from({ length: steps + 1 }, (_, i) => {
             line.seek(i * SAMPLE)
             if (render !== undefined)
-                return render(core.value as Values as Readonly<V>)
+                return sheetOf(render(core.value as never, 0))
             const style: Record<string, string | number> = {}
             for (const d of item.shape.declarations)
                 style[d.name] = textOf(d, item.block)

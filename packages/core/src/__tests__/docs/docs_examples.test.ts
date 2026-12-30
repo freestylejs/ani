@@ -5,8 +5,9 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as adapter from '../../adapter'
+import * as engine from '../../engine/index'
 import * as core from '../../index'
-import * as next from '../../next'
+import * as names from '../../motion/namespace'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
 import { typecheckFences } from './check'
@@ -63,8 +64,9 @@ describe('P3B: every docs code example is a test', () => {
 
         const customRequire = (spec: string): unknown => {
             if (spec === '@freestylejs/ani-core') return core
-            if (spec === '@freestylejs/ani-core/next') return next
+            if (spec === '@freestylejs/ani-core/ani') return names
             if (spec === '@freestylejs/ani-core/adapter') return adapter
+            if (spec === '@freestylejs/ani-core/engine') return engine
             if (spec === '@freestylejs/ani-core/testing') return testing
             if (spec === '@freestylejs/ani-core/values') return values
             throw new Error(`Unexpected import in core runner: ${spec}`)
@@ -313,7 +315,7 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
             check(
                 [
                     '```ts',
-                    "import { ani } from '@freestylejs/ani-core/next'",
+                    "import { ani } from '@freestylejs/ani-core'",
                     'const box = ani.value({ x: 0 })',
                     'box.to({ x: 1 }, ani.spring({ duration: 0.5, bounce: 0.2 }))',
                     'box.dispose()',
@@ -337,12 +339,12 @@ describe('P8-E: a removed API fails the docs check (negative controls)', () => {
         ],
         [
             'a removed presence option',
-            "import { usePresenceControl } from '@freestylejs/ani-react/next/layout'\nusePresenceControl({ maxExitMs: 500 })",
+            "import { usePresenceControl } from '@freestylejs/ani-react/layout'\nusePresenceControl({ maxExitMs: 500 })",
         ],
     ])('rejects %s in a usage block', (_name, line) => {
         const code = line.startsWith('import ')
             ? line
-            : `import { ani } from '@freestylejs/ani-core/next'\n${line}`
+            : `import { ani } from '@freestylejs/ani-core'\n${line}`
         expect(check(['```ts', code, '```'].join('\n')).length).toBeGreaterThan(
             0
         )
@@ -382,27 +384,30 @@ describe('P8-E: no trace of a removed API in the public documents', () => {
         ].join('|')
     )
     // a line that says it is removed
-    const STATES_REMOVAL = /ANI_REMOVED_API|\bremoved\b|\bno `\{ m, k, c \}`/
-    // the codemod is about the removed names
-    // the generated pages name what the entries still export
-    const exempt = (file: string): boolean =>
-        file.startsWith('packages/codemod/') || file.includes('/reference/')
+    const STATES_REMOVAL = /\bremoved\b|\bno `\{ m, k, c \}`/
 
     const traces = (file: string, text: string): string[] =>
         text
             .split('\n')
             .flatMap((line, at) =>
-                REMOVED.test(line) &&
-                !STATES_REMOVAL.test(line) &&
-                !exempt(file)
+                REMOVED.test(line) && !STATES_REMOVAL.test(line)
                     ? [`${file}:${at + 1}: ${line.trim().slice(0, 100)}`]
                     : []
             )
 
+    // the one page that says what became of each removed name
+    const GUIDE = 'packages/web/content/docs/guides/migration.mdx'
+
     it('finds none in the READMEs, the API.md files and the docs site', () => {
-        const found = publicDocFiles(repoRoot).flatMap((path) =>
-            traces(relative(repoRoot, path), readFileSync(path, 'utf8'))
+        const files = publicDocFiles(repoRoot).map((path) =>
+            relative(repoRoot, path)
         )
+        expect(files).toContain(GUIDE)
+        const found = files
+            .filter((file) => file !== GUIDE)
+            .flatMap((file) =>
+                traces(file, readFileSync(resolve(repoRoot, file), 'utf8'))
+            )
         expect(found).toEqual([])
     })
 

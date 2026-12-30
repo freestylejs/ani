@@ -1,7 +1,7 @@
 'use client'
 
+import { useAniEngine } from '@freestylejs/ani-react'
 import { useTap } from '@freestylejs/ani-react/gesture'
-import { useAniEngine } from '@freestylejs/ani-react/next'
 import { type PointerEvent, useCallback, useId, useRef, useState } from 'react'
 import { PointerEngine } from './pointer/pointer_engine'
 import type {

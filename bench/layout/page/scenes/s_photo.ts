@@ -16,7 +16,7 @@ import {
     type LayoutGroup,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace, VariantRunOptions } from '../../types.ts'
 import {

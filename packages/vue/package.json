@@ -4,6 +4,13 @@
     "version": "2.0.0",
     "description": "Ani for vue.",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/freestylejs/ani.git",
+        "directory": "packages/vue"
+    },
+    "homepage": "https://ani.freestylejs.dev",
+    "bugs": "https://github.com/freestylejs/ani/issues",
     "engines": {
         "node": ">=18"
     },
@@ -20,16 +27,6 @@
     "types": "./dist/index.d.ts",
     "exports": {
         ".": {
-            "development": {
-                "import": {
-                    "types": "./dist/index.d.ts",
-                    "default": "./dist/dev/index.js"
-                },
-                "require": {
-                    "types": "./dist/index.d.cts",
-                    "default": "./dist/dev/index.cjs"
-                }
-            },
             "import": {
                 "types": "./dist/index.d.ts",
                 "default": "./dist/index.js"
@@ -37,26 +34,6 @@
             "require": {
                 "types": "./dist/index.d.cts",
                 "default": "./dist/index.cjs"
-            }
-        },
-        "./next": {
-            "development": {
-                "import": {
-                    "types": "./dist/next.d.ts",
-                    "default": "./dist/dev/next.js"
-                },
-                "require": {
-                    "types": "./dist/next.d.cts",
-                    "default": "./dist/dev/next.cjs"
-                }
-            },
-            "import": {
-                "types": "./dist/next.d.ts",
-                "default": "./dist/next.js"
-            },
-            "require": {
-                "types": "./dist/next.d.cts",
-                "default": "./dist/next.cjs"
             }
         }
     },
@@ -68,7 +45,7 @@
     },
     "peerDependencies": {
         "@freestylejs/ani-core": "^2.0.0",
-        "vue": ">=3.0.0"
+        "vue": ">=3.2.0"
     },
     "devDependencies": {
         "@freestylejs/ani-core": "workspace:^",

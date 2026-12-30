@@ -1,4 +1,4 @@
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 /** What a demo's element starts from. */
 export const HIDDEN = { opacity: 0, scale: 0 }

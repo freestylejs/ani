@@ -161,10 +161,19 @@ export function reexpress(
     frame: { readonly nodes: readonly FrameNode[] },
     skipsKeeps: boolean
 ): FlushReadState['reexpress'] {
+    return frame.nodes.length > 0 && !skipsKeeps
+        ? reexpressed(entry, planned, engine, frozen, frame, skipsKeeps)
+        : []
+}
+
+function reexpressed(
+    ...[entry, planned, engine, frozen, frame, skipsKeeps]: Parameters<
+        typeof reexpress
+    >
+): ReturnType<typeof reexpress> {
     const { fresh } = entry
     const { list, parents } = entry.topology
     const { geometry, rects } = entry.scratch
-    if (frame.nodes.length === 0 || skipsKeeps) return []
     const { nodes } = frame
     return list.map((p, i) => {
         const d = p.drive

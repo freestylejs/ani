@@ -7,90 +7,93 @@ description: Every name @freestylejs/ani-svelte exports, with its exact declarat
 
 Every name `@freestylejs/ani-svelte` exports (11), with its kind, how to import it and its exact declaration from the packed `.d.ts`. Prose and examples: [Svelte primitives](/en/docs/svelte/use-ani).
 
+## `AniElement`
+
+*interface* · `import type { AniElement } from '@freestylejs/ani-svelte'`
+
+```text
+interface AniElement { readonly ref: Action<HTMLElement>; readonly style: string; }
+```
+
+## `AniItems`
+
+*type* · `import type { AniItems } from '@freestylejs/ani-svelte'`
+
+```text
+type AniItems = AniPart;
+```
+
+## `AniPart`
+
+*interface* · `import type { AniPart } from '@freestylejs/ani-svelte'`
+
+```text
+interface AniPart { readonly ref: Action<HTMLElement, number>; style(index: number): string; }
+```
+
+## `AniParts`
+
+*interface* · `import type { AniParts } from '@freestylejs/ani-svelte'`
+
+```text
+interface AniParts<P extends string> { part(name: P): AniPart; }
+```
+
+## `Said`
+
+*type* · `import type { Said } from '@freestylejs/ani-svelte'`
+
+```text
+type Said<T> = (() => T) | stores.Readable<T>;
+```
+
 ## `useAni`
 
 *function* · `import { useAni } from '@freestylejs/ani-svelte'`
 
 ```text
-function useAni<G extends Groupable>(timeline: RafTimeline<G> | Readable<RafTimeline<G>>, initialValue: { [K in keyof UnionToIntersection<G>]: UnionToIntersection<G>[K]; }): readonly [Readable<{ [K in keyof UnionToIntersection<G>]: UnionToIntersection<G>[K]; }>, RafTimeline<G>]
+function useAni<const I extends Initial, P extends string = never, E extends Engine | undefined = undefined, R extends Style = never, S extends { readonly [K in P]?: Style; } = { readonly [K in P]?: Style | undefined; }>(initial: I, options?: (UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>) | undefined): ValueOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement; }
 ```
 
-## `useAniGroup`
+## `useAniEngine`
 
-*function* · `import { useAniGroup } from '@freestylejs/ani-svelte'`
+*function* · `import { useAniEngine } from '@freestylejs/ani-svelte'`
 
 ```text
-function useAniGroup<G extends Groupable>(group: RafGroup<G> | Readable<RafGroup<G>>, options?: UseAniGroupOptions<G> | undefined): { action: Action<HTMLElement, number, Record<never, any>>; style: string | undefined; }
+function useAniEngine<T extends { dispose(): void; }>(create: () => T): T
 ```
 
-## `UseAniGroupOptions`
+## `useAniList`
 
-*interface* · `import type { UseAniGroupOptions } from '@freestylejs/ani-svelte'`
+*function* · `import { useAniList } from '@freestylejs/ani-svelte'`
 
 ```text
-interface UseAniGroupOptions<G extends Groupable> { initialValue?: AniGroup<G>; resolver?: StyleResolver; }
+function useAniList<const I extends Initial, P extends string = never, E extends Engine | undefined = undefined, R extends Style = never, S extends { readonly [K in P]?: Style; } = { readonly [K in P]?: Style | undefined; }>(initial: I | ((index: number) => I), options?: (UseAniListOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>) | undefined): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniPart> & AniParts<P>
 ```
 
-## `useAniRef`
+## `UseAniListOptions`
 
-*function* · `import { useAniRef } from '@freestylejs/ani-svelte'`
+*interface* · `import type { UseAniListOptions } from '@freestylejs/ani-svelte'`
 
 ```text
-function useAniRef<G extends Groupable>(timeline: RafTimeline<G> | Readable<RafTimeline<G>>, options?: UseAniRefOptions<G> | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; }
+interface UseAniListOptions<G, P extends string = never, E extends Engine | undefined = Engine | undefined> extends Omit<Options<G, E>, keyof Following>, Following, Shown<G, P> { readonly to?: Said<Goal<G> | EachMotion<G> | ((index: number, count: number) => Goal<G>) | undefined> | Goal<G> | EachMotion<G> | undefined; readonly count?: Said<number | undefined> | number | undefined; }
 ```
 
-## `UseAniRefOptions`
+## `UseAniOptions`
 
-*interface* · `import type { UseAniRefOptions } from '@freestylejs/ani-svelte'`
+*interface* · `import type { UseAniOptions } from '@freestylejs/ani-svelte'`
 
 ```text
-interface UseAniRefOptions<G extends Groupable> { initialValue?: AniGroup<G>; resolver?: StyleResolver; }
+interface UseAniOptions<G, P extends string = never, E extends Engine | undefined = Engine | undefined> extends Omit<Options<G, E>, keyof Following>, Following, Shown<G, P> { readonly to?: Said<Goal<G> | undefined> | Goal<G> | undefined; }
 ```
 
-## `useAniStates`
+## `useAniValue`
 
-*function* · `import { useAniStates } from '@freestylejs/ani-svelte'`
-
-```text
-function useAniStates<const S extends AnimationStateShape>(config: StateBaseProps<S> & { initialValue: { [K in keyof UnionToIntersection<ExtractAnimationNode<S[keyof S]>>]: UnionToIntersection<ExtractAnimationNode<S[keyof S]>>[K]; }; } & { resolver?: Resolver<Record<string, number>> | undefined; }): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; state: Readable<keyof S>; transitionTo: (newState: keyof S, timelineConfig?: Partial<RafTimelineConfig<ExtractAnimationNode<S[keyof S]>>> | undefined) => Promise<RunResult>; machine: StateController<S>; }
-```
-
-## `useFollow`
-
-*function* · `import { useFollow } from '@freestylejs/ani-svelte'`
+*function* · `import { useAniValue } from '@freestylejs/ani-svelte'`
 
 ```text
-function useFollow<G extends Record<string, number>>(initial: G, options?: UseFollowOptions | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; follower: Follower<G>; }
-```
-
-## `UseFollowOptions`
-
-*interface* · `import type { UseFollowOptions } from '@freestylejs/ani-svelte'`
-
-```text
-interface UseFollowOptions extends FollowOptions { resolver?: StyleResolver; }
-```
-
-## `useTimeline`
-
-*function* · `import { useTimeline } from '@freestylejs/ani-svelte'`
-
-```text
-function useTimeline<T extends { dispose(): void; }>(factory: () => T): T
-```
-
-## `useWaapiFollow`
-
-*function* · `import { useWaapiFollow } from '@freestylejs/ani-svelte'`
-
-```text
-function useWaapiFollow<G extends Record<string, number>>(initial: G, options?: UseWaapiFollowOptions | undefined): { action: Action<HTMLElement, undefined, Record<never, any>>; style: string | undefined; follower: WaapiFollower<G>; }
-```
-
-## `UseWaapiFollowOptions`
-
-*interface* · `import type { UseWaapiFollowOptions } from '@freestylejs/ani-svelte'`
-
-```text
-interface UseWaapiFollowOptions extends WaapiFollowOptions { resolver?: StyleResolver; }
+function useAniValue<G>(value: AniBrowserValue<G, Playback>): Readable<Readonly<G>>
+function useAniValue<G, T>(value: AniBrowserValue<G, Playback>, select: (value: Readonly<G>) => T): Readable<T>
+function useAniValue<G>(list: AniBrowserList<G, Playback>): Readable<readonly Readonly<G>[]>
+function useAniValue<G, T>(list: AniBrowserList<G, Playback>, select: (values: readonly Readonly<G>[]) => T): Readable<T>
 ```

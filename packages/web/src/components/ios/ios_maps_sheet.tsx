@@ -1,17 +1,17 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { type AniBrowserValue, ani } from '@freestylejs/ani-core'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
-} from '@freestylejs/ani-layout/next'
-import { useAni } from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-layout'
+import { type AniElement, useAni } from '@freestylejs/ani-react'
 import {
     LayoutGroup,
     useLayout,
     useLayoutDrive,
     useLayoutGroup,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -417,7 +417,7 @@ const DISMISS_FLICK = 400
 /** A dismissible sheet dragged this far (px) below medium is dismissed. */
 const DISMISS_REACH = 80
 
-type NativeOffset = ReturnType<typeof useAni<{ translateY: number }>>
+type NativeOffset = AniBrowserValue<{ translateY: number }> & AniElement
 
 /** Native search sheet: the one transform owner is its value, not layout. */
 function pressNativeSheet(

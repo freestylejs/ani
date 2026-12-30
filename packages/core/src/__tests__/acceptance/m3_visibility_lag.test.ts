@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import {
-    type Clock,
-    createClock,
-    rafTimeline,
-    type VisibilitySource,
-} from '../../index'
-
-const linear = a.timing.linear()
-const node = (duration = 10) =>
-    a.ani({ to: { x: 100 }, duration, timing: linear })
+import { type Clock, createClock, type VisibilitySource } from '../../index'
+import { straight } from '../support/straight'
 
 /**
  * Clock fed by an injected frame source and an injected `VisibilitySource`:
@@ -63,35 +54,35 @@ function setup(options: Record<string, unknown> = {}) {
 describe('M3: visibility-aware lag smoothing', () => {
     it('A1: a frame hidden for 300 ms suspends even below lagThreshold', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
-        expect(t.value!.x).toBeCloseTo(0.32, 5)
+        expect(t.value.x).toBeCloseTo(0.32, 5)
 
         s.setHidden(true)
         s.advance(300)
         s.setHidden(false)
         s.frame(16)
         // 316 ms of wall time, but only one ordinary frame of animation time
-        expect(t.value!.x).toBeCloseTo(0.48, 5)
+        expect(t.value.x).toBeCloseTo(0.48, 5)
     })
 
     it('A2: without visibility events the same 316 ms gap applies in full', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
         s.advance(300)
         s.frame(16)
-        expect(t.value!.x).toBeCloseTo(3.48, 5)
+        expect(t.value.x).toBeCloseTo(3.48, 5)
     })
 
     it('A3: visibility: false ignores the events and attaches no listener', () => {
         const s = setup({ visibility: false })
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         expect(s.listeners.size).toBe(0)
 
         s.frame(16)
@@ -102,13 +93,13 @@ describe('M3: visibility-aware lag smoothing', () => {
         expect(s.listeners.size).toBe(0)
         s.frame(16)
         expect(s.listeners.size).toBe(0)
-        expect(t.value!.x).toBeCloseTo(3.48, 5)
+        expect(t.value.x).toBeCloseTo(3.48, 5)
     })
 
     it('A4: hidden then visible before the next frame still suspends it', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
 
@@ -117,40 +108,40 @@ describe('M3: visibility-aware lag smoothing', () => {
         s.setHidden(false)
         s.frame(16)
         // 26 ms of wall time, one 16 ms ordinary frame of animation time
-        expect(t.value!.x).toBeCloseTo(0.48, 5)
+        expect(t.value.x).toBeCloseTo(0.48, 5)
     })
 
     it('A5: the suspended flag clears after the frame', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
         s.setHidden(true)
         s.advance(300)
         s.setHidden(false)
         s.frame(16)
-        expect(t.value!.x).toBeCloseTo(0.48, 5)
+        expect(t.value.x).toBeCloseTo(0.48, 5)
 
         s.frame(30)
         // real elapsed time again: 30 ms, not another ordinary frame
-        expect(t.value!.x).toBeCloseTo(0.78, 5)
+        expect(t.value.x).toBeCloseTo(0.78, 5)
     })
 
     it('A6: the ordinary frame is not polluted by a suspension', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(20)
         s.frame(20)
         s.setHidden(true)
         s.advance(300)
         s.setHidden(false)
         s.frame(20)
-        expect(t.value!.x).toBeCloseTo(0.6, 5)
+        expect(t.value.x).toBeCloseTo(0.6, 5)
 
         s.frame(30)
-        expect(t.value!.x).toBeCloseTo(0.9, 5)
+        expect(t.value.x).toBeCloseTo(0.9, 5)
 
         // a later long suspension advances by the latest ordinary 30 ms
         // frame, never by the 320 ms gap nor by a suspended frame's gap
@@ -158,39 +149,39 @@ describe('M3: visibility-aware lag smoothing', () => {
         s.advance(300)
         s.setHidden(false)
         s.frame(10)
-        expect(t.value!.x).toBeCloseTo(1.2, 5)
+        expect(t.value.x).toBeCloseTo(1.2, 5)
         // and a suspended frame never advances more than its real 6 ms
         s.setHidden(true)
         s.setHidden(false)
         s.frame(6)
-        expect(t.value!.x).toBeCloseTo(1.26, 5)
+        expect(t.value.x).toBeCloseTo(1.26, 5)
     })
 
     it('A7: maxDeltaTime still caps the suspended frame delta', () => {
         const s = setup({ maxDeltaTime: 0.01 })
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
         s.setHidden(true)
         s.advance(300)
         s.setHidden(false)
         s.frame(16)
-        expect(t.value!.x).toBeCloseTo(0.3, 5)
+        expect(t.value.x).toBeCloseTo(0.3, 5)
     })
 
     it('A8: the listener follows the armed frame loop', () => {
         const s = setup()
-        const t = rafTimeline(node(0.2), { clock: s.clock })
+        const t = straight(s.clock, 0.2)
         expect(s.listeners.size).toBe(0)
 
-        t.play({ from: { x: 0 } })
+        t.play()
         expect(s.listeners.size).toBe(1)
         s.frame(16)
         s.frame(16)
         expect(s.listeners.size).toBe(1)
 
-        t.play({ from: { x: 0 } })
+        t.play()
         s.frame(16)
         s.frame(16)
         expect(t.status).toBe('PLAYING')
@@ -202,7 +193,7 @@ describe('M3: visibility-aware lag smoothing', () => {
         expect(s.listeners.size).toBe(0)
 
         // a new run attaches again, exactly once
-        t.play({ from: { x: 0 } })
+        t.play()
         expect(s.listeners.size).toBe(1)
         s.frame(16)
         expect(s.listeners.size).toBe(1)
@@ -214,26 +205,26 @@ describe('M3: visibility-aware lag smoothing', () => {
 
     it('A9: a hidden event while the clock is idle has no effect later', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
+        const t = straight(s.clock, 10)
         s.setHidden(true)
         expect(s.listeners.size).toBe(0)
 
-        t.play({ from: { x: 0 } })
+        t.play()
         s.advance(300)
         s.frame(16)
         // the first frame measures the real elapsed time since play()
-        expect(t.value!.x).toBeCloseTo(3.16, 5)
+        expect(t.value.x).toBeCloseTo(3.16, 5)
     })
 
     it('A10: hidden at tick time without an event does not suspend', () => {
         const s = setup()
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.doc.hidden = true
         s.frame(16)
-        expect(t.value!.x).toBeCloseTo(0.16, 5)
+        expect(t.value.x).toBeCloseTo(0.16, 5)
         s.frame(100)
-        expect(t.value!.x).toBeCloseTo(1.16, 5)
+        expect(t.value.x).toBeCloseTo(1.16, 5)
     })
 
     it('A11: every form of `visibility` is taken', () => {
@@ -266,27 +257,27 @@ describe('M3: visibility-aware lag smoothing', () => {
                 removeEventListener: () => undefined,
             },
         })
-        const t = rafTimeline(node(0.05), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 0.05)
+        t.play()
         expect(errors).toContain(failure)
         expect(t.status).toBe('PLAYING')
 
         for (let i = 0; i < 4; i++) s.frame(16)
         expect(t.status).toBe('ENDED')
-        expect(t.value!.x).toBeCloseTo(100, 5)
+        expect(t.value.x).toBeCloseTo(100, 5)
     })
 
     it('A13: no document global and visibility omitted is a silent no-op', () => {
         expect((globalThis as { document?: unknown }).document).toBeUndefined()
         const s = setup({ visibility: undefined })
-        const t = rafTimeline(node(10), { clock: s.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(s.clock, 10)
+        t.play()
         s.frame(16)
         s.frame(16)
         s.advance(300)
         s.frame(16)
         expect(t.status).toBe('PLAYING')
-        expect(t.value!.x).toBeCloseTo(3.48, 5)
+        expect(t.value.x).toBeCloseTo(3.48, 5)
         expect(s.listeners.size).toBe(0)
     })
 })

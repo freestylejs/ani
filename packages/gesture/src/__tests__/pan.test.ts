@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { GestureRangeError } from '../errors'
-import { Pan } from '../index'
+import { Pan, Tap } from '../index'
 import { Finger, handlers, installDomCleanup, mount, use } from './harness'
 import { captures, stubPointerCapture } from './pointer'
 
@@ -126,6 +126,26 @@ describe('slop (G-4.1)', () => {
         g.down(diag.el, 0, 0, 100)
         g.move(diag.el, 3, 4, 108)
         expect(diag.log).toEqual(['press', 'begin 3,4'])
+    })
+
+    it('slop 0 leaves a press that does not move alone: it is a click, and a Tap recognizes', () => {
+        for (const kind of ['touch', 'mouse'] as const)
+            for (const axis of [null, 'x', 'y'] as const) {
+                const { el, log } = panOn({ slop: 0, axis })
+                const taps = vi.fn()
+                use(new Tap({ onRecognize: taps })).attach(el)
+                const click = vi.fn((event: Event) => event.defaultPrevented)
+                el.addEventListener('click', click)
+                const f = new Finger(kind)
+                f.down(el, 5, 5, 0)
+                f.up(el, 5, 5, 60)
+                el.dispatchEvent(
+                    new MouseEvent('click', { bubbles: true, cancelable: true })
+                )
+                expect(log).toEqual(['press', 'fail lifted'])
+                expect(taps).toHaveBeenCalledTimes(1)
+                expect(click).toHaveReturnedWith(false)
+            }
     })
 
     it('update({ slop }) takes effect on the next event', () => {
@@ -528,6 +548,15 @@ describe('touch-action it derives (G-5.4)', () => {
             await Promise.resolve()
             expect(inline(el)).toBe('')
         }
+    })
+
+    it('nothing while it is disabled: the page scrolls and selects there', () => {
+        const { el, pan } = panOn({ enabled: false })
+        expect(inline(el)).toBe('')
+        pan.update({ enabled: true })
+        expect(inline(el)).toBe('none')
+        pan.update({ enabled: false })
+        expect(inline(el)).toBe('')
     })
 
     it('touchAction: false writes nothing', () => {

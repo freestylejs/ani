@@ -297,10 +297,10 @@ it('registration validates inherited spring motion before add or missing set', (
     groups.push(spring)
     const options = { motion: { duration: 0 } }
     expect(() => spring.add(a, options)).toThrow(
-        /a spring motion needs a duration > 0/
+        /a spring needs a duration > 0/
     )
     expect(() => spring.set(a, options)).toThrow(
-        /a spring motion needs a duration > 0/
+        /a spring needs a duration > 0/
     )
     // Failed validation did not claim the element.
     expect(() => f.group.add(a)).not.toThrow()

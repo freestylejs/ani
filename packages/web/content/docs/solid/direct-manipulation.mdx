@@ -1,0 +1,115 @@
+---
+title: Direct manipulation
+description: "Take an element of a layout in Solid, move it with the finger, and let it land where layout has its place."
+---
+
+`useLayoutDrive()` gives a finger an element of the group. `take(element)` holds it: it is where you say. When you release it, it goes to its place in the layout, starting with the velocity you hand over.
+
+```tsx smoke
+import { usePan } from "@freestylejs/ani-solid/gesture";
+import { useLayout, useLayoutDrive } from "@freestylejs/ani-solid/layout";
+
+export function Card() {
+  const drive = useLayoutDrive();
+  let card!: HTMLDivElement;
+  let hold: ReturnType<typeof drive.take> | undefined;
+  const giveBack = () => void hold?.cancel();
+
+  const pan = usePan({
+    onPress: () => {
+      hold = drive.take(card); // caught where it is drawn
+    },
+    onChange: (event) => hold?.move(event.translation),
+    onEnd: (event) => void hold?.release(event.velocity), // px/s
+    onCancel: giveBack, // a touch the browser took
+    onFail: giveBack, // a tap
+  });
+
+  return (
+    <div ref={[(element) => (card = element), useLayout(), pan.attach]} class="card" />
+  );
+}
+```
+
+The gesture hears the finger and knows its speed. Layout writes the styles. The component joins the two, and every way a press can end has to end the hold: `release` or `cancel`. A component runs once, so what it holds is a plain variable.
+
+### Change first, release second
+
+When the end of a gesture changes the page, as in a reorder, a sheet or a delete, make the change first and release in the same task. `update` of `useLayoutGroup()` has shown the change when it returns, so the element flies to its new place.
+
+```tsx
+import { usePan } from "@freestylejs/ani-solid/gesture";
+import {
+  LayoutGroup,
+  useLayout,
+  useLayoutDrive,
+  useLayoutGroup,
+} from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+const ROW = 56;
+
+function Row(props: { name: string; place: number; onDrop: (rows: number) => void }) {
+  const group = useLayoutGroup();
+  const drive = useLayoutDrive();
+  let row!: HTMLLIElement;
+  let hold: ReturnType<typeof drive.take> | undefined;
+  const giveBack = () => void hold?.cancel();
+  const pan = usePan({
+    axis: "y",
+    onPress: () => {
+      hold = drive.take(row);
+    },
+    onChange: ({ translation }) => hold?.move({ x: 0, y: translation.y }),
+    onEnd: ({ translation, velocity }) => {
+      void group.update(() => props.onDrop(Math.round(translation.y / ROW)));
+      void hold?.release({ x: 0, y: velocity.y });
+    },
+    onCancel: giveBack,
+    onFail: giveBack,
+  });
+
+  return (
+    <li
+      ref={[(element) => (row = element), useLayout({ layout: "position" }), pan.attach]}
+      style={{ order: props.place, height: `${ROW}px` }}
+    >
+      {props.name}
+    </li>
+  );
+}
+
+function Rows() {
+  const names = ["Water", "Bread", "Tea"];
+  const [order, setOrder] = createSignal(names);
+  const move = (name: string, by: number) => {
+    const others = order().filter((other) => other !== name);
+    const to = Math.max(0, Math.min(others.length, order().indexOf(name) + by));
+    setOrder([...others.slice(0, to), name, ...others.slice(to)]);
+  };
+
+  return (
+    <ul style={{ display: "flex", "flex-direction": "column" }}>
+      {names.map((name) => (
+        <Row name={name} place={order().indexOf(name)} onDrop={(rows) => move(name, rows)} />
+      ))}
+    </ul>
+  );
+}
+
+export function Shopping() {
+  return (
+    <LayoutGroup>
+      <Rows />
+    </LayoutGroup>
+  );
+}
+```
+
+The members of a hold, what its promises say, and who can be taken are in the [guide](/en/docs/guides/layout-direct-manipulation).
+
+### Related
+
+-   [Gesture and layout in Solid](/en/docs/recipes/solid) - A card dropped into another place of a row.
+-   [Gestures](/en/docs/solid/gesture), [Layout](/en/docs/solid/layout).
+-   [Direct manipulation guide](/en/docs/guides/layout-direct-manipulation).

@@ -35,6 +35,32 @@ describe('motions an input leads', () => {
         is(row.value.translateX, -80)
     })
 
+    it('a finger lets go at any time of a frame: the next one is a whole one', () => {
+        const frame = 1000 / 60
+        // px of the first frame, let go of `after` ms after the last `set`
+        const first = (after: number, busy: boolean) => {
+            const b = bench(),
+                row = ani.value({ x: 0 }, { clock: b.clock })
+            if (busy) b.clock.subscribe({ update: () => undefined })
+            for (let i = 1; i <= 5; i++) {
+                b.run(frame / 1000, frame)
+                row.set({ x: i * frame })
+            }
+            const from = row.value.x
+            b.wait(after)
+            row.to({ x: 1000 }, { velocity: { x: 1000 } })
+            b.run((frame - after) / 1000, frame - after)
+            return row.value.x - from
+        }
+        const whole = first(0, true)
+        is(whole > 15, true)
+        for (const after of [0, 4, 8, 12, 16]) {
+            near(first(after, true), whole, 1e-6)
+            // nothing else is on the clock: it starts as the finger lets go
+            near(first(after, false), whole, 1e-6)
+        }
+    })
+
     it('a finger catches what is in flight', async () => {
         const b = bench(),
             m = ani.value({ y: 0 }, { clock: b.clock })

@@ -4,27 +4,27 @@ import type { ResultRow } from './report.ts'
 export interface Budget {
     /** Element count the budget applies to. */
     n: number
-    /** Maximum script p95 per frame of `raf-timelines` (ms). */
-    rafTimelinesP95Ms: number
-    /** Maximum script p95 per frame of `raf-group` (ms). */
-    rafGroupP95Ms: number
-    /** Minimum `groupGain`: `raf-timelines` p95 over `raf-group` p95. */
-    minGroupGain: number
-    /** Maximum style recalcs per frame of `raf-read`. */
-    maxRafReadStyleRecalcsPerFrame: number
+    /** Maximum script p95 per frame of `values` (ms). */
+    valuesP95Ms: number
+    /** Maximum script p95 per frame of `list` (ms). */
+    listP95Ms: number
+    /** Minimum `listGain`: `values` p95 over `list` p95. */
+    minListGain: number
+    /** Maximum style recalcs per frame of `read`. */
+    maxReadStyleRecalcsPerFrame: number
 }
 
 /** Metrics derived from several scenarios at one element count. */
 export interface DerivedMetrics {
     n: number
-    /** Median script p95 of `raf-timelines` over that of `raf-group`. */
-    groupGain: number
-    /** CDP style recalculations per frame of `raf-read`. */
-    rafReadStyleRecalcsPerFrame: number
-    /** CDP style recalculations per frame of `raf-thrash`. */
-    rafThrashStyleRecalcsPerFrame: number
-    /** CDP layouts per frame of `raf-read`. */
-    rafReadLayoutsPerFrame: number
+    /** Median script p95 of `values` over that of `list`. */
+    listGain: number
+    /** CDP style recalculations per frame of `read`. */
+    readStyleRecalcsPerFrame: number
+    /** CDP style recalculations per frame of `thrash`. */
+    thrashStyleRecalcsPerFrame: number
+    /** CDP layouts per frame of `read`. */
+    readLayoutsPerFrame: number
 }
 
 export interface BudgetCheck {
@@ -34,18 +34,14 @@ export interface BudgetCheck {
 }
 
 /** Scenarios the budget needs, in run order. */
-export const BUDGET_SCENARIOS: readonly string[] = [
-    'raf-timelines',
-    'raf-group',
-    'raf-read',
-]
+export const BUDGET_SCENARIOS: readonly string[] = ['values', 'list', 'read']
 
 /** Element count the release budgets are measured at. */
 export const BUDGET_N = 5000
-/** The amended group guard: `rafGroup` at least this much faster. */
-export const MIN_GROUP_GAIN = 2.5
-/** Approved hard ceiling for `raf-group` p95; `--update-budget` never raises it. */
-export const GROUP_P95_HARD_MS = 4.5
+/** The guard for a list: at least this much faster than its values one by one. */
+export const MIN_LIST_GAIN = 2.5
+/** Approved hard ceiling for `list` p95; `--update-budget` never raises it. */
+export const LIST_P95_HARD_MS = 4.5
 /** One recalc per frame is the browser's own; the 5% is measurement slack. */
 export const MAX_READ_STYLE_RECALCS_PER_FRAME = 1.05
 /** Headroom applied to a measured p95 when a budget is written. */
@@ -66,23 +62,22 @@ function find(
 export function deriveMetrics(rows: readonly ResultRow[]): DerivedMetrics[] {
     const ns = [...new Set(rows.map((row) => row.n))]
     return ns.map((n) => {
-        const timelines = find(rows, 'raf-timelines', n)
-        const group = find(rows, 'raf-group', n)
+        const values = find(rows, 'values', n)
+        const list = find(rows, 'list', n)
         return {
             n,
-            groupGain:
-                timelines && group
-                    ? timelines.metrics.tickP95 / group.metrics.tickP95
+            listGain:
+                values && list
+                    ? values.metrics.tickP95 / list.metrics.tickP95
                     : Number.NaN,
-            rafReadStyleRecalcsPerFrame:
-                find(rows, 'raf-read', n)?.metrics.styleRecalcsPerFrame ??
+            readStyleRecalcsPerFrame:
+                find(rows, 'read', n)?.metrics.styleRecalcsPerFrame ??
                 Number.NaN,
-            rafThrashStyleRecalcsPerFrame:
-                find(rows, 'raf-thrash', n)?.metrics.styleRecalcsPerFrame ??
+            thrashStyleRecalcsPerFrame:
+                find(rows, 'thrash', n)?.metrics.styleRecalcsPerFrame ??
                 Number.NaN,
-            rafReadLayoutsPerFrame:
-                find(rows, 'raf-read', n)?.metrics.layoutsPerFrame ??
-                Number.NaN,
+            readLayoutsPerFrame:
+                find(rows, 'read', n)?.metrics.layoutsPerFrame ?? Number.NaN,
         }
     })
 }
@@ -102,17 +97,17 @@ function measured(rows: readonly ResultRow[], scenario: string, n: number) {
 export function createBudget(rows: readonly ResultRow[], n: number): Budget {
     return {
         n,
-        rafTimelinesP95Ms: ceilTenth(
-            measured(rows, 'raf-timelines', n).metrics.tickP95 * BUDGET_HEADROOM
+        valuesP95Ms: ceilTenth(
+            measured(rows, 'values', n).metrics.tickP95 * BUDGET_HEADROOM
         ),
-        rafGroupP95Ms: Math.min(
+        listP95Ms: Math.min(
             ceilTenth(
-                measured(rows, 'raf-group', n).metrics.tickP95 * BUDGET_HEADROOM
+                measured(rows, 'list', n).metrics.tickP95 * BUDGET_HEADROOM
             ),
-            GROUP_P95_HARD_MS
+            LIST_P95_HARD_MS
         ),
-        minGroupGain: MIN_GROUP_GAIN,
-        maxRafReadStyleRecalcsPerFrame: MAX_READ_STYLE_RECALCS_PER_FRAME,
+        minListGain: MIN_LIST_GAIN,
+        maxReadStyleRecalcsPerFrame: MAX_READ_STYLE_RECALCS_PER_FRAME,
     }
 }
 
@@ -121,10 +116,10 @@ function isBudget(value: unknown): value is Budget {
     const candidate = value as Record<keyof Budget, unknown>
     return (
         Number.isInteger(candidate.n) &&
-        typeof candidate.rafTimelinesP95Ms === 'number' &&
-        typeof candidate.rafGroupP95Ms === 'number' &&
-        typeof candidate.minGroupGain === 'number' &&
-        typeof candidate.maxRafReadStyleRecalcsPerFrame === 'number'
+        typeof candidate.valuesP95Ms === 'number' &&
+        typeof candidate.listP95Ms === 'number' &&
+        typeof candidate.minListGain === 'number' &&
+        typeof candidate.maxReadStyleRecalcsPerFrame === 'number'
     )
 }
 
@@ -133,7 +128,7 @@ export function parseBudget(text: string): Budget {
     const parsed: unknown = JSON.parse(text)
     if (!isBudget(parsed)) {
         throw new Error(
-            'invalid budget JSON: expected { n, rafTimelinesP95Ms, rafGroupP95Ms, minGroupGain, maxRafReadStyleRecalcsPerFrame }'
+            'invalid budget JSON: expected { n, valuesP95Ms, listP95Ms, minListGain, maxReadStyleRecalcsPerFrame }'
         )
     }
     return parsed
@@ -170,30 +165,30 @@ export function checkBudget(
     const derived = deriveMetrics(rows).find((entry) => entry.n === n)
     return [
         limit(
-            'raf-timelines script p95',
-            find(rows, 'raf-timelines', n)?.metrics.tickP95 ?? Number.NaN,
-            budget.rafTimelinesP95Ms,
+            'values script p95',
+            find(rows, 'values', n)?.metrics.tickP95 ?? Number.NaN,
+            budget.valuesP95Ms,
             'max',
             ' ms'
         ),
         limit(
-            'raf-group script p95',
-            find(rows, 'raf-group', n)?.metrics.tickP95 ?? Number.NaN,
-            budget.rafGroupP95Ms,
+            'list script p95',
+            find(rows, 'list', n)?.metrics.tickP95 ?? Number.NaN,
+            budget.listP95Ms,
             'max',
             ' ms'
         ),
         limit(
-            'groupGain',
-            derived?.groupGain ?? Number.NaN,
-            budget.minGroupGain,
+            'listGain',
+            derived?.listGain ?? Number.NaN,
+            budget.minListGain,
             'min',
             'x'
         ),
         limit(
-            'raf-read style recalcs per frame',
-            derived?.rafReadStyleRecalcsPerFrame ?? Number.NaN,
-            budget.maxRafReadStyleRecalcsPerFrame,
+            'read style recalcs per frame',
+            derived?.readStyleRecalcsPerFrame ?? Number.NaN,
+            budget.maxReadStyleRecalcsPerFrame,
             'max',
             ''
         ),

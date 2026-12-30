@@ -4,6 +4,7 @@ import { createSignal, For, Show } from 'solid-js'
 import {
     type AniElement,
     type AniItems,
+    type AniParts,
     useAni,
     useAniList,
     useAniValue,
@@ -106,7 +107,7 @@ function Page(props: PageProps) {
             count: props.state.count,
             ...(drawOf(props.state.tint) as object),
         })
-    ) as unknown as AniItems<'dot'>
+    ) as unknown as AniItems & AniParts<'dot'>
     handles.list = rows as never
     return (
         <LayoutGroup

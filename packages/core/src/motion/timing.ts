@@ -1,6 +1,6 @@
 /** A way of moving as the layout engine reads it, which has a clockwork of its own. */
 import { BezierTimingFunction } from '~/timing/bezier'
-import { TimingFunction, type TimingFunctionContext } from '~/timing/function'
+import { TimingFunction } from '~/timing/function'
 import { LinearTimingFunction } from '~/timing/linear'
 import { wayOf } from './core'
 import { type Curve, type How, pointsOf } from './how'
@@ -8,24 +8,12 @@ import { type Curve, type How, pointsOf } from './how'
 /** A curve of the application's own. Told apart by the function it is. */
 class EaseTiming extends TimingFunction {
     readonly opt: { readonly ease: unknown }
-    private readonly ease: Curve
+    readonly ease: Curve
 
     constructor(how: How) {
         super()
         this.opt = { ease: how.shape }
         this.ease = how.ease!
-    }
-
-    step(
-        time: number,
-        { from, to, duration }: TimingFunctionContext
-    ): { value: number; endOfAnimation: boolean } {
-        const progress =
-            duration === 0 ? 1 : Math.max(0, Math.min(time / duration, 1))
-        return {
-            value: from + (to - from) * this.ease(progress),
-            endOfAnimation: time >= duration,
-        }
     }
 }
 

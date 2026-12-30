@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import type { Box } from '../../geometry'
 import { type LayoutOptions, type Motion, resolveMotion } from '../../motion'
 import { descendantsOf, ResidualPlanner } from '../../scope/drive/residual'
@@ -291,7 +292,7 @@ describe('residual planning', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
             f.p.element,
-            'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+            WARNINGS.ANI_DEV_LAYOUT_REDUCED_NO_FIT()
         )
         expect(f.diagnostics.diagnose).toHaveBeenCalledExactlyOnceWith(
             'reduced-no-fit',

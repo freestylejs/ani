@@ -16,14 +16,14 @@
  * unavailable instead of failing to build or crashing.
  */
 
-import { physics } from '@freestylejs/ani-core'
-import * as core from '@freestylejs/ani-core/next'
-import * as layout from '@freestylejs/ani-layout/next'
+import * as core from '@freestylejs/ani-core'
+import { physics } from '@freestylejs/ani-core/adapter'
+import * as layout from '@freestylejs/ani-layout'
 import {
     createLayoutGroup,
     shareElement,
     viewTransition,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import { PARSE_BUNDLES, SCENE_SHAPES } from './scene_shapes.ts'
 
 const { ani } = core
@@ -624,7 +624,7 @@ function followDrag(n: number, bounce: number): Scene {
     }
 }
 
-/** The retarget scenes' spring (core ARCHITECTURE C-11.17's example). */
+/** The retarget scenes' spring. */
 const RETARGET_SPRING = { duration: 0.35, bounce: 0.3 } as const
 /** Their reversal: a launch from 0 to this translateY, then back to 0, px. */
 const REVERSAL_PX = 600
@@ -642,7 +642,7 @@ const RETARGET_TOTAL_MS = 1800
 /**
  * The retarget scenes' window after their mark (the end of the retarget's
  * task), ms: as long as the run from the launch's state at RETARGET_MS stays
- * faster than FAST_SPEED, less the 1/60 s its first frame may skip (C-11.7).
+ * faster than FAST_SPEED, less the 1/60 s its first frame may skip (C-5.9).
  */
 function reversalFastMs(): number {
     const spring = physics.spring(RETARGET_SPRING)
@@ -662,7 +662,7 @@ const RETARGET_FAST_MS = reversalFastMs()
  * origin, draws the marker as every scene's 16 × 40 bar at left 20 px and
  * moves it right by half a CSS px per px of translateY: one device px of the
  * 2× capture per px of the value. The marker's own `translate`, `rotate`
- * and `scale` stay `none` (C-11.15).
+ * and `scale` stay `none`.
  */
 function sideways(stage: HTMLElement, marker: HTMLElement): void {
     const track = document.createElement('div')

@@ -8,7 +8,7 @@ description: ani.list is one value for each element of a list, all moved by one 
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const cards = ani.list({ opacity: 0, translateY: 12 });
 cards.bind(document.querySelectorAll<HTMLElement>(".card"));
@@ -30,7 +30,7 @@ cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.03));
 `cards.at(index)` is one item, with `to`, `timeline`, `scrub`, `set`, `value`, `velocity` and `target` of its own:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const rows = ani.list({ translateX: 0, opacity: 1 }, { count: 3 });
 
@@ -45,7 +45,7 @@ Each item keeps its own position and speed when the list is sent somewhere new.
 `initial` is the start of every item, or a function of the index:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const deck = ani.list((index) => ({ translateY: index * -8 }), { count: 5 });
 deck.to({ translateY: 0 });
@@ -53,7 +53,7 @@ deck.to({ translateY: 0 });
 
 ### Elements and count
 
--   `bind(elements, render?)` draws element `i` from item `i`, and makes the list as long as the elements. `render(value, index)` is told which item it draws. With one parameter it is called once for items that show the same numbers.
+-   `bind(elements, render?)` draws element `i` from item `i`. The list grows to the elements, and never gets shorter: `resize` does that. `render(value, index)` is told which item it draws. With one parameter it is called once for items that show the same numbers.
 -   `bindAt(index, element, render?)` binds one element. Use it where elements come one at a time. It does not change the count: an element bound to an item that is not there yet waits for it.
 -   `count` in the options, or `resize(count)`, says how many items there are. Items go from the end. The ones that go stay as they were drawn, and new ones start from `initial`.
 

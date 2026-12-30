@@ -1,13 +1,13 @@
 // v4 contract regressions: real DOM and native transition effects. These
 // observations are not physical-display or input-to-photon certification.
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
     shareElement,
     viewTransition,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import { expectClose, expectEqual, nextFrame } from './assert'
 import { node, viewBox } from './layout_kit'
 

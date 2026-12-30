@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { createValueStylePlan } from '../../style/create_sheet'
-import { createStyleWriter } from '../../style/writer'
+import { ani } from '../../index'
 import { frameWritten } from '../../testing'
 
-/** One key of every kind the frame clock writes (ARCHITECTURE C-12.2). */
+/** One key of every kind the frame clock writes (ARCHITECTURE C-7.1). */
 const KEYS = [
     'translateX',
     'translateY',
@@ -15,35 +14,29 @@ const KEYS = [
     'width',
     'top',
     '--progress',
+    'gap',
+    'lineHeight',
     'zIndex',
 ] as const
 
-const TRANSFORM_PART = /([A-Za-z0-9]+)\((-?[\d.e+-]+)[a-z%]*\)/g
-
-/** Every number the writer put on the element, by style key. */
-function writeAndRead(keys: readonly string[], values: readonly number[]) {
-    const written = new Map<string, string>()
+/** The number a value puts on an element it is bound to. */
+function written(key: string, value: number): number {
+    let text = ''
     const style = new Proxy({} as Record<string, unknown>, {
-        set(_t, prop, value) {
-            written.set(String(prop), String(value))
+        set(_t, _prop, value) {
+            text = String(value)
             return true
         },
         get(_t, prop) {
             return prop === 'setProperty'
-                ? (name: string, value: string) => written.set(name, value)
+                ? (_name: string, value: string) => {
+                      text = value
+                  }
                 : undefined
         },
     }) as unknown as CSSStyleDeclaration
-    createStyleWriter({ style }).writeValues(createValueStylePlan(keys), values)
-    const read: Record<string, number> = {}
-    for (const [key, text] of written) {
-        if (key === 'transform') {
-            for (const part of text.matchAll(TRANSFORM_PART)) {
-                read[part[1]!] = Number.parseFloat(part[2]!)
-            }
-        } else read[key] = Number.parseFloat(text)
-    }
-    return read
+    ani.value({ [key]: value }).bind({ style } as never)
+    return Number.parseFloat(/^\w+\((.*)\)$/.exec(text)?.[1] ?? text)
 }
 
 /** Seeded, so a failure replays. */
@@ -57,13 +50,11 @@ function* numbers(seed: number, count: number) {
 }
 
 describe('TST: frameWritten', () => {
-    it('predicts the number the writer puts on the element, for every key kind', () => {
+    it('predicts the number a value puts on the element, for every key kind', () => {
         for (const key of KEYS) {
             for (const value of numbers(key.length * 7919, 400)) {
-                const read = writeAndRead([key], [value])
-                const [name] = Object.keys(read)
                 // -0 formats as "0": a style holds no sign on zero.
-                expect(read[name!]! + 0, `${key} = ${value}`).toBe(
+                expect(written(key, value) + 0, `${key} = ${value}`).toBe(
                     frameWritten(key, value) + 0
                 )
             }
@@ -78,7 +69,10 @@ describe('TST: frameWritten', () => {
         expect(frameWritten('scale', v)).toBe(1.234568)
         expect(frameWritten('opacity', v)).toBe(1.2346)
         expect(frameWritten('--progress', v)).toBe(1.234568)
-        expect(frameWritten('zIndex', v)).toBe(1.234568)
+        expect(frameWritten('lineHeight', v)).toBe(1.234568)
+        expect(frameWritten('gap', v)).toBe(1.235)
+        // CSS takes no fraction of it
+        expect(frameWritten('zIndex', v)).toBe(1)
     })
 
     it('passes values that carry no fraction as they are', () => {

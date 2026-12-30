@@ -1,19 +1,19 @@
 'use client'
 
-import { type AniValue, ani } from '@freestylejs/ani-core/next'
+import { type AniValue, ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import {
     type CancelReason,
     type GestureEvent,
     useLongPress,
     useTap,
 } from '@freestylejs/ani-react/gesture'
-import { useAni } from '@freestylejs/ani-react/next'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,

@@ -1,4 +1,4 @@
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { HOLD_OFFSET_QUANTUM } from '../../../packages/layout/src/dom'
 import { expectClose, expectEqual } from './assert'
 import { harness, settleMicrotasks } from './layout_kit'

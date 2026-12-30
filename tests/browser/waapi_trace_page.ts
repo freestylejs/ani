@@ -1,18 +1,13 @@
 // Page side of `waapi_trace.ts`: a depth-0 'position' move on a layout
-// engine, core keyframes on `transform` (a value the browser draws, the core
-// native path), or a `waapiFollow` composition (a flying `transform`
-// leg and a `translate` step, core C-11.16), then a 120 ms main-thread block
-// while it runs.
+// engine, or a value the browser draws on `transform` (core ARCHITECTURE
+// §6), then a 120 ms main-thread block while it runs.
 
-import { waapiFollow } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
-export async function run(
-    engine: 'waapi' | 'raf' | 'core' | 'compose'
-): Promise<{
+export async function run(engine: 'waapi' | 'raf' | 'core'): Promise<{
     /** The animation's play state as the block starts. */
     state: string
     blockMs: number
@@ -23,7 +18,6 @@ export async function run(
         'position: absolute; left: 0; top: 0; width: 60px; height: 60px; background: #335;'
     document.body.append(element)
     if (engine === 'core') return runCore(element)
-    if (engine === 'compose') return runCompose(element)
     const group = createLayoutGroup({
         engine,
         transition: ani.curve({ duration: 1, ease: 'linear' }),
@@ -53,7 +47,7 @@ export async function run(
     return { state: state ?? 'none', blockMs }
 }
 
-/** Core keyframes on `transform`, sampled by the WAAPI compiler (C-7.1). */
+/** A value on `transform`, drawn by the browser. */
 async function runCore(
     element: HTMLElement
 ): Promise<{ state: string; blockMs: number }> {
@@ -71,52 +65,6 @@ async function runCore(
     const blockMs = performance.now() - start
     await frame()
     value.dispose()
-    element.remove()
-    return { state, blockMs }
-}
-
-/**
- * `retarget: 'compose'` (core C-11.16): a reversal while the launch leg flies
- * adds a step on `translate`; both legs must tick on the compositor through
- * the block. The state is `running` only when both legs are.
- */
-async function runCompose(
-    element: HTMLElement
-): Promise<{ state: string; blockMs: number }> {
-    const follower = waapiFollow(
-        { translateX: 0 },
-        { spring: { duration: 2, bounce: 0 }, retarget: 'compose' }
-    )
-    follower.bind(element)
-    await frame()
-    void follower.set({ translateX: 400 })
-    await frame()
-    await frame()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    void follower.set({ translateX: 0 })
-    await frame()
-    await frame()
-    const animations = element.getAnimations()
-    const slots = animations
-        .map((animation) =>
-            Object.keys(
-                (animation.effect as KeyframeEffect).getKeyframes()[0] ?? {}
-            ).find((key) => key === 'transform' || key === 'translate')
-        )
-        .sort()
-        .join(',')
-    const state =
-        slots === 'transform,translate' &&
-        animations.every((animation) => animation.playState === 'running')
-            ? 'running'
-            : `legs ${slots}: ${animations.map((a) => a.playState).join(',')}`
-    const start = performance.now()
-    while (performance.now() < start + 120) {
-        // the main thread is blocked
-    }
-    const blockMs = performance.now() - start
-    await frame()
-    follower.dispose()
     element.remove()
     return { state, blockMs }
 }

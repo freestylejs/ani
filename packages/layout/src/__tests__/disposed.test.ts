@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import * as a from '@freestylejs/ani-core'
 import { describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { createPresence } from '../presence'
@@ -21,14 +20,7 @@ describe('disposed', () => {
         document.body.append(element)
         const handle = createPresence(
             element,
-            {
-                present: { opacity: 1 },
-                exit: a.ani({
-                    to: { opacity: 0 },
-                    duration: 0.2,
-                    timing: a.timing.linear(),
-                }),
-            },
+            { enter: { opacity: 1 }, exit: { opacity: 0 } },
             { clock: createManualClock().clock }
         )
         expect(handle.disposed).toBe(false)

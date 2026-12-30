@@ -6,21 +6,19 @@ import {
     OwnedScope,
     warnNested,
 } from '@freestylejs/ani-binding'
+import type { LayoutGroupOptions, LayoutOptions } from '@freestylejs/ani-layout'
 import { sameLayoutMotion } from '@freestylejs/ani-layout/adapter'
-import type {
-    LayoutGroupOptions,
-    LayoutOptions,
-} from '@freestylejs/ani-layout/next'
 import type { JSX } from '@solidjs/web'
 import {
     createComponent,
-    createEffect,
     createMemo,
+    createRenderEffect,
     getOwner,
     onCleanup,
     untrack,
     useContext,
 } from 'solid-js'
+import { follow } from '../reading'
 import { beforeNext, LayoutContext, ownScope } from './context'
 import { moving } from './moving'
 
@@ -107,34 +105,48 @@ export function LayoutGroup(props: LayoutGroupProps): JSX.Element {
         { equals: sameContext }
     )
 
-    createEffect(
+    /** The before-boxes (§4.1), as something that may move elements is read. */
+    const look = (): void => {
+        if (!hasDOM()) return
+        scope.touch()
+        beforeNext(() => scope.touch())
+    }
+    follow(
         () => {
-            // what moves elements, read to know when: the before-boxes (§4.1)
-            void props.on
             context()
             const said = scopeProps()
             owned?.render(said)
             if (parent) warnNested(props, said)
-            if (hasDOM()) {
-                scope.touch()
-                beforeNext(() => scope.touch())
-            }
+            look()
             return said
         },
         (said) => {
             owned?.commit(said)
-            scope.commit()
+            scope.commit(true)
         }
+    )
+    // on its own: it may wait for data, and the options do not
+    follow(
+        () => {
+            void props.on
+            look()
+        },
+        () => scope.commit(true)
     )
     if (owned) {
         ownScope(scope, getOwner())
         onCleanup(owned.hold())
     }
 
-    return createComponent(LayoutContext, {
+    const view = createComponent(LayoutContext, {
         value: context,
         get children() {
             return props.children
         },
     })
+    // Whoever shows them lets go of them first as the page goes: read here too,
+    // they end with the group, and none has the page looked at once more.
+    if (owned && typeof view === 'function')
+        createRenderEffect(view as () => unknown, () => undefined)
+    return view
 }

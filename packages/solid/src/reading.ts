@@ -18,6 +18,33 @@ export type Said<T> = T | Accessor<T>
 export const read = <T extends object>(said: Said<T>): T =>
     typeof said === 'function' ? (said as Accessor<T>)() : { ...said }
 
+/**
+ * An effect whose errors all reach the `<Errored>` around it, as those of a
+ * component do. Solid gives it what `says` throws, and only prints what
+ * `reads` throws: options that are wrong would do nothing, and say so nowhere
+ * a page can see.
+ */
+export function follow<T>(
+    reads: () => T,
+    // biome-ignore lint/suspicious/noConfusingVoidType: what an effect of Solid may return
+    says: (now: T) => void | (() => void)
+): void {
+    createEffect(reads, {
+        effect: says,
+        error: (thrown) => {
+            throw thrown
+        },
+    })
+}
+
+/**
+ * Ends `made` with the component, once everything else of it has ended: a
+ * gesture it cancels may still say where a value goes.
+ */
+export function ownAtEnd(made: { dispose(): void }): void {
+    onCleanup(() => queueMicrotask(() => made.dispose()))
+}
+
 /** Runs `fn` when `owner` ends, whoever asks for it; at once where it has. */
 export function whenGone(
     owner: ReturnType<typeof getOwner>,
@@ -70,12 +97,12 @@ export function useElement<E extends Element, T>(
                 if (shown === now) left()
             })
     }
-    createEffect(
+    follow(
         () => {
             came()
-            return { now: asks() }
+            return asks()
         },
-        ({ now }) => {
+        (now) => {
             if (given !== shown) show(given!)
             first = false
             says(now)

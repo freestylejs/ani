@@ -243,7 +243,7 @@ function intervalsOf(sampled: readonly number[]): number[] {
 
 /**
  * Waits until nothing under `root` has mutated, and no Web Animation runs
- * under it (a native run, C-5.8, writes nothing in flight), for `quiet` frames.
+ * under it (one on `ani.browser` writes nothing in flight), for `quiet` frames.
  */
 async function settle(root: HTMLElement, quiet = 6): Promise<void> {
     let mutations = 0
@@ -670,8 +670,8 @@ async function dragTrials(spec: DragSpec): Promise<string> {
         })
         after.observe(root, { subtree: true, attributes: true })
         const held = origin()
-        // a native run (C-5.8) answers the release with Web Animations, not
-        // a DOM write: the first animation the release starts is its first
+        // `ani.browser` answers the release with Web Animations, not a DOM
+        // write: the first animation the release starts is its first
         // write (one already there before the lift does not count)
         const before = new Set(root.getAnimations({ subtree: true }))
         const animated = () =>
@@ -738,7 +738,7 @@ async function dragTrials(spec: DragSpec): Promise<string> {
     )
 }
 
-/** Bed 5: a swipe row on `SwipeRowEngine` (core `Channel` springs, not the layout drive): labelled as such. */
+/** Bed 5: a swipe row on `SwipeRowEngine` (an `ani.value` on `ani.browser`, not the layout drive): labelled as such. */
 export async function BED_SWIPE_RELEASE(): Promise<string> {
     labStage()
     const view = mountRoot()
@@ -775,7 +775,7 @@ export async function BED_SWIPE_RELEASE(): Promise<string> {
                 }
             },
             notes: [
-                'engine=SwipeRowEngine (closed-form spring channels on the Ani clock), not the layout drive: the release metric here is the row engine, not layout take/move/release',
+                'engine=SwipeRowEngine (an ani.value on ani.browser), not the layout drive: the release metric here is the row engine, not layout take/move/release',
             ],
         })
     } finally {

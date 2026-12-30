@@ -1,4 +1,5 @@
-import { type Accessor, createMemo, onCleanup, untrack } from 'solid-js'
+import { type Accessor, createMemo, untrack } from 'solid-js'
+import { ownAtEnd } from './reading'
 
 const sameDeps = (a: unknown, b: unknown): boolean =>
     Array.isArray(a) && Array.isArray(b)
@@ -21,7 +22,7 @@ export function useAniEngine<T extends { dispose(): void }>(
 ): T | Accessor<T> {
     const make = (): T => {
         const made = untrack(create)
-        onCleanup(() => made.dispose())
+        ownAtEnd(made)
         return made
     }
     if (deps === undefined) return make()

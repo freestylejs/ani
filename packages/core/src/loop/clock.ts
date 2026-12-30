@@ -1,5 +1,6 @@
 import { createAniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
+import { rethrow } from '../error/rethrow'
 
 declare const __ANI_DEV__: boolean
 
@@ -51,12 +52,6 @@ export function isTimedClock(
 const QUARANTINE_AFTER = 3
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
-function rethrowAsync(error: unknown): void {
-    queueMicrotask(() => {
-        throw error
-    })
-}
-
 /**
  * Single-loop animation clock.
  *
@@ -79,7 +74,6 @@ class AnimationClock implements Clock {
     #readQueue: ((() => void) | undefined)[] = []
     #readCount = 0
     #readRunning: ((() => void) | undefined)[] = []
-    #readRunningCount = 0
     // Subscribe time of animatables that joined while the loop was already
     // running; their first update only advances by the time since joining.
     readonly #joinedAt: Map<Animatable, number> = new Map()
@@ -105,9 +99,8 @@ class AnimationClock implements Clock {
     // Distinguishes the live request from cancelled / dropped ones: bumped
     // whenever a pending request is invalidated.
     #generation = 0
-    // The frame callback of `#callbackGeneration` (see `#frameCallback`).
-    #callback: (timestamp: number) => void = () => undefined
-    #callbackGeneration = -1
+    // The frame callback of the live generation (see `#frameCallback`).
+    #callback: ((timestamp: number) => void) | null = null
     #armedSource: FrameSource | null = null
     #armedAt = 0
 
@@ -198,20 +191,12 @@ class AnimationClock implements Clock {
         this.#joinedAt.clear()
         if (this.#ticking) return
         if (this.#subscribers.size === 0 && this.#readCount === 0) return
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         if (source) this.#arm(source, true)
     }
 
     public subscribe(animatable: Animatable): void {
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         // No frame source (SSR / worker without rAF): never retain.
         if (!source) return
 
@@ -236,11 +221,7 @@ class AnimationClock implements Clock {
     }
 
     public read(fn: () => void): void {
-        const source = resolveFrameSource(
-            this.#options.requestFrame,
-            this.#options.cancelFrame,
-            this.#armedSource
-        )
+        const source = this.#source()
         if (!source) return
         this.#readQueue[this.#readCount++] = fn
         this.#ensureArmed(source)
@@ -288,19 +269,34 @@ class AnimationClock implements Clock {
      * Stops the frame loop and drops every subscriber and queued read.
      */
     public dispose(): void {
+        const dropped = [...this.#subscribers]
         this.#subscribers.clear()
         this.#removals++
         this.#joinedAt.clear()
         this.#strikes.clear()
         this.#isPaused = false
-        for (let i = 0; i < this.#readCount; i++) this.#readQueue[i] = undefined
-        for (let i = 0; i < this.#readRunningCount; i++) {
-            this.#readRunning[i] = undefined
-        }
+        // in place: a tick that disposes the clock is running through one
+        this.#readQueue.fill(undefined)
+        this.#readRunning.fill(undefined)
         this.#readCount = 0
         this.#cancelPending()
         this.#armed = false
         this.#visibility.detach()
+        for (const subscriber of dropped) this.#drop(subscriber)
+    }
+
+    /** Tells one that the clock let go of it. */
+    #drop(subscriber: Animatable): void {
+        this.#run(() => subscriber.dropped?.())
+    }
+
+    /** Runs `fn`, and reports what it throws. */
+    #run(fn: () => void): void {
+        try {
+            fn()
+        } catch (error) {
+            this.#report(error)
+        }
     }
 
     /**
@@ -327,6 +323,14 @@ class AnimationClock implements Clock {
             )
         }
         return this.#time.startDelta(origin, this.#ticking)
+    }
+
+    #source(): FrameSource | null {
+        return resolveFrameSource(
+            this.#options.requestFrame,
+            this.#options.cancelFrame,
+            this.#armedSource
+        )
     }
 
     #arm(source: FrameSource, restartTime: boolean): void {
@@ -356,34 +360,27 @@ class AnimationClock implements Clock {
      */
     #frameCallback(): (timestamp: number) => void {
         const generation = this.#generation
-        if (this.#callbackGeneration !== generation) {
-            this.#callbackGeneration = generation
-            this.#callback = (timestamp: number) =>
-                this.tick(generation, timestamp)
-        }
+        this.#callback ??= (timestamp) => this.tick(generation, timestamp)
         return this.#callback
     }
 
     #cancelPending(): void {
         // Invalidate the callback even if the environment cannot cancel it.
         this.#generation++
+        this.#callback = null
         const source = this.#armedSource
         const id = this.#frameId
         this.#frameId = null
         if (id === null || source === null) return
-        try {
-            cancelSourceFrame(source, id)
-        } catch (error) {
-            this.#report(error)
-        }
+        this.#run(() => cancelSourceFrame(source, id))
     }
 
     #report(error: unknown): void {
         try {
             if (this.#options.onError) this.#options.onError(error)
-            else rethrowAsync(error)
+            else rethrow(error)
         } catch (reportError) {
-            rethrowAsync(reportError)
+            rethrow(reportError)
         }
     }
 
@@ -406,6 +403,7 @@ class AnimationClock implements Clock {
                 continue
             }
             this.unsubscribe(subscriber)
+            this.#drop(subscriber)
             const error = createAniError(
                 Error,
                 'ANI_SUBSCRIBER_QUARANTINED',
@@ -444,17 +442,11 @@ class AnimationClock implements Clock {
         this.#readQueue = this.#readRunning
         this.#readRunning = reads
         this.#readCount = 0
-        this.#readRunningCount = readCount
 
         try {
             for (let i = 0; i < readCount; i++) {
                 const fn = reads[i]
-                if (!fn) continue
-                try {
-                    fn()
-                } catch (error) {
-                    this.#report(error)
-                }
+                if (fn) this.#run(fn)
             }
 
             for (let i = 0; i < count; i++) {
@@ -520,8 +512,7 @@ class AnimationClock implements Clock {
             // `length = 0` drops the backing store, re-allocated every frame.
             for (let i = 0; i < count; i++) snapshot[i] = undefined
             if (failures.size > 0) failures.clear()
-            for (let i = 0; i < readCount; i++) reads[i] = undefined
-            this.#readRunningCount = 0
+            if (readCount > 0) reads.fill(undefined)
             this.#ticking = false
             this.#armed = false
 
@@ -529,11 +520,7 @@ class AnimationClock implements Clock {
                 !this.#isPaused &&
                 (this.#subscribers.size > 0 || this.#readCount > 0)
             ) {
-                const source = resolveFrameSource(
-                    this.#options.requestFrame,
-                    this.#options.cancelFrame,
-                    this.#armedSource
-                )
+                const source = this.#source()
                 if (source) this.#arm(source, false)
             }
             // Anything but a live loop holds no visibility listener.
@@ -544,7 +531,7 @@ class AnimationClock implements Clock {
 
 /**
  * Creates an independent (non-singleton) animation clock with its own frame
- * loop. Pass it to `rafTimeline` / `createStates` to isolate engines, drive
+ * loop. Pass it to `ani.value` / `ani.list` to isolate engines, drive
  * animations manually in tests (custom `requestFrame`) or use pure
  * wall-clock semantics (`lagThreshold: Infinity`).
  */
@@ -553,8 +540,8 @@ export function createClock(options?: CreateClockOptions): Clock {
 }
 
 /**
- * The process-wide shared clock, used by `rafTimeline` and `createStates`
- * when no clock is given. Creating it touches neither the DOM nor
+ * The process-wide shared clock, used where no clock is
+ * given. Creating it touches neither the DOM nor
  * `requestAnimationFrame`; the frame source resolves when the loop starts.
  * So the construction is pure, and a bundle that never reaches the shared
  * clock drops it (C-1.4).

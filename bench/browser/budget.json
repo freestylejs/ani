@@ -1,7 +1,7 @@
 {
     "n": 5000,
-    "rafTimelinesP95Ms": 13.0,
-    "rafGroupP95Ms": 4.5,
-    "minGroupGain": 2.5,
-    "maxRafReadStyleRecalcsPerFrame": 1.05
+    "valuesP95Ms": 13.0,
+    "listP95Ms": 4.5,
+    "minListGain": 2.5,
+    "maxReadStyleRecalcsPerFrame": 1.05
 }

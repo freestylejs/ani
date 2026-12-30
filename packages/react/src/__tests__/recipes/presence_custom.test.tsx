@@ -5,10 +5,10 @@
 // `usePresence().custom`, including a departing child, whose own props are
 // frozen at the render that removed it: the use case is an exit direction that
 // depends on a prop changed in the same render that removed the child.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
-import { AnimatePresence, usePresence } from '../../next/layout'
+import { AnimatePresence, usePresence } from '../../layout/index'
 import { act, mount } from '../helpers'
 
 afterEach(() => {

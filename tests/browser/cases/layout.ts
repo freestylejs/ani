@@ -2,8 +2,12 @@
 // against the independent oracle (ARCHITECTURE.md §11), plus snaps, reduced
 // motion, lifecycle, byte-exact restore and read discipline (plan T4.3).
 
-import { isAniError, type TimingFunction, timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, isAniError } from '@freestylejs/ani-core'
+import {
+    BezierTimingFunction,
+    type TimingFunction,
+    timing,
+} from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,
@@ -19,7 +23,7 @@ import {
     shareElement,
     supportsViewTransition,
     viewTransition,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     expectedBox,
     expectedCrossfade,
@@ -1824,14 +1828,14 @@ export async function T10(): Promise<string> {
         }
         expectEqual(reasons, ['culled'], 'onSnap')
         const needles = [
-            'maxNodes',
-            'cannot be animated',
-            'no valid measurement',
+            'ANI_DEV_LAYOUT_MOVER_CAP',
+            'ANI_DEV_LAYOUT_UNSUPPORTED',
+            'ANI_DEV_LAYOUT_STALE',
         ]
         for (const needle of needles) {
             if (!warnings.messages.some((m) => m.includes(needle))) {
                 throw new Error(
-                    `no development warning mentioning "${needle}": ${warnings.messages.join(' | ')}`
+                    `no development warning ${needle}: ${warnings.messages.join(' | ')}`
                 )
             }
         }
@@ -2090,7 +2094,7 @@ export async function J16(): Promise<string> {
             }),
             spec(before[2]!, after[2]!, {
                 duration: 1,
-                timing: timing.bezier(curve),
+                timing: new BezierTimingFunction(curve),
             }),
         ]
         // equal effective options: defaults, a new curve that says the same

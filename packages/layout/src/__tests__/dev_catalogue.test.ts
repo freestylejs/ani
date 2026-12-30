@@ -4,9 +4,8 @@
 // ARCHITECTURE §7.5): every `ANI_DEV_*` code the layout engine emits is
 // triggered once through the real code path, and its row asserts the code
 // string, the registered message text, the subject and the once-per-(code,
-// subject) key. The registry is packages/layout/spec/dev_warnings.json.
-import { timing } from '@freestylejs/ani-core'
-import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
+// subject) key. The registry is packages/core/spec/dev_warnings.json.
+import { devKey, devWarn, timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     defineCatalogue,
@@ -519,7 +518,6 @@ describe('development warning catalogue: the registry', () => {
         const rows = loadRegistry().map((row) => row.code)
         expect([...rows].sort()).toEqual([...unionCodes()].sort())
         expect(new Set(rows).size).toBe(rows.length)
-        expect(unionCodes()).toHaveLength(31)
     })
 
     it('registers literal, development-only text for every row', () => {

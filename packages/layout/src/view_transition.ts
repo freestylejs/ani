@@ -1,5 +1,9 @@
-import { type TimingFunction, timing } from '@freestylejs/ani-core'
-import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
+import {
+    BezierTimingFunction,
+    noteOwnedWrite,
+    type TimingFunction,
+} from '@freestylejs/ani-core/adapter'
+import { WARNINGS } from './dev/warnings'
 import { cssEasing } from './easing'
 import { DEV } from './env'
 import {
@@ -33,7 +37,7 @@ let current: ActiveTransition | null = null
 const MAX_NAMES = 32
 
 function defaultTiming(): TimingFunction {
-    return timing.bezier({
+    return new BezierTimingFunction({
         p2: { x: 0.2, y: 0 },
         p3: { x: 0, y: 1 },
     })
@@ -116,7 +120,7 @@ export async function viewTransition(
 ): Promise<ViewTransitionResult> {
     // Validate before naming elements, interrupting a run, or calling update,
     // including the unsupported-API fallback.
-    validateMotion(options.motion, 'viewTransition.motion')
+    validateMotion(options.motion)
     const policy = validateReducedMotion(options.reducedMotion, true)
     if (!supportsViewTransition()) {
         await update()
@@ -161,7 +165,7 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT',
                     shared,
-                    `viewTransition: at most ${MAX_NAMES} shared names are allowed; extras are unnamed.`
+                    WARNINGS.ANI_DEV_VIEW_TRANSITION_NAME_LIMIT(MAX_NAMES)
                 )
             break
         }
@@ -190,7 +194,7 @@ export async function viewTransition(
                 warn(
                     'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE',
                     update,
-                    'viewTransition: update took more than 100ms; load data before starting the transition.'
+                    WARNINGS.ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE()
                 )
             }
             for (const id of ids) {
@@ -334,7 +338,7 @@ export function retimeViewTransition(
     motion: ViewTransitionMotion,
     names?: readonly string[]
 ): number {
-    validateMotion(motion, 'viewTransition.motion')
+    validateMotion(motion)
     return retimeEffects(motion, names, null).count
 }
 

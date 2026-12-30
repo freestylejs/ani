@@ -1,6 +1,6 @@
 /** @jsxImportSource @solidjs/web */
 /** Pages of Solid, compiled by its compiler, for `solid.ts`. */
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, type Clock } from '@freestylejs/ani-core'
 import { useAni, useAniList } from '@freestylejs/ani-solid'
 import { usePan } from '@freestylejs/ani-solid/gesture'
 import {
@@ -12,7 +12,7 @@ import {
     usePresence,
 } from '@freestylejs/ani-solid/layout'
 import { render } from '@solidjs/web'
-import { createSignal, For, flush } from 'solid-js'
+import { createSignal, For, flush, Loading } from 'solid-js'
 import { createContainer } from './assert'
 
 export const closed = { opacity: 0.2, translateY: 40 }
@@ -163,6 +163,139 @@ export function cardPage(engine: typeof ani.browser | undefined) {
     return {
         element: container.firstElementChild as HTMLElement,
         open: () => flush(() => void setOpen(true)),
+        dispose,
+    }
+}
+
+const ROW = { width: '100px', height: '20px', flex: 'none' }
+const COLUMN = {
+    display: 'flex',
+    'flex-direction': 'column',
+    position: 'relative',
+} as const
+
+/** A column of rows whose order only its own state knows; `told` says it to the group. */
+export function listPage(
+    clock: Clock,
+    { told, engine }: { told: boolean; engine?: 'waapi' }
+) {
+    const container = createContainer()
+    const [ids, setIds] = createSignal<readonly string[]>(['a', 'b', 'c'])
+    let group!: ReturnType<typeof useLayoutGroup>
+    function Row(props: { id: string }) {
+        group = useLayoutGroup()
+        return (
+            <div
+                data-id={props.id}
+                ref={useLayout({ layout: 'position' })}
+                style={ROW}
+            />
+        )
+    }
+    const dispose = render(
+        () => (
+            <LayoutGroup
+                clock={clock}
+                transition={line}
+                engine={engine}
+                on={told ? ids() : undefined}
+            >
+                <div style={COLUMN}>
+                    <For each={ids()}>{(id) => <Row id={id} />}</For>
+                </div>
+            </LayoutGroup>
+        ),
+        container
+    )
+    flush()
+    return {
+        container,
+        group: () => group,
+        set: (next: readonly string[]) => void setIds(next),
+        show: (next: readonly string[]) => flush(() => void setIds(next)),
+        dispose,
+    }
+}
+
+/** A row under one that waits for data; `told` says to the group what it waits for. */
+export function latePage(clock: Clock, told: boolean) {
+    const container = createContainer()
+    let come!: (text: string) => void
+    const [data] = createSignal(
+        () =>
+            new Promise<string>((done) => {
+                come = done
+            })
+    )
+    function Late() {
+        // made at once, and shown with the text beside it
+        return (
+            <>
+                <div data-id="late" ref={useLayout()} style={ROW} />
+                <i>{data()}</i>
+            </>
+        )
+    }
+    function Last() {
+        return <div data-id="last" ref={useLayout()} style={ROW} />
+    }
+    const dispose = render(
+        () => (
+            <LayoutGroup
+                clock={clock}
+                transition={line}
+                on={told ? data() : undefined}
+            >
+                <div style={COLUMN}>
+                    <Loading fallback={null}>
+                        <Late />
+                    </Loading>
+                    <Last />
+                </div>
+            </LayoutGroup>
+        ),
+        container
+    )
+    flush()
+    return { container, come: () => come('here'), dispose }
+}
+
+/** Notes that come in from below and small, and are lifted out as they leave. */
+export function notesPage(clock: Clock) {
+    const container = createContainer()
+    const [ids, setIds] = createSignal<readonly string[]>([])
+    const small = { opacity: 0, translateY: 14, scale: 0.8 }
+    function Note(props: { id: string }) {
+        const own = usePresence(
+            {
+                enter: ani.to({ opacity: 1, translateY: 0, scale: 1 }, line),
+                exit: ani.to(small, line),
+            },
+            { clock }
+        )
+        return (
+            <div
+                data-id={props.id}
+                ref={[own.ref, useLayout({ layout: 'position' })]}
+                style={{ ...ROW, 'transform-origin': '0 0', ...own.style }}
+            />
+        )
+    }
+    const dispose = render(
+        () => (
+            <LayoutGroup clock={clock} transition={line}>
+                <div style={COLUMN}>
+                    <AnimatePresence each={ids()} mode="popLayout">
+                        {(id) => <Note id={id} />}
+                    </AnimatePresence>
+                </div>
+            </LayoutGroup>
+        ),
+        container
+    )
+    return {
+        container,
+        show: (next: readonly string[]) => flush(() => void setIds(next)),
         dispose,
     }
 }

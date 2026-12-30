@@ -46,8 +46,12 @@ interface Part {
     readonly end: number
     /** Its movement goes on after it. */
     readonly more: boolean
+    /** The styles that some of its keyframes lack. */
+    readonly bare: readonly string[]
+    /** Its keyframes, one list for each animation it takes. */
+    layers: Keyframe[][] | null
     /** The same, read by the browser already. */
-    template: KeyframeEffect | null
+    readonly templates: KeyframeEffect[]
 }
 
 const recent: Baked[] = []
@@ -111,17 +115,29 @@ function after(
 }
 
 /** An animation up to `end`, in ms. */
-const passage = (frames: Keyframe[], end: number, more: boolean): Part => ({
+const passage = (
+    frames: Keyframe[],
+    end: number,
+    more: boolean,
+    bare: readonly string[] = []
+): Part => ({
     frames,
+    bare,
     timing: { duration: end, fill: 'both' },
     end,
     more,
-    template: null,
+    layers: null,
+    templates: [],
 })
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
+}
 
 const sameState = (a: State, b: State): boolean =>
     a.numbers.length === b.numbers.length &&
-    a.numbers.every((x, i) => x === b.numbers[i]) &&
+    sameNumbers(a.numbers, b.numbers) &&
     a.facts.every(
         (x, i) =>
             x === b.facts[i] ||
@@ -194,9 +210,10 @@ function lengthOf(item: Item): number {
 function bake(
     item: Item,
     render: Render | null,
-    index: number
+    index: number,
+    phase: number
 ): readonly Part[] {
-    if (render !== null) return passages(item, render, index)
+    if (render !== null) return passages(item, render, index, phase)
     const wait = waitOf(item)
     const state = stateOf(item, wait)
     for (let i = 0; i < recent.length; i++) {
@@ -206,38 +223,49 @@ function bake(
             one.wait === wait ? one.parts : after(one.parts, one.wait, wait)
         if (parts !== null) return parts
     }
-    const parts = passages(item, null, index)
+    const parts = passages(item, null, index, 0)
     if (recent.unshift({ ...state, parts, wait }) > RECENT) recent.pop()
     return parts
 }
 
 /** An item's movement from now: up to its end, or up to where it only repeats itself, and then one turn of that. */
-function passages(item: Item, render: Render | null, index: number): Part[] {
+function passages(
+    item: Item,
+    render: Render | null,
+    index: number,
+    phase: number
+): Part[] {
     const length = lengthOf(item)
     const loop = length === Number.POSITIVE_INFINITY ? loopOf(item) : null
     const parts: Part[] = []
     const most = render === null && item.shape.fitted ? FAR_HORIZON : HORIZON
     const until = loop === null ? Math.min(length, most) : loop[0]
-    if (until > EPSILON)
+    if (until > EPSILON) {
+        const frames = framesOf(item, render, index, 0, until, false, phase)
         parts.push(
             passage(
-                framesOf(item, render, index, 0, until, false),
+                frames,
                 until * 1000,
                 // the rest is worked out when it is near
-                until < length && loop === null
+                until < length && loop === null,
+                render === null ? [] : bareOf(frames)
             )
         )
+    }
     if (loop !== null) {
         const [from, turn] = loop
+        const frames = framesOf(item, render, index, from, from + turn, true)
         parts.push({
-            frames: framesOf(item, render, index, from, from + turn, true),
+            frames,
+            bare: render === null ? [] : bareOf(frames),
             timing: {
                 duration: turn * 1000,
                 delay: from * 1000,
                 iterations: Number.POSITIVE_INFINITY,
                 fill: from > EPSILON ? 'none' : 'backwards',
             },
-            template: null,
+            layers: null,
+            templates: [],
             end: Number.POSITIVE_INFINITY,
             more: false,
         })
@@ -261,34 +289,162 @@ const canCopy = (): boolean => {
  */
 function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
     if (/^Apple/.test(navigator.vendor)) return frames
-    const names = Object.keys(frames[0]!)
     const lists: Record<string, unknown[]> = {}
-    for (const name of names) lists[name] = []
-    for (const frame of frames) {
-        // a style an application draws may come and go
-        if (Object.keys(frame).length !== names.length) return frames
-        for (const name of names) {
-            if (!(name in frame)) return frames
-            lists[name]!.push(frame[name])
-        }
+    // each of them has every style
+    for (const name in frames[0]!) {
+        const list: unknown[] = []
+        for (let i = 0; i < frames.length; i++) list.push(frames[i]![name])
+        lists[name] = list
     }
     return lists as PropertyIndexedKeyframes
 }
 
-/** An animation of an element. A copy of an effect takes its keyframes as they were read. */
-function animate(element: Element, part: Part): Animation {
-    let effect: KeyframeEffect
-    if (canCopy()) {
-        part.template ??= new KeyframeEffect(
-            null,
-            readable(part.frames),
-            part.timing
-        )
-        effect = new KeyframeEffect(part.template)
-        effect.target = element
-    } else
-        effect = new KeyframeEffect(element, readable(part.frames), part.timing)
-    return new Animation(effect, document.timeline)
+/** What every browser moves on a thread of its own, however busy the page is. */
+const ACCELERATED =
+    /^(?:transform|opacity|filter|backdropFilter|translate|scale|rotate)$/
+/** What some do; one that does takes it by itself only. */
+const PAINTED = /^(?:clipPath|backgroundColor)$/
+
+const absent = (frame: Keyframe, name: string): boolean =>
+    frame[name] === undefined || frame[name] === ''
+
+/** The styles that some of the keyframes wear and others do not. */
+function bareOf(frames: Keyframe[]): string[] {
+    const names = new Set<string>()
+    for (const frame of frames) for (const name in frame) names.add(name)
+    const bare = [...names].filter((name) =>
+        frames.some((frame) => absent(frame, name))
+    )
+    return bare.filter((name) => {
+        if (frames.some((frame) => !absent(frame, name))) return true
+        for (const frame of frames) delete frame[name]
+        return false
+    })
+}
+
+/** What an element shows of a style with none of its own: what its page gives it. */
+function beneath(element: Element, names: readonly string[]): string[] {
+    const { style } = element as HTMLElement
+    if (typeof getComputedStyle !== 'function') return []
+    const kept = names.map((name) => textOf(style, name))
+    const wear = (texts: readonly string[] | null) =>
+        names.forEach((name, i) => {
+            const text = texts?.[i] ?? ''
+            if (name.startsWith('--')) style.setProperty(name, text)
+            else (style as unknown as Record<string, string>)[name] = text
+        })
+    wear(null)
+    const shown = getComputedStyle(element)
+    const texts = names.map((name) => textOf(shown, name))
+    wear(kept)
+    return texts
+}
+
+const textOf = (style: CSSStyleDeclaration, name: string): string =>
+    (name.startsWith('--')
+        ? style.getPropertyValue(name)
+        : (style as unknown as Record<string, string>)[name]) ?? ''
+
+/**
+ * Keyframes with every style in each of them. One that is worn only on its way
+ * (a clip, a press) is, where it is not, what the page gives the element: a
+ * browser would draw a line over the keyframes that lack it.
+ */
+function dressed(
+    frames: Keyframe[],
+    names: readonly string[],
+    element: Element
+): Keyframe[] {
+    const bare = beneath(element, names)
+    const out = frames.map((frame) => ({ ...frame }))
+    names.forEach((name, i) => {
+        // a property of the application's own may have no value at all
+        const none = bare[i] || (name.startsWith('--') ? 'initial' : '')
+        // nobody says what is beneath: as it is nearest
+        let near = out.find((frame) => !absent(frame, name))![name]
+        for (const frame of out)
+            if (absent(frame, name)) frame[name] = none || near
+            else near = frame[name]
+    })
+    return out
+}
+
+/** Which animation a style goes into. */
+const layerOf = (name: string): number =>
+    ACCELERATED.test(name) ? 0 : PAINTED.test(name) ? 1 : 2
+
+/** Whether one thread draws every style of the keyframes, each of which has all of them. */
+function alike(frames: Keyframe[]): boolean {
+    let kind = -1
+    for (const name in frames[0]!) {
+        if (name === 'offset' || name === 'easing') continue
+        const at = layerOf(name)
+        if (kind >= 0 && at !== kind) return false
+        kind = at
+    }
+    return true
+}
+
+/**
+ * Keyframes apart by what draws them. A browser gives an animation to its
+ * other thread only when it can move all of its styles there: one width among
+ * them, and the transform beside it is drawn by the page too.
+ *
+ * `worn`: the element wears its look as it is now, so a style that stands
+ * needs no animation. All but `bare`: those it does not wear now, or not then.
+ */
+function layersOf(
+    frames: Keyframe[],
+    worn: boolean,
+    bare: readonly string[]
+): Keyframe[][] {
+    // what one thread draws stays together
+    if (!worn && alike(frames)) return [frames]
+    const names = new Set<string>()
+    for (const frame of frames) for (const name in frame) names.add(name)
+    names.delete('offset')
+    names.delete('easing')
+    const moves = [...names].filter(
+        (name) =>
+            bare.includes(name) ||
+            frames.some((frame) => frame[name] !== frames[0]![name])
+    )
+    const kinds = [...new Set(moves.map(layerOf))]
+    if (!worn && kinds.length < 2) return [frames]
+    const last = Math.max(...kinds)
+    return kinds.map((kind) => {
+        const own = worn
+            ? moves.filter((name) => layerOf(name) === kind)
+            : [...names].filter((name) => {
+                  const at = layerOf(name)
+                  // one that stands goes along with any
+                  return (kinds.includes(at) ? at : last) === kind
+              })
+        return frames.map(({ offset, easing, ...frame }) => {
+            const layer: Keyframe = { offset: offset!, easing: easing! }
+            for (const name of own) layer[name] = frame[name]
+            return layer
+        })
+    })
+}
+
+/** The animations of an element. A copy of an effect takes its keyframes as they were read. */
+function animate(element: Element, part: Part, worn: boolean): Animation[] {
+    const { templates, timing, bare } = part
+    // what is beneath is each element's own
+    const own = bare.length > 0
+    const layers = own
+        ? layersOf(dressed(part.frames, bare, element), true, bare)
+        : (part.layers ??= layersOf(part.frames, worn, bare))
+    return layers.map((frames, i) => {
+        let effect: KeyframeEffect
+        if (!own && canCopy()) {
+            templates[i] ??= new KeyframeEffect(null, readable(frames), timing)
+            effect = new KeyframeEffect(templates[i]!)
+            effect.target = element
+        } else effect = new KeyframeEffect(element, readable(frames), timing)
+        return new Animation(effect, document.timeline)
+    })
 }
 
 /* ───────────── a stage ───────────── */
@@ -302,6 +458,11 @@ function frame(time: number): void {
     for (const stage of stages) stage.frame(time)
 }
 
+/**
+ * A hand that puts values in place more often than this, in ms, has the item:
+ * what else of it moves is drawn frame by frame until the hand rests.
+ */
+const REST = 50
 /** A piece of a long movement is replaced this long before it ends, in seconds. */
 const OVERLAP = 0.1
 /** The longest a page can set an alarm for. */
@@ -323,6 +484,8 @@ class BrowserStage implements Stage {
     private alarm: ReturnType<typeof setTimeout> | undefined
     /** Movements drawn piece by piece: when each needs its next one. */
     private readonly pieces = new Map<Item, number>()
+    /** When a hand last put a value of an item in place, in ms of the page. */
+    private readonly hands = new Map<Item, number>()
 
     constructor(core: Core) {
         this.core = core
@@ -369,7 +532,7 @@ class BrowserStage implements Stage {
             if (!item.changed) goesOn = true
             else if (item.painters.length > 0) shown = true
             // nobody sees it
-            else item.changed = false
+            else item.changed = 0
         }
         if (shown && (stands || !goesOn)) {
             // nothing holds its time any more: it stands until the first frame
@@ -405,17 +568,28 @@ class BrowserStage implements Stage {
         // the browser has not said yet when the others started
         if (this.zero === null && !fresh) return this.queue()
         core.sort()
+        // work after a call does not eat its motion: a first frame advances by one at most
+        const held = fresh
+            ? Math.min(Math.max(0, time - this.asked!), 1000 / 60)
+            : 0
         const started: Animation[] = []
         const ends: number[] = []
         let source: Item | null = null
         let render: Render | null = null
         let parts: readonly Part[] = []
         for (const item of core.items) {
+            const from = item.lead ?? item
+            if (this.inHand(item, time)) {
+                if (from.moving > 0) core.show(from)
+                continue
+            }
             if (!item.changed) continue
             this.leave(item)
-            item.changed = false
-            const from = item.lead ?? item
+            item.changed = 0
             if (from.moving === 0) continue
+            // what an application draws may wear a style at rest only, or change with no number
+            if (item.painters.some((painter) => painter.render !== null))
+                core.show(from)
             for (const { target, render: own, index } of item.painters)
                 try {
                     if (
@@ -423,18 +597,25 @@ class BrowserStage implements Stage {
                         render !== own ||
                         (own !== null && own.length !== 1)
                     )
-                        parts = bake(from, own, index)
+                        parts = bake(
+                            from,
+                            own,
+                            index,
+                            (held / 1000) % (1 / 120)
+                        )
                     source = from
                     render = own
+                    item.drawn ??= []
                     for (const part of parts) {
-                        const animation = animate(
+                        for (const animation of animate(
                             target as unknown as Element,
-                            part
-                        )
-                        item.drawn ??= []
-                        item.drawn.push(animation)
-                        started.push(animation)
-                        ends.push(part.end)
+                            part,
+                            own !== null
+                        )) {
+                            item.drawn.push(animation)
+                            started.push(animation)
+                            ends.push(part.end)
+                        }
                         if (part.more)
                             this.pieces.set(
                                 item,
@@ -446,23 +627,51 @@ class BrowserStage implements Stage {
                     report(error)
                 }
         }
-        if (fresh) this.play(started, ends, time)
+        if (fresh) this.play(started, ends, held)
         else
             for (const animation of started)
                 animation.startTime = this.zero! + this.seen * 1000
         this.arm()
     }
 
+    /**
+     * Whether a hand has an item. What it moves would be worked out anew for
+     * every frame it touches, and never be a frame old: it is drawn as the
+     * clock would, and the browser has it back once the hand rests, or as soon
+     * as the item is sent somewhere.
+     */
+    private inHand(item: Item, time: number): boolean {
+        const { hands } = this
+        const last = hands.get(item)
+        if (item.changed) {
+            if (item.changed < 2 || item.moving === 0) {
+                hands.delete(item)
+                return false
+            }
+            hands.set(item, time)
+            if (last === undefined || time - last > REST) return false
+            this.leave(item)
+            item.changed = 0
+        } else {
+            // the first time it was handed to the browser as it is
+            if (last === undefined || item.drawn !== null) return false
+            if (time - last > REST) {
+                hands.delete(item)
+                item.changed = 1
+                return false
+            }
+        }
+        this.queue()
+        return true
+    }
+
     /** The first frame of all it draws. */
     private play(
         started: readonly Animation[],
         ends: readonly number[],
-        time: number
+        held: number
     ): void {
-        const asked = this.asked!
         this.asked = null
-        // work after a call does not eat its motion: a first frame advances by one at most
-        const held = Math.min(Math.max(0, time - asked), 1000 / 60)
         const timers: Animation[] = []
         for (let i = 0; i < started.length; i++) {
             const animation = started[i]!
@@ -500,7 +709,7 @@ class BrowserStage implements Stage {
         for (const [item, at] of this.pieces)
             if (this.seen >= at) {
                 this.pieces.delete(item)
-                item.changed = true
+                item.changed = 1
                 due = true
             }
         if (due) this.queue()
@@ -509,8 +718,9 @@ class BrowserStage implements Stage {
     }
 
     private leave(item: Item): void {
-        item.changed = item.moving > 0
+        item.changed = item.moving > 0 ? 1 : 0
         this.pieces.delete(item)
+        if (item.moving === 0) this.hands.delete(item)
         const { drawn } = item
         if (drawn === null) return
         item.drawn = null

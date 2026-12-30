@@ -1,6 +1,6 @@
 /** A clock turned by hand, elements that remember, and a browser that plays what it is given. */
 import { afterEach, expect, vi } from 'vitest'
-import { type FakeAnimation, WaapiFake } from '~/ani/waapi/__tests__/waapi_fake'
+import { type FakeAnimation, WaapiFake } from '~/__tests__/support/waapi_fake'
 import { isAniError } from '~/error'
 import { type CreateClockOptions, createClock } from '~/loop'
 import { physics } from '~/physics'
@@ -250,6 +250,9 @@ export function box(): Box {
             kept[name] = value
         },
     })
+    Object.defineProperty(kept, 'getPropertyValue', {
+        value: (name: string) => kept[name] ?? '',
+    })
     const element: Box = {
         style,
         get runs() {
@@ -283,6 +286,8 @@ export function drawn(element: Box, name: string): number[] {
     for (const animation of animationsOf(element)) {
         const { startTime, effect, keyframes, playState } = animation
         if (playState === 'idle' || startTime === null) continue
+        // another animation of the element draws that one
+        if (!(name in keyframes[0]!)) continue
         const { delay = 0, duration, iterations = 1, fill } = effect.options
         const length = duration as number
         const time = browser!.waapi.now - startTime - delay

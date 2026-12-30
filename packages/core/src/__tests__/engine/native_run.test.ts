@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fakeElement, flush, WaapiFake } from '~/ani/waapi/__tests__/waapi_fake'
-import { SAMPLE_RATE } from '~/ani/waapi/sampling'
-import { isAniError } from '~/error'
 import {
     type ChannelMotion,
-    type Clock,
     channel,
-    createClock,
     FrameEngine,
     NATIVE_HORIZON,
     type Sheet,
-} from '~/index'
+} from '~/engine'
+import { SAMPLE_RATE } from '~/engine/native_run'
+import { isAniError } from '~/error'
+import { type Clock, createClock } from '~/loop'
 import { createManualClock } from '~/testing'
+import { fakeElement, flush, WaapiFake } from '../support/waapi_fake'
 
 /**
  * The native backend of a sheet-based FrameEngine (ARCHITECTURE C-5.7,

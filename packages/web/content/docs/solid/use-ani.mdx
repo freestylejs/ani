@@ -3,14 +3,14 @@ title: useAni
 description: A value of a Solid component that moves without rendering.
 ---
 
-`useAni(initial, options)` makes an `ani.value`, owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. No component runs again while it moves.
+`useAni(initial, options)` makes an [`ani.value`](/en/docs/core-api/value), owned by the component. It says where the value goes, shows it on elements, and disposes it with the component. No component runs again while it moves.
 
 Solid 2 is required (`solid-js` and `@solidjs/web` `^2.0.0`). Every name here is the one of the React hooks, and does the same.
 
 ### Example
 
-```tsx
-import { ani } from "@freestylejs/ani-core/next";
+```tsx smoke
+import { ani } from "@freestylejs/ani-core";
 import { useAni } from "@freestylejs/ani-solid";
 import { createSignal } from "solid-js";
 
@@ -36,13 +36,44 @@ export function Card() {
 
 A component of React runs again and says its options again. A component of Solid runs once, so say what changes as a function: `() => ({ to: isOpen() ? open : closed })`. It is asked again whenever a signal it read changes. An object with nothing to read may stay an object.
 
-`to`, `transition`, `render` and `parts` follow what they read. `initial`, `engine`, `clock` and `tolerance` are read once. The same goal said again does nothing.
+`to`, `transition`, `render` and `parts` follow what they read. `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once. When they say another goal, the value goes there from wherever it is, with the speed it has. The same goal said again does nothing.
 
 ### What it gives
 
 -   **`card.ref`** shows the value on one element. Several elements that show it are its `parts`: `<i {...card.part("shadow")} />`.
 -   **`card.style`** is how the element looks as it is made, on the server too.
--   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.stop()`, `card.value`.
+-   **Everything of `ani.value`**: `card.to(goal)`, `card.set(values)`, `card.timeline(motion)`, `card.stop()`, `card.value`.
+
+### From an event
+
+Call `card.to(goal)` in an event or an effect. It goes on until the options say another `to`. This dot chases the pointer: each move is a new goal, and the spring keeps its speed.
+
+```tsx
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-solid";
+
+export function Chaser() {
+  const dot = useAni(
+    { translateX: 0, translateY: 0 },
+    { transition: ani.spring({ duration: 0.4 }) }
+  );
+
+  return (
+    <div
+      style={{ height: "400px" }}
+      onPointerMove={(event) =>
+        dot.to({ translateX: event.clientX, translateY: event.clientY })
+      }
+    >
+      <i ref={dot.ref} style={{ position: "fixed", left: "0", top: "0", ...dot.style }} />
+    </div>
+  );
+}
+```
+
+### Several elements, one value
+
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. Both may read signals: the elements are drawn again when those change.
 
 ```tsx
 import { useAni } from "@freestylejs/ani-solid";
@@ -86,10 +117,41 @@ export function Counter() {
 
 ### An engine of your own
 
-`useAniEngine(create)` owns anything with a `dispose()`: it is made once and disposed with the component. With a second argument, `useAniEngine(create, () => deps)`, it is made again whenever they say something else, and an accessor of the one there is comes back.
+`useAniEngine(create)` owns anything with a `dispose()`, like a [`FrameEngine`](/en/docs/core-api/channels-and-engines) or a [clock](/en/docs/core-api/clock): it is made once and disposed with the component. With a second argument, `useAniEngine(create, () => deps)`, it is made again whenever they say something else, and an accessor of the one there is comes back.
+
+```tsx
+import { createClock } from "@freestylejs/ani-core";
+import { useAni, useAniEngine } from "@freestylejs/ani-solid";
+
+export function SlowMotion() {
+  const clock = useAniEngine(() => createClock({ timeScale: 0.25 }));
+  const card = useAni({ translateX: 0 }, { clock });
+
+  return (
+    <button
+      ref={card.ref}
+      style={card.style}
+      onClick={() => card.to({ translateX: 200 })}
+    >
+      Slowly
+    </button>
+  );
+}
+```
+
+### Goals that wait for data
+
+Options may read an `async` memo. The component does not wait: the value is there with `initial`, and goes where the options say once the data has come. `engine`, `clock`, `tolerance` and `reducedMotion` are read before that, so they must not be among what waits.
+
+An option that is wrong throws an `AniError` where the component is made. One that becomes wrong later reaches the nearest `<Errored>`.
+
+### How long it lives
+
+The value is made with the component and disposed with it: a promise of it then says `"disposed"`. An element that goes before the component does, as in a `<Show>`, lets go of the value, and one that comes later shows the value as it is then.
 
 ### Related
 
 -   [`useAniList`](/en/docs/solid/use-ani-list) - The same for the elements of a list.
 -   [Gestures](/en/docs/solid/gesture), [Layout](/en/docs/solid/layout), [Presence](/en/docs/solid/presence).
+-   [Server rendering](/en/docs/guides/ssr), [Testing](/en/docs/guides/testing).
 -   [Reference](/en/docs/reference/solid) - Every name and signature.

@@ -11,12 +11,12 @@ import {
     createManualClock,
     type ManualClock,
 } from '@freestylejs/ani-core/testing'
-import { type LayoutReport, layoutRuntime } from '@freestylejs/ani-layout/next'
+import { type LayoutReport, layoutRuntime } from '@freestylejs/ani-layout'
 import {
     LayoutGroup,
     useLayout,
     useLayoutGroup,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace, VariantRunOptions } from '../../types.ts'

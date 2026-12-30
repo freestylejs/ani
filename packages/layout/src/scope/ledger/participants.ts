@@ -60,7 +60,7 @@ export class Participants {
             throw invalidOptions(
                 'type',
                 DEV
-                    ? `element belongs to another document (${targetUrl}); this layout scope is bound to ${boundUrl}.`
+                    ? `element belongs to another document (${targetUrl}); this layout group is bound to ${boundUrl}.`
                     : ''
             )
         }
@@ -72,7 +72,7 @@ export class Participants {
             throw invalidOptions(
                 'type',
                 DEV
-                    ? 'the element is already registered in another layout group; one element belongs to at most one live scope.'
+                    ? 'the element is already registered in another layout group; one element belongs to one live group at a time.'
                     : ''
             )
         }

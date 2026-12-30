@@ -3,7 +3,7 @@
 // L-A11Y-1 (§5.8, §6, §8): the crossfade follower's `inert`, its byte-exact
 // restore on reversal, unmount, abort and dispose, the focus-in-follower rule,
 // and focus ownership across a reorder and a held re-render.
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { clearLayoutFaults, injectLayoutFault } from '../fault'
@@ -592,10 +592,9 @@ describe('§8 focus-in-follower', () => {
             .mocked(console.warn)
             .mock.calls.map(([message]) => String(message))
             .filter((message) =>
-                message.includes('focus is inside the departing element')
+                message.startsWith('[ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER] ')
             )
         expect(warnings).toHaveLength(1)
-        expect(warnings[0]).toContain('§8')
         expect(warnings[0]).toContain('in the same commit')
         // the new lead was registered after the capture and has no B: it
         // appears at A and is reported stale by the fixed §4.4 rule

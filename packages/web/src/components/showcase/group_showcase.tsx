@@ -1,6 +1,6 @@
 'use client'
 
-import { ani, type Timeline } from '@freestylejs/ani-core/next'
+import { ani, type Playback } from '@freestylejs/ani-core'
 import { Cpu, Pause, Play, RotateCcw, Waves, Zap } from 'lucide-react'
 import {
     type CSSProperties,
@@ -56,7 +56,7 @@ function fromFor(index: number, seed: number): Tile {
 }
 
 type Realizer = {
-    play: (seed: number) => Timeline['finished']
+    play: (seed: number) => Playback['finished']
     pause: () => void
     resume: () => void
 }
@@ -144,7 +144,7 @@ export function GroupShowcase() {
             ...(engine === 'waapi' && { engine: ani.browser }),
         })
         list.bind(tiles)
-        let run: Timeline | undefined
+        let run: Playback | undefined
         const play = (seed: number) => {
             list.set((index) => fromFor(index, seed))
             run = list.to(gather)

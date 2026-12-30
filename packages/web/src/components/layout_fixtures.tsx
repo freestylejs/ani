@@ -7,14 +7,14 @@
  * manual clock and check every frame.
  */
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     AnimatePresence,
     LayoutGroup,
     type LayoutGroupProps,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import type { CSSProperties, ReactNode } from 'react'
 
 /** The spring of the presence choreography. */

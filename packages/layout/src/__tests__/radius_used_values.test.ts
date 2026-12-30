@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
 import { type Len, type Measured, readRadius } from '../dom'
 import { type Box, IDENTITY_MAP } from '../geometry'

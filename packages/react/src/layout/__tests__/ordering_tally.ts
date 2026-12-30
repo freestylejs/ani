@@ -2,13 +2,12 @@
 // recording wrapper around the real layout group. It imports no adapter module,
 // so `vi.mock` can build it while the adapter loads.
 
+import type { LayoutDriveHandle, LayoutReport } from '@freestylejs/ani-layout'
 import type {
-    LayoutGroup as CoreLayoutGroup,
-    LayoutDriveHandle,
-    LayoutGroupOptions,
-    LayoutOptions,
-    LayoutReport,
-} from '@freestylejs/ani-layout'
+    EngineGroup,
+    EngineGroupOptions,
+    EngineOptions,
+} from '@freestylejs/ani-layout/adapter'
 
 /* ───────────────────────── instrumentation ───────────────────────── */
 
@@ -33,19 +32,19 @@ export interface Tally {
 export const tallies: Tally[] = []
 
 /**
- * `createLayoutGroup` of the real engine, wrapped so each group counts its
+ * `createEngineGroup` of the real engine, wrapped so each group counts its
  * captures and flushes. The wrapper delegates every call: behaviour is the
  * engine's, only observed.
  */
-export function wrapLayout<T extends { createLayoutGroup: unknown }>(
+export function wrapLayout<T extends { createEngineGroup: unknown }>(
     actual: T
 ): T {
-    const create = actual.createLayoutGroup as (
-        options?: LayoutGroupOptions
-    ) => CoreLayoutGroup
+    const create = actual.createEngineGroup as (
+        options?: EngineGroupOptions
+    ) => EngineGroup
     return {
         ...actual,
-        createLayoutGroup(options?: LayoutGroupOptions): CoreLayoutGroup {
+        createEngineGroup(options?: EngineGroupOptions): EngineGroup {
             const real = create(options)
             const tally: Tally = {
                 captures: 0,
@@ -73,12 +72,12 @@ export function wrapLayout<T extends { createLayoutGroup: unknown }>(
                 tally.open = false
             }
             return {
-                add(element: HTMLElement, layoutOptions?: LayoutOptions) {
+                add(element: HTMLElement, layoutOptions?: EngineOptions) {
                     tally.adds++
                     live('add')
                     return real.add(element, layoutOptions)
                 },
-                set(element: HTMLElement, layoutOptions: LayoutOptions) {
+                set(element: HTMLElement, layoutOptions: EngineOptions) {
                     real.set(element, layoutOptions)
                 },
                 capture() {

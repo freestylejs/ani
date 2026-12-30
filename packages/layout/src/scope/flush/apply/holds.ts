@@ -52,10 +52,18 @@ export function refreshHolds(
     decision: Pick<FlushDecision, 'snapped'>,
     ports: RefreshHoldsPorts
 ): void {
-    const { runtime, heldReads, config, settling, stepper, diagnostics } = ports
+    const snap = ports.runtime.mode === 'snap'
+    if (snap || read.anyHold) refreshLive(snap, entry, read, decision, ports)
+}
+
+function refreshLive(
+    snap: boolean,
+    ...[entry, read, decision, ports]: Parameters<typeof refreshHolds>
+): void {
+    const { heldReads, config, settling, stepper, diagnostics } = ports
     const { list, index } = entry.topology
     const { geometry } = entry.scratch
-    if (runtime.mode === 'snap') {
+    if (snap) {
         for (const p of list) {
             if (!isLiveHold(p.hold)) continue
             diagnostics.diagnose('runtime-disabled', 'snap', {
@@ -322,7 +330,13 @@ export function sampleDisplacements(
         readonly scratch: Pick<FlushEntry['scratch'], 'geometry'>
     },
     read: Pick<FlushReadState, 'anyHold' | 'velocity'>
-) {
+): Map<DriveHold, HoldDisplacement> {
+    return read.anyHold ? displacementsOf(entry, read) : new Map()
+}
+
+function displacementsOf(
+    ...[entry, read]: Parameters<typeof sampleDisplacements>
+): ReturnType<typeof sampleDisplacements> {
     const { list, index } = entry.topology
     const { geometry } = entry.scratch
     /**
@@ -333,32 +347,31 @@ export function sampleDisplacements(
      * t = 0 write instead of being absorbed into their residuals.
      */
     const holdDisplacements = new Map<DriveHold, HoldDisplacement>()
-    if (read.anyHold)
-        for (const p of list) {
-            const { hold } = p
-            const g = geometry[index.get(p)!]
-            if (!isLiveHold(hold) || !g) continue
-            const originX = g.a.x + g.fx * g.a.w
-            const originY = g.a.y + g.fy * g.a.h
-            const drawn = entry.fresh?.rects.get(p) ?? null
-            const measured = drawn
-                ? {
-                      x: drawn.x + g.fx * drawn.w - originX,
-                      y: drawn.y + g.fy * drawn.h - originY,
-                  }
-                : { x: hold.lastHX, y: hold.lastHY }
-            const v = read.velocity.get(p) ?? ZERO_VELOCITY
-            const dh =
-                hold.state === 'held'
-                    ? { x: 0, y: 0 }
-                    : originVelocity(v, g.fx, g.fy)
-            const display =
-                hold.state === 'held'
-                    ? { x: hold.hx - originX, y: hold.hy - originY }
-                    : measured
-            holdDisplacements.set(hold, { presented: measured, dh })
-            hold.lastHX = display.x
-            hold.lastHY = display.y
-        }
+    for (const p of list) {
+        const { hold } = p
+        const g = geometry[index.get(p)!]
+        if (!isLiveHold(hold) || !g) continue
+        const originX = g.a.x + g.fx * g.a.w
+        const originY = g.a.y + g.fy * g.a.h
+        const drawn = entry.fresh?.rects.get(p) ?? null
+        const measured = drawn
+            ? {
+                  x: drawn.x + g.fx * drawn.w - originX,
+                  y: drawn.y + g.fy * drawn.h - originY,
+              }
+            : { x: hold.lastHX, y: hold.lastHY }
+        const v = read.velocity.get(p) ?? ZERO_VELOCITY
+        const dh =
+            hold.state === 'held'
+                ? { x: 0, y: 0 }
+                : originVelocity(v, g.fx, g.fy)
+        const display =
+            hold.state === 'held'
+                ? { x: hold.hx - originX, y: hold.hy - originY }
+                : measured
+        holdDisplacements.set(hold, { presented: measured, dh })
+        hold.lastHX = display.x
+        hold.lastHY = display.y
+    }
     return holdDisplacements
 }

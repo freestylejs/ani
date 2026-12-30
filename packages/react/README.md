@@ -13,8 +13,8 @@ npm install @freestylejs/ani-core @freestylejs/ani-react
 ## Quick start
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { useState } from 'react'
 
 const closed = { opacity: 0.4, translateY: 24 }
@@ -47,7 +47,7 @@ What a hook makes ends with the component, and `StrictMode` sees one of it. On t
 Each hook makes one recognizer and gives it back. It takes the newest options after every render, so handlers see the newest props. An option you leave out keeps the value it had. `ref={pan.attach}` binds it, and unmount cancels a live gesture with the reason `'unmount'`.
 
 ```tsx
-import { useAni } from '@freestylejs/ani-react/next'
+import { useAni } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
 
 const home = { translateX: 0, translateY: 0 }
@@ -73,14 +73,14 @@ export function Draggable() {
 }
 ```
 
-Several recognizers on one element share one `ref` that calls each `attach`. Relations are instances: `useTap({ requireFailureOf: [double] })`. Options, events and reasons are in the [README of `@freestylejs/ani-gesture`](https://www.npmjs.com/package/@freestylejs/ani-gesture) and in [Input lifecycle](https://freestyle-ani.vercel.app/en/docs/gesture/input-lifecycle).
+Several recognizers on one element share one `ref` that calls each `attach`. Relations are instances: `useTap({ requireFailureOf: [double] })`. Options, events and reasons are in the [README of `@freestylejs/ani-gesture`](https://www.npmjs.com/package/@freestylejs/ani-gesture) and in [Input lifecycle](https://ani.freestylejs.dev/en/docs/gesture/input-lifecycle).
 
 ## Layout
 
 An element with `useLayout` moves from where it was to where layout puts it, whenever a render moves it.
 
 ```tsx
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 function Row({ name }: { name: string }) {
@@ -105,8 +105,8 @@ export function List() {
 
 Layout looks at the page as something of it renders: a participant, a `LayoutGroup`, an `AnimatePresence`, or a component that calls `useLayoutTrigger()`. A change that renders none of them is not animated. Call `useLayoutTrigger()` in the component that owns the state, or wrap the change in `useLayoutGroup().update(fn)`.
 
-The guides: [Layout](https://freestyle-ani.vercel.app/en/docs/guides/layout), [Shared elements](https://freestyle-ani.vercel.app/en/docs/guides/layout-shared-elements), [Presence](https://freestyle-ani.vercel.app/en/docs/guides/layout-presence), [Direct manipulation](https://freestyle-ani.vercel.app/en/docs/guides/layout-direct-manipulation).
+The guides: [Layout](https://ani.freestylejs.dev/en/docs/guides/layout), [Shared elements](https://ani.freestylejs.dev/en/docs/guides/layout-shared-elements), [Presence](https://ani.freestylejs.dev/en/docs/guides/layout-presence), [Direct manipulation](https://ani.freestylejs.dev/en/docs/guides/layout-direct-manipulation).
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/react/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/react/use-ani) to read the documentation.

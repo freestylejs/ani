@@ -78,7 +78,7 @@ const interfaceClock = (): AnimationClockInterface => ({
 })
 
 describe('PresencePhaseClock', () => {
-    it('keeps a repeated subscription on the clock the animatable joined', () => {
+    it('takes what is subscribed along to the next clock', () => {
         const a = fakeClock()
         const b = fakeClock()
         const first = animatable()
@@ -86,15 +86,16 @@ describe('PresencePhaseClock', () => {
         const phase = new PresencePhaseClock(a.clock)
 
         phase.subscribe(first)
+        phase.current = a.clock
         phase.current = b.clock
-        phase.subscribe(first)
         phase.subscribe(second)
         phase.unsubscribe(first)
+        phase.unsubscribe(first)
 
-        expect(a.subscribed).toEqual([first, first])
+        expect(a.subscribed).toEqual([first])
         expect(a.unsubscribed).toEqual([first])
-        expect(b.subscribed).toEqual([second])
-        expect(b.unsubscribed).toEqual([])
+        expect(b.subscribed).toEqual([first, second])
+        expect(b.unsubscribed).toEqual([first])
     })
 
     it('ignores an unknown unsubscribe without touching the current clock', () => {

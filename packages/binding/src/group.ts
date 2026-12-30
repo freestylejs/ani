@@ -1,5 +1,6 @@
 import { devKey, devWarn } from '@freestylejs/ani-core/adapter'
-import type { LayoutGroupOptions, SnapReason } from '@freestylejs/ani-layout'
+import type { SnapReason } from '@freestylejs/ani-layout'
+import type { EngineGroupOptions } from '@freestylejs/ani-layout/adapter'
 import { DEV } from './env'
 import {
     createLayoutScope,
@@ -22,7 +23,7 @@ const SCOPE_OPTIONS = [
 /** What a group says of its scope. */
 export type ScopeProps = {
     readonly [K in (typeof SCOPE_OPTIONS)[number]]?:
-        | LayoutGroupOptions[K]
+        | EngineGroupOptions[K]
         | undefined
 }
 
@@ -53,7 +54,7 @@ export class OwnedScope {
         this.scope = createLayoutScope(this.#options(props))
     }
 
-    #options(props: ScopeProps): LayoutGroupOptions {
+    #options(props: ScopeProps): EngineGroupOptions {
         const given: Record<string, unknown> = {}
         for (const name of SCOPE_OPTIONS)
             if (props[name] !== undefined) given[name] = props[name]
@@ -107,7 +108,7 @@ export function warnNested(group: object, props: ScopeProps): void {
     devWarn(
         'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION',
         DEV
-            ? `A nested LayoutGroup joins its outermost group's scope: ${SCOPE_OPTIONS.join(', ')} are read from the outermost group only. Set them there.`
+            ? `A nested LayoutGroup joins the outermost one: ${SCOPE_OPTIONS.join(', ')} are read from that group only. Set them there.`
             : '',
         devKey(group, 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION')
     )

@@ -1,7 +1,7 @@
 import { type AniErrorCode, createAniError } from './ani_error'
 
 /**
- * The error for rejected numeric input, by the errors contract (API.md
+ * The error for rejected numeric input, by the errors contract (docs/reference/errors.mdx
  * "Errors", errors.mdx): a wrong type is a `TypeError`, a value out of range a
  * `RangeError`.
  *

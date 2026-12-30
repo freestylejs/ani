@@ -4,8 +4,8 @@
 // release carries the supplied velocity exactly once; descendants ride one
 // inherited displacement h(t) with their own residuals.
 
-import { timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -13,7 +13,7 @@ import {
     type LayoutDiagnostic,
     type LayoutDriveHandle,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     expectedBox,
     maxDiff,

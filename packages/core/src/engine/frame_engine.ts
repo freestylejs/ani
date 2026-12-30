@@ -102,7 +102,7 @@ export abstract class FrameEngine implements Animatable {
             if (__ANI_DEV__) {
                 devWarn(
                     'ANI_DEV_DISPOSED_USE',
-                    `[FrameEngine] ${this.constructor.name} was used after dispose(): it draws nothing. Own an engine with useTimeline (React) so StrictMode replays keep one instance.`,
+                    `[FrameEngine] ${this.constructor.name} was used after dispose(): it draws nothing. In a component, useAniEngine owns one.`,
                     devKey(this, 'wake')
                 )
             }
@@ -128,6 +128,11 @@ export abstract class FrameEngine implements Animatable {
     protected cancel(id: number): void {
         const i = this.#scheduled.findIndex((entry) => entry.id === id)
         if (i >= 0) this.#scheduled.splice(i, 1)
+    }
+
+    /** @internal The clock let go of it: its next `wake()` subscribes again. */
+    dropped(): void {
+        this.#subscribed = false
     }
 
     #sleep(): void {

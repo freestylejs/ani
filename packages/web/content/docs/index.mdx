@@ -9,7 +9,7 @@ import { BlocksIcon, ShieldCheckIcon, ZapIcon, BoxesIcon, RocketIcon, BookOpenIc
 **Ani** moves things on a web page. You write a motion as a plain value, and a value on the page plays it.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 card.bind(document.createElement("div"));
@@ -28,7 +28,7 @@ A motion with many parts is made of small ones. This is one, drawn on paper:
 And this is the same one in code:
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const start = { translateX: 0, translateY: 0, rotate: 0, skewX: 0 };
 

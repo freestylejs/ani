@@ -4,7 +4,7 @@ import type {
     LayoutScope,
     PresenceContextValue,
 } from '@freestylejs/ani-binding'
-import * as a from '@freestylejs/ani-core'
+import { type Animatable, ani, type Clock } from '@freestylejs/ani-core'
 import { ownedWritesOf } from '@freestylejs/ani-core/adapter'
 import * as layout from '@freestylejs/ani-layout'
 import {
@@ -39,12 +39,8 @@ afterEach(() => {
 })
 
 const motion = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 function strictWrap(ui: ReactElement, strict: boolean): ReactElement {
@@ -582,7 +578,7 @@ async function phaseClockMemoryTrace() {
         return <div ref={presence.ref} />
     }
 
-    function App({ clock, token }: { clock: a.Clock; token: number }) {
+    function App({ clock, token }: { clock: Clock; token: number }) {
         return (
             <LayoutGroup clock={clock}>
                 <PresenceContext.Provider
@@ -601,7 +597,7 @@ async function phaseClockMemoryTrace() {
     try {
         const phaseClock = createPresence.mock.calls[0]?.[2]?.clock
         if (!phaseClock) throw new Error('missing captured presence clock')
-        const animatable: a.Animatable = { update: () => undefined }
+        const animatable: Animatable = { update: () => undefined }
 
         phaseClock.subscribe(animatable)
         await view.rerender(<App clock={second.manual.clock} token={1} />)
@@ -751,6 +747,7 @@ async function phaseReportTrace() {
 
     function Probe() {
         const presence = usePresence(motion, {
+            transition: ani.curve({ duration: 0.1 }),
             clock: clock.manual.clock,
             maxExit: Infinity,
         })
@@ -821,11 +818,10 @@ async function staleEnterStyleTrace() {
     const enteringMotion = {
         ...motion,
         initial: { opacity: 0 },
-        enter: a.ani({
-            to: { opacity: 1 },
-            duration: 0.2,
-            timing: a.timing.linear(),
-        }),
+        enter: ani.to(
+            { opacity: 1 },
+            ani.curve({ duration: 0.2, ease: 'linear' })
+        ),
     }
     let style: ReturnType<typeof usePresence>['style']
 
@@ -1391,11 +1387,17 @@ describe('presence lifecycle characterization', () => {
         })
     })
 
-    it('remembers a phase-clock join until unsubscribe, then uses the new group clock', async () => {
-        // base 4d917f4
+    it('takes a phase-clock subscription along to the new group clock', async () => {
+        // what is subscribed goes along when the phase changes clocks
         expect(await phaseClockMemoryTrace()).toEqual({
-            first: ['subscribe:1', 'subscribe:1', 'unsubscribe:1'],
-            second: ['subscribe:1', 'unsubscribe:1'],
+            first: ['subscribe:1', 'unsubscribe:1'],
+            second: [
+                'subscribe:1',
+                'subscribe:1',
+                'unsubscribe:1',
+                'subscribe:1',
+                'unsubscribe:1',
+            ],
             context: ['register:1'],
         })
     })
@@ -1430,29 +1432,25 @@ describe('presence lifecycle characterization', () => {
     it('deduplicates phase keys, ignores stale exit completion, and reports the current token once', async () => {
         // base 4d917f4
         expect(await phaseReportTrace()).toEqual({
-            exitStarted: ['subscribe:1', 'unsubscribe:2'],
-            sameExit: ['subscribe:1', 'unsubscribe:2'],
+            exitStarted: ['subscribe:1'],
+            sameExit: ['subscribe:1'],
             completed: {
-                clock: ['subscribe:1', 'unsubscribe:2', 'unsubscribe:1'],
+                clock: ['subscribe:1', 'unsubscribe:1'],
                 context: ['register:1', 'reportExit:1:1'],
             },
             staleExit: {
                 clock: [
                     'subscribe:1',
-                    'unsubscribe:2',
                     'unsubscribe:1',
-                    'subscribe:3',
+                    'subscribe:1',
                     'unsubscribe:1',
-                    'subscribe:4',
-                    'unsubscribe:3',
-                    'unsubscribe:4',
                 ],
                 context: ['register:1', 'reportExit:1:1'],
             },
             enterCounts: {
-                beforeSameEnter: 8,
-                afterEnterPhase: 10,
-                afterSameEnter: 10,
+                beforeSameEnter: 4,
+                afterEnterPhase: 5,
+                afterSameEnter: 5,
             },
         })
     })

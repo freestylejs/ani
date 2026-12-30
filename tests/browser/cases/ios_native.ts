@@ -10,13 +10,13 @@ import { frames, nextFrame } from './assert'
 import { microtasks, mountRoot } from './layout_frames'
 
 /**
- * The native backend of the iOS kit's engines (core ARCHITECTURE C-5.7,
- * C-5.8) in a real browser, on a real clock: a command's motion is one set
- * of Web Animations on the document timeline, the composited declarations
- * apart from the main-thread ones, with no frame of the clock while it
- * plays; it keeps going through a busy main thread, turns around without a
- * jump and lands with its final sheet written inline and no animation left.
- * The same beds on a manual clock make no animation at all.
+ * The iOS kit on `ani.browser` in a real browser, on a real clock: from the
+ * frame after a command its motion is Web Animations on the document
+ * timeline, the composited declarations apart from the main-thread ones, with
+ * no frame of the clock while it plays; it keeps going through a busy main
+ * thread, turns around without a jump and lands with its last styles written
+ * inline and no animation left. The same beds on a manual clock make no
+ * animation at all.
  */
 
 const COMPOSITED = new Set([
@@ -117,6 +117,11 @@ export async function FolderNative(): Promise<string> {
                 view.host
                     .querySelector<HTMLButtonElement>('[data-folder-open]')!
                     .click()
+            )
+            await until(
+                () => surface.getAnimations().length > 0,
+                1000,
+                'Folder open run'
             )
             const groups = split(surface, 'Folder surface')
             const names = groups.flat()
@@ -371,7 +376,7 @@ export async function ManualClockInline(): Promise<string> {
             if (live(view.host).length !== 0)
                 throw new Error('a manual clock made a native run')
         }
-        return 'a manual clock draws the same sheet frame by frame, with no animation'
+        return 'a manual clock draws the same values frame by frame, with no animation'
     } finally {
         view.dispose()
         mc.clock.dispose()

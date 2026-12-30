@@ -3,12 +3,12 @@ title: useAniList
 description: One value for each element of a list, in Solid.
 ---
 
-`useAniList(initial, options)` makes an `ani.list`, owned by the component. It has an item for each element that is given its `ref`.
+`useAniList(initial, options)` makes an [`ani.list`](/en/docs/core-api/list), owned by the component. It has an item for each element that is given its `ref`.
 
 ### Example
 
-```tsx
-import { ani } from "@freestylejs/ani-core/next";
+```tsx smoke
+import { ani } from "@freestylejs/ani-core";
 import { useAniList } from "@freestylejs/ani-solid";
 import { createSignal, For } from "solid-js";
 
@@ -17,7 +17,7 @@ const shown = { opacity: 1, translateY: 0 };
 
 export function List() {
   const [items, setItems] = createSignal(["a", "b", "c"]);
-  const rows = useAniList(hidden, { to: ani.stagger(shown, 0.03) });
+  const rows = useAniList(hidden, { to: ani.stagger(shown, 0.05) });
 
   return (
     <>
@@ -44,6 +44,7 @@ export function List() {
 -   **Late rows** go where the others were sent, by the same way, each in its turn among those that came with it.
 -   **A goal an item.** `to` may be a function of the index. Only the items it says something else of are sent.
 -   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element.
+-   **A start an item.** `initial` may be a function of the index too.
 
 ```tsx
 import { useAniList } from "@freestylejs/ani-solid";
@@ -71,7 +72,10 @@ export function Tabs() {
 }
 ```
 
+Everything of `ani.list` is there: `rows.to(motion)` sends all of them from an event, `rows.at(2).to(goal)` one. For elements that change places, use [layout](/en/docs/solid/layout).
+
 ### Related
 
 -   [`useAni`](/en/docs/solid/use-ani) - One value.
+-   [`stagger`](/en/docs/core-api/stagger) - Each a little after the one before.
 -   [Reference](/en/docs/reference/solid) - Every name and signature.

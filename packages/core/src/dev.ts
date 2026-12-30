@@ -48,11 +48,7 @@ export function devWarn(
 
 const propertyOwners = new WeakMap<object, Map<string, WeakRef<object>>>()
 
-/**
- * Dev check for `ANI_DEV_CONFLICTING_WRITERS`: records `writer` as the owner
- * of `property` on `target` and warns once per target + property when a
- * different writer writes the same declaration.
- */
+/** What `writer` wrote on `target` is anyone's again. */
 export function releaseWriter(target: object, writer: object): void {
     const owners = propertyOwners.get(target)
     if (owners === undefined) return
@@ -63,6 +59,11 @@ export function releaseWriter(target: object, writer: object): void {
     if (owners.size === 0) propertyOwners.delete(target)
 }
 
+/**
+ * Dev check for `ANI_DEV_CONFLICTING_WRITERS`: records `writer` as the owner
+ * of `property` on `target` and warns once per target + property when a
+ * different writer writes the same declaration.
+ */
 export function noteWriter(
     target: object,
     writer: object,
@@ -85,7 +86,7 @@ export function noteWriter(
     if (owner === writer) return
     devWarn(
         'ANI_DEV_CONFLICTING_WRITERS',
-        `[Styles] "${property}" of one element is written by more than one binding; the write of the frame's last writer wins.`,
+        `"${property}" of one element is written by more than one binding: the last write of a frame wins. Move the keys into one value, or bind the second value to an element inside.`,
         devKey(target, property)
     )
 }

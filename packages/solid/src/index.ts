@@ -2,6 +2,7 @@ export type { Said } from './reading'
 export {
     type AniElement,
     type AniItems,
+    type AniParts,
     type ElementRef,
     type ItemIndex,
     type UseAniListOptions,

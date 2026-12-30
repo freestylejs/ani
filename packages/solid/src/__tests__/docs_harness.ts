@@ -1,6 +1,6 @@
 /** Solid examples of the docs, run as published: compiled by Solid's own compiler, rendered by Solid. */
 import * as core from '@freestylejs/ani-core'
-import * as next from '@freestylejs/ani-core/next'
+import * as engine from '@freestylejs/ani-core/engine'
 import * as gestures from '@freestylejs/ani-gesture'
 import * as web from '@solidjs/web'
 import * as solid from 'solid-js'
@@ -18,7 +18,7 @@ import * as layout from '../layout'
 
 const MODULES: Record<string, unknown> = {
     '@freestylejs/ani-core': core,
-    '@freestylejs/ani-core/next': next,
+    '@freestylejs/ani-core/engine': engine,
     '@freestylejs/ani-gesture': gestures,
     '@freestylejs/ani-solid': ani,
     '@freestylejs/ani-solid/gesture': gesture,
@@ -34,9 +34,13 @@ export interface Mounted {
     dispose(): void
 }
 
-/** The components of a Solid fence that no other one renders, each rendered into its own container. */
+/**
+ * The components of a Solid fence that no other one renders, each rendered into its own container, with sample props
+ * by their types or the ones given.
+ */
 export async function mountSolidFence(
-    fence: ExtractedFence
+    fence: ExtractedFence,
+    props?: Record<string, unknown>
 ): Promise<Mounted[]> {
     const where = `${fence.filePath}:${fence.codeLine}`
     const { all, roots } = componentsOf(fence.rawCode)
@@ -70,7 +74,7 @@ export async function mountSolidFence(
             () =>
                 solid.createComponent(
                     components[name]!,
-                    samplePropsOf(fence.rawCode, name)
+                    props ?? samplePropsOf(fence.rawCode, name)
                 ),
             container
         )

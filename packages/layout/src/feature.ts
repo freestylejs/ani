@@ -1,4 +1,4 @@
-import type { ReducedMotionPolicy } from '@freestylejs/ani-core'
+import type { ReducedMotion } from '@freestylejs/ani-core'
 
 export function hasDOM(): boolean {
     return typeof document !== 'undefined' && typeof Element !== 'undefined'
@@ -125,7 +125,7 @@ export type ReducedLayoutMotion = 'none' | 'clamp' | 'skip'
 
 export function reducedLayoutMotion(
     clock: { readonly reducedMotion?: boolean } | undefined,
-    policy: ReducedMotionPolicy | undefined
+    policy: ReducedMotion | undefined
 ): ReducedLayoutMotion {
     if (policy === 'ignore') return 'none'
     const reduced =

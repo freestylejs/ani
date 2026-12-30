@@ -32,7 +32,12 @@ export class TimeBase {
     #lagThreshold = DEFAULT_LAG_THRESHOLD
     // Latest ordinary frame gap: what a suspension advances by.
     #ordinaryFrame = DEFAULT_FRAME
+    // The most a start gives away: a frame. The gap from an idle clock's start
+    // to its first frame is a part of one, and never makes it less.
+    #startLimit = DEFAULT_FRAME
     #lastTimestamp = 0
+    // Whether that was a frame, and not an idle clock that started between two.
+    #sinceFrame = false
     // The frame being run (valid while `ticking`): its timestamp and its time
     // scale, so `startDelta` measures with the scale `dt` was computed with.
     #frameTimestamp = 0
@@ -68,20 +73,24 @@ export class TimeBase {
      * every field is validated first, and an invalid one throws and changes
      * nothing.
      */
-    public configure(timing: ClockTimingOptions): void {
-        const lag =
-            timing.lagThreshold === undefined
-                ? this.#lagThreshold
-                : assertPositive('lagThreshold', timing.lagThreshold)
-        const max =
-            timing.maxDeltaTime === undefined
-                ? this.#maxDeltaTime
-                : assertPositive('maxDeltaTime', timing.maxDeltaTime)
+    public configure({
+        lagThreshold = this.#lagThreshold,
+        maxDeltaTime = this.#maxDeltaTime,
+    }: ClockTimingOptions): void {
+        const lag = assertPositive(
+            __ANI_DEV__ ? 'lagThreshold' : '',
+            lagThreshold
+        )
+        this.#maxDeltaTime = assertPositive(
+            __ANI_DEV__ ? 'maxDeltaTime' : '',
+            maxDeltaTime
+        )
         this.#lagThreshold = lag
-        this.#maxDeltaTime = max
     }
 
     public restart(now: number): void {
+        // started again at the instant of a frame, the gap to the next is whole
+        if (now !== this.#lastTimestamp) this.#sinceFrame = false
         this.#lastTimestamp = now
     }
 
@@ -93,8 +102,11 @@ export class TimeBase {
         this.#frameScale = scale
         if (!suspended && elapsed > 0 && elapsed <= ORDINARY_FRAME_LIMIT) {
             this.#ordinaryFrame = elapsed
+            if (this.#sinceFrame || elapsed > this.#startLimit)
+                this.#startLimit = elapsed
         }
         this.#lastTimestamp = timestamp
+        this.#sinceFrame = true
         return dt
     }
 
@@ -113,7 +125,7 @@ export class TimeBase {
         const seconds =
             ((ticking ? this.#frameTimestamp : this.#now()) - origin) / 1000
         if (!(seconds > 0)) return 0
-        const delta = Math.min(seconds, this.#ordinaryFrame, this.#maxDeltaTime)
+        const delta = Math.min(seconds, this.#startLimit, this.#maxDeltaTime)
         return delta * (ticking ? this.#frameScale : this.#scale)
     }
 
@@ -122,6 +134,7 @@ export class TimeBase {
         this.#maxDeltaTime = Infinity
         this.#lagThreshold = DEFAULT_LAG_THRESHOLD
         this.#ordinaryFrame = DEFAULT_FRAME
+        this.#startLimit = DEFAULT_FRAME
     }
 
     /**

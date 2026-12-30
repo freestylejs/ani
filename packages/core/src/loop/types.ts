@@ -9,6 +9,11 @@ export interface Animatable {
     update(dt: number): void
     /** Commit phase: write the results of this frame. */
     commit?(): void
+    /**
+     * The clock let go of it by itself: the clock was disposed, or the
+     * animatable threw in three frames in a row. It may subscribe again.
+     */
+    dropped?(): void
 }
 
 /**
@@ -158,7 +163,7 @@ export type Clock = AnimationClockInterface & {
      * frame, capped by `maxDeltaTime` and scaled by `timeScale` like `dt`.
      * A main-thread block between the origin and the frame therefore delays
      * the motion by the block instead of skipping it. `0` when `origin` is at
-     * or after that instant; a non-finite `origin` throws a `TypeError`.
+     * or after that instant; a non-finite `origin` throws a `RangeError`.
      */
     startDelta(origin: number): number
     /**

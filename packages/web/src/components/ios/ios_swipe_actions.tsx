@@ -1,7 +1,7 @@
 'use client'
 
+import { useAniEngine } from '@freestylejs/ani-react'
 import { usePan } from '@freestylejs/ani-react/gesture'
-import { useAniEngine } from '@freestylejs/ani-react/next'
 import {
     type KeyboardEvent,
     type ReactNode,

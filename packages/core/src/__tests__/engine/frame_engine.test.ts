@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type ChannelMotion, channel, FrameEngine, JUMP } from '~/index'
+import { type ChannelMotion, channel, FrameEngine, JUMP } from '~/engine'
 import { createManualClock } from '~/testing'
 
 /**
@@ -78,6 +78,38 @@ describe('subscribes only while something moves (C-5.1)', () => {
         expect(box.steps).toHaveLength(2)
         expect(box.drawn).toHaveLength(2)
         expect(box.drawn[1]).toBe(box.x.valueAt(box.steps[1]!))
+    })
+})
+
+describe('a clock that lets go of it (C-2.2)', () => {
+    it('a command after clock.dispose() draws again', () => {
+        const m = createManualClock()
+        const box = new Box(m.clock)
+        box.moveTo(100)
+        m.frames(3)
+        m.clock.dispose()
+        expect(m.clock.size).toBe(0)
+        box.moveTo(50)
+        m.frames(120)
+        expect(box.drawn.at(-1)).toBe(50)
+        expect(m.clock.size).toBe(0)
+    })
+
+    it('so does one after three frames that threw', () => {
+        const onError = vi.fn()
+        const m = createManualClock({ onError })
+        const box = new Box(m.clock)
+        const drawn = vi.spyOn(box.drawn, 'push').mockImplementation(() => {
+            throw new Error('broken')
+        })
+        box.moveTo(100)
+        m.frames(5)
+        expect(onError).toHaveBeenCalledTimes(4)
+        expect(m.clock.size).toBe(0)
+        drawn.mockRestore()
+        box.moveTo(50)
+        m.frames(120)
+        expect(box.drawn.at(-1)).toBe(50)
     })
 })
 
@@ -219,7 +251,7 @@ describe('dispose stops for good (C-5.6)', () => {
         expect(box.drawn.length).toBe(drawn)
     })
 
-    it('a wake after dispose does nothing and warns once, naming useTimeline (development)', () => {
+    it('a wake after dispose does nothing and warns once, naming useAniEngine (development)', () => {
         const warn = vi
             .spyOn(console, 'warn')
             .mockImplementation(() => undefined)
@@ -233,6 +265,6 @@ describe('dispose stops for good (C-5.6)', () => {
             String(args[0]).includes('ANI_DEV_DISPOSED_USE')
         )
         expect(calls).toHaveLength(1)
-        expect(String(calls[0]![0])).toContain('useTimeline')
+        expect(String(calls[0]![0])).toContain('useAniEngine')
     })
 })

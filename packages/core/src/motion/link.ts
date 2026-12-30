@@ -3,9 +3,10 @@
  * where it goes, how it looks, and which elements show it. A binding says it
  * again whenever its state may have changed; only what differs does anything.
  */
+import { sheetOf } from '~/style/keys'
 import { firstOf } from './aims'
 import { type Core, wayOf } from './core'
-import type { Painter, Render, Style, Target } from './look'
+import type { Drawing, Painter, Render, Target } from './look'
 import { Answers, answered, isFields, Node, same } from './node'
 import { type Item, itemOf, type Shape } from './shape'
 
@@ -46,7 +47,7 @@ export interface ComponentLink {
     /** Whether functions answered where it went last: they may say something else the next time. */
     readonly asks: boolean
     /** The style an element starts with. */
-    style(index?: number, name?: string): Style
+    style(index?: number, name?: string): Drawing
     /** An element shows an item from now on. Returns what undoes it. */
     attach(target: Target, index?: number, name?: string): () => void
     /** Draws everything once more. */
@@ -65,7 +66,7 @@ export interface Asked {
 const NOWHERE: Asked = { goal: undefined, answers: undefined, count: 0 }
 
 const NO_FACES: readonly Face[] = []
-const NOTHING: Style = /*@__PURE__*/ Object.freeze({})
+const NOTHING: Drawing = /*@__PURE__*/ Object.freeze({})
 
 /** Whether the items `only` names stand where `asked` says and nothing holds them: most components start like that. */
 function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
@@ -104,8 +105,9 @@ function standsAt(core: Core, { goal, answers }: Asked, only: number): boolean {
 }
 
 /** What an item looks like: as `render` says, or each key as the style of its name. */
-export function lookOf(item: Item, render: Drawer, index: number): Style {
-    if (render !== null) return Object.freeze({ ...render(item.value, index) })
+export function lookOf(item: Item, render: Drawer, index: number): Drawing {
+    if (render !== null)
+        return Object.freeze(sheetOf(render(item.value, index)))
     const { shape } = item
     // it is only drawn by its parts
     if (shape.unstyled !== undefined) return NOTHING
@@ -120,7 +122,7 @@ export const styleOf = (
     initial: unknown,
     render: Drawer,
     index: number
-): Style => lookOf(startOf(initial, index), render, index)
+): Drawing => lookOf(startOf(initial, index), render, index)
 
 /** How one element of an item is drawn: by the part `name`, or by the value's own. */
 interface Face {
@@ -128,7 +130,7 @@ interface Face {
     /** One function an element binds with, whatever the component gives by then; `null`: a style a key. */
     drawer: Drawer
     /** The styles elements start with. */
-    starts: Style[] | null
+    starts: Drawing[] | null
 }
 
 /** What a component gives to draw a face. */
@@ -301,7 +303,7 @@ export class Link implements ComponentLink {
     }
 
     /** The style an element starts with, before the value draws it: also what a server sends. */
-    style(index = 0, name?: string): Style {
+    style(index = 0, name?: string): Drawing {
         const { core } = this
         const face = this.face(name)
         const { drawer, starts } = face

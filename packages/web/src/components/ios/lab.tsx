@@ -1,7 +1,7 @@
 'use client'
 
 import { type Clock, createClock } from '@freestylejs/ani-core'
-import { useAniEngine } from '@freestylejs/ani-react/next'
+import { useAniEngine } from '@freestylejs/ani-react'
 import { type ReactNode, useState } from 'react'
 import {
     IosAppFolder,
@@ -63,7 +63,7 @@ export const IOS_EXAMPLES = [
         id: 'notifications-stack',
         name: 'Notifications',
         subtitle: 'Less noise. More space.',
-        mode: 'Spring channels · per card',
+        mode: 'Springs · one value a card',
         light: false,
         version: '2f1131661fe3',
         hint: 'Tap the stack to fan it out. Swipe a card left: slowly to rest on Options and Clear, far or fast to clear it. Swipe the collapsed stack to clear it whole. New notification drops one in; × clears all, then restore.',
@@ -135,7 +135,7 @@ export const IOS_EXAMPLES = [
         id: 'dynamic-island',
         name: 'Dynamic Island',
         subtitle: 'One shape, many lives.',
-        mode: 'Spring channels · continuous shape',
+        mode: 'Springs · continuous shape',
         light: false,
         version: null,
         hint: 'Pick a Live Activity and switch before the morph settles. Press the island: it swells under your finger. Tap Now Playing to expand it, or hold it (it opens even if you lift early); Escape or a press outside collapses it. Timer + Music splits off a capsule; hold the capsule to open the music.',

@@ -20,7 +20,7 @@ import { fail, report, SET } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
-import { Painter, type Render, type Style, type Target } from './look'
+import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
@@ -303,6 +303,7 @@ export class Core {
                     : this.doing(aims)
             if (doing !== null) {
                 spare = aims.clear()
+                this.tick()
                 return doing
             }
             this.open()
@@ -373,7 +374,7 @@ export class Core {
         for (let at = 0; at < size; at++) {
             const item = aims.items[at]!
             const key = aims.keys[at]!
-            item.changed = true
+            item.changed = 1
             for (let part = 0; part < key.size; part++, lanes++) {
                 const lane = item.lanes[key.first + part]!
                 start(lane, lane, aims, at, part, pace)
@@ -491,7 +492,7 @@ export class Core {
         run.at = at
         run.left = 0
         for (const item of this.itemsOf(run)) {
-            item.changed = true
+            item.changed = 1
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 if (moved) item.block[lane.slot] = lane.value(at)
@@ -510,7 +511,7 @@ export class Core {
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 turn(item, lane, false)
-                item.changed = true
+                item.changed = 1
                 this.touch(item)
                 lane.hold(item.block[lane.slot]!, 0)
                 lane.run = null
@@ -549,7 +550,7 @@ export class Core {
         for (let i = from; i < until; i++) {
             const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
-            item.changed = true
+            item.changed = 2
             for (const name in own) {
                 if (own[name] === undefined) continue
                 const key = item.shape.byName.get(name)!
@@ -689,6 +690,11 @@ export class Core {
         else this.clock.unsubscribe(this as Animatable)
     }
 
+    /** The clock let go of it: what is sent somewhere next goes back on it. */
+    dropped(): void {
+        this.ticking = false
+    }
+
     update(seconds: number): void {
         const { origin } = this
         this.origin = null
@@ -818,6 +824,8 @@ export class Core {
 
     private redo(item: Item): void {
         item.dirty = false
+        // one that was touched before it moved like another is drawn with that one
+        if (item.lead !== null) return this.touch(item.lead)
         if (this.stage !== null) {
             // what moves is the engine's to draw
             if (item.moving > 0) return
@@ -827,7 +835,7 @@ export class Core {
     }
 
     /** Draws an item, and those that move exactly like it. */
-    protected show(item: Item): void {
+    show(item: Item): void {
         const { twins, painters } = item
         if (twins === null && painters.length === 1) {
             const painter = painters[0]!
@@ -842,7 +850,7 @@ export class Core {
         }
         let first: Painter | null = null
         let render: Render | null = null
-        let style: Style | null = null
+        let style: Given | null = null
         for (let i = -1; i < (twins?.length ?? 0); i++) {
             const own = i < 0 ? painters : twins![i]!.painters
             for (let k = 0; k < own.length; k++) {
@@ -985,7 +993,7 @@ export class Core {
             painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
         if (this.stage === null) return
-        item.changed = true
+        item.changed = 1
         this.draw()
     }
 
@@ -997,7 +1005,7 @@ export class Core {
             this.sync()
             this.show(item.lead ?? item)
             this.stage.land(item.lead ?? item)
-            item.changed = true
+            item.changed = 1
         }
         item.painters =
             item.painters.length === 1
@@ -1007,12 +1015,19 @@ export class Core {
         painter.release()
     }
 
+    /** Its elements show what it last drew, whatever was written there since. */
+    again(): void {
+        for (const { painters, shape } of this.items)
+            for (const painter of painters) painter.again(shape)
+    }
+
     /** Draws everything once more. No value changed, so nobody is told. */
     redraw(): void {
         if (this.disposed) return
         this.sync()
         for (const item of this.items) {
-            item.changed = true
+            // one that was just sent somewhere is on its way all the same
+            item.changed ||= 2
             const from = item.lead ?? item
             const { snapshot } = from
             this.touch(from)
@@ -1042,14 +1057,19 @@ export class Core {
         this.runs = NO_RUNS
         this.over = 0
         this.tick()
-        for (const item of this.items) {
-            for (const lane of item.lanes) {
-                if (lane.run !== null) lane.run.cut = true
-                lane.moving = false
+        const { items } = this
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i]!
+            const { lanes, painters } = item
+            for (let j = 0; j < lanes.length; j++) {
+                const lane = lanes[j]!
+                const { run } = lane
+                if (run !== null) run.cut = true
+                if (lane.moving) lane.moving = false
             }
             item.moving = 0
-            for (const painter of item.painters) painter.release()
-            item.painters = []
+            if (__ANI_DEV__) for (const painter of painters) painter.release()
+            item.painters = NO_PAINTERS
         }
         this.movers = NO_ITEMS
         this.touched = null

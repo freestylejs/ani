@@ -8,7 +8,7 @@ A **timeline** is what `to` and `timeline` of a [value](/en/docs/core-api/value)
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 card.bind(element);
@@ -40,7 +40,7 @@ The same time of a timeline is always the same picture, whether it was played, s
 `scrub(progress)` moves the time by a number from 0 to 1 in place of the clock: a scroll position, a finger. The function is asked once at once, and then at the start of every frame.
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const hero = document.querySelector<HTMLElement>(".hero")!;
 const title = ani.value({ opacity: 0, translateY: 40 });
@@ -63,7 +63,7 @@ const reveal = title.scrub({ opacity: 1, translateY: 0 }, () => window.scrollY /
 A key belongs to one timeline: the last that took it. The one that lost a key is **interrupted**. Its other keys still go to their end.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ translateX: 0, opacity: 0 });
 

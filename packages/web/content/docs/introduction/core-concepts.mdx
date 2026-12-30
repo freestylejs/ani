@@ -12,7 +12,7 @@ Ani has three nouns. Everything else follows from them.
 | **Timeline** | One passage of a definition through a value. | [`to`, `timeline` and `scrub`](/en/docs/core-api/timeline) of a value |
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 // a definition
 const enter = ani.sequence([
@@ -38,7 +38,7 @@ A definition is a plain value, like a number or a string. It is checked and copi
 Definitions nest. [`ani.sequence`](/en/docs/core-api/sequence), [`ani.parallel`](/en/docs/core-api/parallel), [`ani.stagger`](/en/docs/core-api/stagger) and [`ani.loop`](/en/docs/core-api/loop) take motions and are motions. A definition with a parameter is an ordinary function:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const pop = (scale: number) =>
   ani.sequence([ani.to({ scale }, ani.curve({ duration: 0.1 })), ani.to({ scale: 1 })]);
@@ -52,7 +52,7 @@ badge.to(ani.loop(pop(1.2), 2));
 Wherever a motion is expected, you can write the values to go to: `{ opacity: 1 }` is `ani.to({ opacity: 1 })`. So a state is an object with a name, and going there is one call:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const POSES = {
   closed: { opacity: 0, translateY: 24 },
@@ -70,7 +70,7 @@ A value starts from the numbers you give it. It can be sent somewhere else at an
 A key is the style of its name: `opacity`, `borderRadius`, or a transform function such as `translateX`, `scale` and `rotate`. For anything else, bind with a function that returns CSS:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const door = ani.value({ open: 0 });
 door.bind(document.createElement("div"), ({ open }) => ({
@@ -86,7 +86,7 @@ door.to({ open: 1 });
 **Ownership.** A key belongs to one timeline: the last that took it. The timeline that lost a key is `'interrupted'`, and its other keys go on to their end.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 
@@ -128,7 +128,7 @@ When the user asks for reduced motion, a value goes to the end of its motion at 
 The numbers you start from decide what a value accepts. A key it does not have, or a motion of another shape, is a type error.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0 });
 card.to({ opacity: 1 });

@@ -8,7 +8,7 @@ description: ani.value holds numbers that move, their speeds, and what draws the
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value(
   { opacity: 0, translateY: 24 },
@@ -34,7 +34,7 @@ card.to({ opacity: 1, translateY: 0 });
 `target` is where the value is going. Add to it, and quick presses add up:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const list = document.querySelector<HTMLElement>(".list")!;
 const page = ani.value({ translateY: 0 });
@@ -53,7 +53,7 @@ window.addEventListener("keydown", (event) => {
 `set` puts the value in place, at rest. `velocity`, in units per second, is the speed it leaves with, in place of the one it has. Together they are a drag and its release:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { Pan } from "@freestylejs/ani-gesture";
 
 const element = document.querySelector<HTMLElement>(".card")!;
@@ -82,15 +82,17 @@ A release goes on from the instant of the last `set`, so the first frame after i
 | `translate`, `translateX`, `translateY`, `translateZ` | pixels, in `transform` |
 | `scale`, `scaleX`, `scaleY`, `scaleZ` | a number, in `transform` |
 | `rotate`, `rotateX`, `rotateY`, `rotateZ`, `skew`, `skewX`, `skewY` | degrees, in `transform` |
-| `width`, `height`, `top`, `right`, `bottom`, `left`, `margin`, `padding` and their sides, `borderWidth`, `borderRadius` | pixels |
-| any other, like `opacity`, `zIndex` or `--progress` | the number as it is |
+| what CSS counts without a unit: `opacity`, `zIndex`, `lineHeight`, `fontWeight`, `flexGrow`, `order` and the like, the same names as in React, and `--progress` or any custom property | the number as it is |
+| any other style, like `width`, `gap`, `fontSize`, `letterSpacing` or `borderRadius` | pixels |
 
-Transform functions are joined in the order of the keys. A style with another unit, or a color, starts from [`ani.length` or `ani.color`](/en/docs/core-api/text).
+Transform functions are joined in the order of the keys. What CSS takes no fraction of, like `zIndex`, is written as the nearest integer. A style with another unit, or a color, starts from [`ani.length` or `ani.color`](/en/docs/core-api/text).
 
-**With a function, you say the styles.** It gets the values and returns CSS as you would write it on `element.style`, units included. A key can then be any number you like, and one value can draw several elements:
+**A key that is no style does not compile here.** `ani.value({ progress: 0 }).bind(element)` is an error of the types that names `progress`, since nothing would show. Say how to draw it:
+
+**With a function, you say the styles.** It gets the values and returns CSS. A number means what it means as a key, so `{ width: 8 }` is 8 pixels, and any other unit is written out. A name that CSS does not have, like `translateX` or a slip, does not compile: write `transform`. A key can then be any number you like, and one value can draw several elements:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const knob = document.createElement("div");
 const track = document.createElement("div");
@@ -103,12 +105,22 @@ slider.bind(track, ({ at }) => ({ "--progress": at, opacity: 0.4 + 0.6 * at }));
 slider.to({ at: 1 });
 ```
 
+The types know the names written in the function. One made as it runs (`{ [name]: 1 }`) is not checked.
+
 A style the function no longer returns goes back to the page. When something it reads elsewhere changed, like a width after a resize, call `slider.redraw()`.
+
+**The names of Motion** are the names of CSS here:
+
+| In Motion | In Ani |
+| :--- | :--- |
+| `x`, `y`, `z` | `translateX`, `translateY`, `translateZ` |
+| `rotate`, `scale`, `skewX`, `opacity` and any CSS | the same |
+| `originX`, `originY` | `transformOrigin`, from a function |
 
 **Anything that is not a style** is drawn from `onUpdate`: text, an SVG attribute, a canvas.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const count = ani.value({ n: 0 });
 const output = document.createElement("output");
@@ -141,13 +153,13 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | :--- | :--- |
 | `to(goal, how?)` | Goes there. The same as `timeline(goal, how).play()`. |
 | `timeline(motion, how?)` | The same motion as a [timeline](/en/docs/core-api/timeline) that does not play yet. |
-| `scrub(motion, progress)` | [Follows an input](/en/docs/core-api/timeline#follow-an-input) from 0 to 1 in place of the clock. |
+| `scrub(motion, progress)` | [Follows an input](/en/docs/core-api/timeline#follow-an-input) from 0 to 1 in place of the clock. Not there with `ani.browser`. |
 | `set(values)` | Is there, at once and at rest. |
 | `stop()` | Everything stays where it is. |
 | `value`, `velocity` | The numbers now, and their speeds per second. |
 | `target` | Where each key ends up. |
 | `status` | `'PLAYING'` while anything moves, otherwise `'IDLE'`. |
-| `bind(element, render?)` | Draws an element. Returns what undoes it. |
+| `bind(element, render?)` | Draws an element. Returns what undoes it. `render` is needed where a key is no style. |
 | `redraw()` | Draws once more. |
 | `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. |
 | `dispose()`, `disposed` | Stops for good and lets go of elements and listeners. |

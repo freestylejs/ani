@@ -1,17 +1,18 @@
 import {
     type AniElement,
     type AniItems,
+    type AniParts,
     useAni,
     useAniList,
     useAniValue,
-} from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     useLayoutGroup,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { act, createElement as h, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -110,7 +111,7 @@ function Page({ state, clock, handles }: PageProps): ReactNode {
         clock,
         count: state.count,
         ...(drawOf(state.tint) as object),
-    }) as unknown as AniItems<'dot'>
+    }) as unknown as AniItems & AniParts<'dot'>
     handles.list = rows as never
     return h(
         LayoutGroup,

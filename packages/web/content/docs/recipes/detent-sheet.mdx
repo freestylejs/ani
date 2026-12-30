@@ -10,9 +10,9 @@ The sheet rests at one of two heights, its detents. Which one is a state of the 
 When the finger lifts, `snapTarget` picks the detent nearest to where the release would stop. `group.update` changes the class, and `release` follows in the same task: the sheet goes on from where it is drawn, as fast as the finger moved, to the place the page now has for it. A tap and a touch the browser took give the sheet back.
 
 ```ts title="detent-sheet.ts" recipe
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan, snapTarget } from '@freestylejs/ani-gesture'
-import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup, type LayoutDriveHandle } from '@freestylejs/ani-layout'
 
 const sheet = document.querySelector<HTMLElement>('#sheet')!
 const grabber = document.querySelector<HTMLElement>('#grabber')!

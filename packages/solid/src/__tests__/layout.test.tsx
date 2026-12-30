@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
-// The tests of `@freestylejs/ani-react/next/layout`, for Solid.
-import { ani } from '@freestylejs/ani-core/next'
-import type { LayoutGroupOptions, LayoutOptions } from '@freestylejs/ani-layout'
+// The tests of `@freestylejs/ani-react/layout`, for Solid.
+import { ani } from '@freestylejs/ani-core'
+import type {
+    EngineGroupOptions,
+    EngineOptions,
+} from '@freestylejs/ani-layout/adapter'
 import { createSignal } from 'solid-js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
@@ -18,14 +21,15 @@ import { act, hearsNothing, mount } from './helpers'
 const engine = vi.hoisted(() => ({
     added: [] as unknown[],
 }))
-vi.mock('@freestylejs/ani-layout', async (original) => {
-    const actual = await original<typeof import('@freestylejs/ani-layout')>()
+vi.mock('@freestylejs/ani-layout/adapter', async (original) => {
+    const actual =
+        await original<typeof import('@freestylejs/ani-layout/adapter')>()
     return {
         ...actual,
-        createLayoutGroup(options: LayoutGroupOptions = {}) {
-            const group = actual.createLayoutGroup(options)
+        createEngineGroup(options: EngineGroupOptions = {}) {
+            const group = actual.createEngineGroup(options)
             const { add } = group
-            group.add = (element: HTMLElement, own?: LayoutOptions) => {
+            group.add = (element: HTMLElement, own?: EngineOptions) => {
                 engine.added.push(own?.motion)
                 return add(element, own)
             }
@@ -103,6 +107,10 @@ describe('usePresence', () => {
         expect(el.textContent).toBe('b')
         await turn(5)
         expect(el.style.opacity).toBe('0.8')
+        await turn(6)
+        // in again, and as the page says again
+        expect(el.style.opacity).toBe('')
+        expect(el.style.transform).toBe('')
         await view.rerender({ shown: null })
         await turn(11)
         expect(toast()).toBeNull()

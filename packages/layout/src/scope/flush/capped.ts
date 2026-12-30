@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { DEV } from '../../env'
 import type { SnapReason } from '../../plan'
 import type { Realizer } from '../../realize/raf'
@@ -60,7 +61,9 @@ export function cappedFlush(
         ports.warn(
             'ANI_DEV_LAYOUT_PARTICIPANT_CAP',
             ports.diagnostics.subject,
-            `more than ${ports.config.maxParticipants} connected participants; the change snaps without a read. Raise maxParticipants or narrow the scope.`
+            WARNINGS.ANI_DEV_LAYOUT_PARTICIPANT_CAP(
+                ports.config.maxParticipants
+            )
         )
     }
     const snapped = list.map((p) => ({

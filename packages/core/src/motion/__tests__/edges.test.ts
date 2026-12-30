@@ -1,6 +1,6 @@
 /** What an application may do to a motion that nobody would write on purpose, and what the browser does to one. */
 import { describe, expect, it, vi } from 'vitest'
-import { ani } from '..'
+import { ani, type Motion, type Style } from '..'
 import {
     bench,
     box,
@@ -24,19 +24,19 @@ describe('functions of the application', () => {
         const b = bench()
         const element = box()
         const value = ani.value(
-            { color: ani.color('#000'), x: 0 },
+            { color: ani.color('#000'), opacity: 0 },
             { clock: b.clock }
         )
         const told = vi.fn()
         value.bind(element)
         value.onUpdate(told)
         const ease = (p: number) => Math.sqrt(p - 0.5)
-        const run = value.to({ color: '#fff', x: 1 }, curve({ ease }))
+        const run = value.to({ color: '#fff', opacity: 1 }, curve({ ease }))
         b.run(0.1)
-        near(value.value.x, 0.2, 1e-9)
-        value.to({ x: 5 }, line(0.1))
+        near(value.value.opacity, 0.2, 1e-9)
+        value.to({ opacity: 5 }, line(0.1))
         b.run(1)
-        is([value.status, run.status, value.value.x], ['IDLE', 'IDLE', 5])
+        is([value.status, run.status, value.value.opacity], ['IDLE', 'IDLE', 5])
         expect(told.mock.calls.at(-1)![0].status).toBe('IDLE')
         await later()
         expect(errors.length).toBeGreaterThan(0)
@@ -46,17 +46,17 @@ describe('functions of the application', () => {
         const errors = uncaught()
         const b = bench()
         const element = box()
-        const value = ani.value({ x: 0 }, { clock: b.clock })
-        const style = Object.defineProperty({}, 'x', {
+        const value = ani.value({ order: 0 }, { clock: b.clock })
+        const style = Object.defineProperty({}, 'order', {
             set: () => {
                 throw Error('no')
             },
         })
         value.bind({ style })
         value.bind(element)
-        value.to({ x: 1 }, line(0.1))
+        value.to({ order: 1 }, line(0.1))
         b.run(0.2)
-        is([element.style.x, value.status, b.idle], ['1', 'IDLE', true])
+        is([element.style.order, value.status, b.idle], ['1', 'IDLE', true])
         await later()
         expect(errors.length).toBeGreaterThan(0)
     })
@@ -87,7 +87,7 @@ describe('functions of the application', () => {
         b.run(0.2)
         is(
             boxes.map(({ style }) => style.left),
-            ['100', '-1', '100']
+            ['100px', '-1px', '100px']
         )
         expect(render.mock.calls.length).toBeLessThan(60)
     })
@@ -217,14 +217,18 @@ describe('definitions', () => {
             ani.sequence([ani.parallel([put, ani.set({ y: 3 })]), step]),
             ani.sequence([put, ani.set({ y: 3 }), step]),
         ]) {
-            const { keyframes } = ani.keyframes(motion as typeof step)
-            is([keyframes[0]!.x, keyframes.at(-1)!.x], [0, 1])
+            const { keyframes } = ani.keyframes(motion as Motion<any>)
+            is([keyframes[0]!.x, keyframes.at(-1)!.x], ['0px', '1px'])
         }
         code(
-            () => ani.keyframes(ani.sequence([put, { y: 1 }])),
+            () => ani.keyframes(ani.sequence([put, { y: 1 }]) as Motion<any>),
             'ANI_INVALID_CONFIG'
         )
-        code(() => ani.keyframes(ani.set({ p: [0, 0] })), 'ANI_INVALID_OPTIONS')
+        code(
+            // @ts-expect-error: an array is no style
+            () => ani.keyframes(ani.set({ p: [0, 0] })),
+            'ANI_INVALID_OPTIONS'
+        )
     })
 })
 
@@ -343,13 +347,16 @@ describe('the browser', () => {
             near(drawn(element, 'opacity')[0]!, taken, 0.0015)
             near(drawn(element, 'width')[0]!, Math.max(0, width), 0.15)
         }
-        for (const { frames } of element.runs)
-            for (const frame of frames) {
-                expect(
-                    Number.parseFloat(frame.width as string)
-                ).toBeGreaterThanOrEqual(0)
-                expect(frame.opacity).toBeLessThanOrEqual(1)
-            }
+        const drawnAs = (name: string) =>
+            element.runs.flatMap(({ frames }) =>
+                frames.flatMap((frame) =>
+                    name in frame
+                        ? [Number.parseFloat(String(frame[name]))]
+                        : []
+                )
+            )
+        expect(Math.min(...drawnAs('width'))).toBe(0)
+        expect(Math.max(...drawnAs('opacity'))).toBe(1)
     })
 
     it('draws a curve that comes back to where it began', () => {
@@ -379,7 +386,11 @@ describe('the browser', () => {
         const page = host()
         const element = box()
         const value = ani.value({ x: 0 }, { engine: page.engine })
-        value.bind(element, ({ x }) => ({ 'margin-left': `${x}px`, '--x': x }))
+        // a name with a hyphen is no style by its type, and is written all the same
+        value.bind(
+            element,
+            ({ x }) => ({ 'margin-left': `${x}px`, '--x': x }) as Style
+        )
         value.to({ x: 100 }, line(0.1))
         page.pass(10)
         const frame = element.runs[0]!.frames.at(-1) as Record<string, unknown>

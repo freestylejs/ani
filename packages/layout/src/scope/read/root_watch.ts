@@ -41,7 +41,7 @@ function rootChain(element: Element): ShadowRoot[] {
  * node below it (one pass, the DOM unchanged).
  */
 export function ancestorsAmong(
-    candidates: ReadonlySet<EventTarget>,
+    candidates: Pick<ReadonlySet<EventTarget>, 'has'>,
     tree: FlatTree,
     top: readonly EventTarget[] = []
 ): (node: Node | null) => readonly EventTarget[] {
@@ -58,6 +58,12 @@ export function ancestorsAmong(
     return of
 }
 
+/**
+ * How long (ms) without a `scroll` event ends a scroll where the browser has
+ * no `scrollend` (Safari before 26.2): a scroll under way sends one a frame.
+ */
+const SCROLL_QUIET = 150
+
 /** Owns tracked roots and their user counts, chain roots, shared count, active scroll targets and listener state. */
 export class RootWatch {
     /**
@@ -69,11 +75,11 @@ export class RootWatch {
     readonly #rootUsers = new Map<ShadowRoot, number>()
     /**
      * Scroll event targets (a scroll container, or the document) from their
-     * first `scroll` event until their `scrollend`; where `scrollend` is
-     * unavailable, every target that scrolled since the listeners were armed.
-     * Time never clears it.
+     * first `scroll` event until their `scrollend`, with when they scrolled
+     * last (ms). Where `scrollend` is unavailable, until they have not
+     * scrolled for `SCROLL_QUIET`; elsewhere time never clears it.
      */
-    readonly #active = new Set<EventTarget>()
+    readonly #active = new Map<EventTarget, number>()
     /** Registered participants with a `layoutId`: the listeners are armed while there is one. */
     #shared = 0
     /**
@@ -88,7 +94,7 @@ export class RootWatch {
     /** The end-of-task check is queued. */
     #checking = false
     readonly #onScroll = (event: Event): void => {
-        if (event.target) this.#active.add(event.target)
+        if (event.target) this.#active.set(event.target, performance.now())
     }
     readonly #onScrollEnd = (event: Event): void => {
         if (event.target) this.#active.delete(event.target)
@@ -339,13 +345,15 @@ export class RootWatch {
         const around = into ?? new Map<Participant, readonly EventTarget[]>()
         around.clear()
         if (this.#active.size === 0) return around
-        // a removed container scrolls nothing a participant is drawn in
-        for (const target of this.#active) {
-            if (
+        const quiet = this.#scrollEnds
+            ? Number.NEGATIVE_INFINITY
+            : performance.now() - SCROLL_QUIET
+        for (const [target, last] of this.#active) {
+            // a removed container scrolls nothing a participant is drawn in
+            const gone =
                 target !== this.#document.document &&
                 !(target as Node).isConnected
-            )
-                this.#active.delete(target)
+            if (gone || last < quiet) this.#active.delete(target)
         }
         const top: readonly EventTarget[] =
             this.#document.document && this.#active.has(this.#document.document)

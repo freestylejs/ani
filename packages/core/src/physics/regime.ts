@@ -88,7 +88,25 @@ function settledSlot(
 }
 
 /** Below this `|βt|` the underdamped `sin(βt)/β` is its two-term series (exact to 1e-13). */
-const SERIES = 1e-3
+export const SERIES = 1e-3
+
+/**
+ * How far off an exit `settledAt` tells without solving it: in seconds (a
+ * caller may take instants this close as one), and as a part of a tolerance,
+ * far above what rounding moves a reading or a crest by.
+ */
+const INSTANT = 4e-9
+const CLEAR = 1e-7
+/** Past this phase one ulp of time is no small angle: only the search tells. */
+const STEADY = 1e4
+
+/**
+ * Where a peak's height is this far from the tolerance, in peaks, and it is
+ * among the first so many, no rounding moves it over: the closed form alone
+ * tells which peak is the last above it, and the evaluated curve is not asked.
+ */
+const PLAIN = 1e-5
+const PLAINLY = 1000
 
 /** Newton steps on the crossing; it closes in a few (the ulp walk and bisection finish it). */
 const NEWTON_STEPS = 64
@@ -101,6 +119,12 @@ const NEWTON_STEPS = 64
 const GALLOP_STEPS = 64
 /** Bisection halvings: enough to close any bracket of doubles. */
 const BISECTION_STEPS = 128
+/** What `exitPlainly` reads the curve for, and how often at most. */
+const GUESS = 0
+const NEWTON = 1
+const STRIDE = 2
+const HALVE = 3
+const PLAIN_STEPS = 60
 /** How far the evaluated last peak may stand after its closed form (rounding moves it by one). */
 const PEAK_STEPS = 2
 /**
@@ -137,7 +161,7 @@ const ENCLOSED = 0.999999
  * whose value is a normal double is then exact to a few ulps whatever its
  * decay, instead of carrying a subnormal factor's rounding.
  */
-const EXP_SPLIT = 700
+export const EXP_SPLIT = 700
 
 // Slots of the module scratch.
 /** The response: value, slope and basis coefficients (see the module comment). */
@@ -262,6 +286,8 @@ export abstract class DampingRegime {
     public readonly slowRate: number
     /** A time of the spring's own order (its duration): the first width a search tries. */
     public readonly scale: number
+    /** How fast it swings, `√(ω² − α²)`; 0 where it does not. */
+    public readonly beta: number
     /** `⌊log₂ ω⌋`: the order of a velocity against a displacement. */
     private readonly omegaExponent: number
     /** This regime's key in the answer tables, from 1. */
@@ -271,12 +297,14 @@ export abstract class DampingRegime {
         alpha: number,
         omega2: number,
         slowRate: number,
-        scale: number
+        scale: number,
+        beta = 0
     ) {
         this.alpha = alpha
         this.omega2 = omega2
         this.slowRate = slowRate
         this.scale = scale
+        this.beta = beta
         this.id = ++regimes
         BITS[0] = Math.sqrt(omega2)
         this.omegaExponent = exponent()
@@ -342,6 +370,36 @@ export abstract class DampingRegime {
         return settled
     }
 
+    /**
+     * Whether the query in `QUERY` is settled at `t`, as `t >= settleTime()`
+     * says, where that can be told from the reading at `t` alone: it is not
+     * while the speed is past its tolerance, and it is once nothing to come
+     * can pass either (`calm`). `null` where only the exact time tells.
+     */
+    public settledAt(t: number): boolean | null {
+        if (!(t > 0 && t < MAX_SETTLE)) return null
+        const x = this.position(t, QUERY[QUERY_X0]!, QUERY[QUERY_V0]!)
+        const v = this.velocity(t, QUERY[QUERY_X0]!, QUERY[QUERY_V0]!)
+        const speed = QUERY[QUERY_SPEED]!
+        const { alpha, omega2 } = this
+        const push = -omega2 * x - 2 * alpha * v
+        const fast = Math.abs(v)
+        if (fast - speed > INSTANT * Math.abs(push) + CLEAR * fast) return false
+        if (!(fast < speed * (1 - CLEAR))) return null
+        S[X] = x
+        S[V] = v
+        S[DA] = push
+        return this.calm()
+    }
+
+    /**
+     * `settledAt` for a response within both tolerances now: displacement
+     * `S[X]`, velocity `S[V]`, and how fast that changes, `S[DA]`.
+     */
+    protected calm(): boolean | null {
+        return null
+    }
+
     /** `settleTime` as solved, without the memo. */
     private solveSettleTime(): number {
         S[QX] = QUERY[QUERY_X0]!
@@ -349,10 +407,23 @@ export abstract class DampingRegime {
         if (S[QX] === 0 && S[QV] === 0) return 0
         const position = QUERY[QUERY_POSITION]!
         const speed = QUERY[QUERY_SPEED]!
+        const plain = this.solvePlainly(S[QX]!, S[QV]!, position, speed)
+        if (plain >= 0) return plain
         S[POSITION] = position
         S[SPEED] = speed
-        this.scaleExit(POSITION_SCALE)
-        this.scaleExit(SPEED_SCALE)
+        // far from any order that needs a scale
+        const { alpha, omega2 } = this
+        const growth = 1 + alpha + omega2
+        if (
+            this.beta > 0 &&
+            (Math.abs(S[QX]!) + Math.abs(S[QV]!)) * growth * growth < 1e280
+        ) {
+            S[POSITION_SCALE] = 1
+            S[SPEED_SCALE] = 1
+        } else {
+            this.scaleExit(POSITION_SCALE)
+            this.scaleExit(SPEED_SCALE)
+        }
         // the exit that is the later one as a rule comes first: where the
         // other quantity can only be inside from there on, its own exit is
         // earlier and is not searched
@@ -372,6 +443,21 @@ export abstract class DampingRegime {
         }
         if (S[OUT]! > 0 && S[OUT]! < MAX_SETTLE) this.settleBoth()
         return S[OUT]!
+    }
+
+    /**
+     * The settle time where nothing about the query is near a rounding, by the
+     * same steps on local numbers: negative where some of it is, and the search
+     * below has to tell. Code that has just been loaded runs it in a third of
+     * the time.
+     */
+    protected solvePlainly(
+        _x0: number,
+        _v0: number,
+        _position: number,
+        _speed: number
+    ): number {
+        return -1
     }
 
     /**
@@ -536,7 +622,12 @@ export abstract class DampingRegime {
      * unless this regime's last evaluation was at the same time.
      */
     protected evaluate(): void {
-        this.ready()
+        const t = S[T]!
+        if (basisOwner !== this || t !== BASIS[BT]) {
+            basisOwner = this
+            BASIS[BT] = t
+            this.basis()
+        }
         this.respond()
     }
 
@@ -711,11 +802,12 @@ export abstract class DampingRegime {
  * between it and the next zero of `f`.
  */
 export class UnderdampedRegime extends DampingRegime {
-    private readonly beta: number
     /** `atan2(α, β)`: how far a peak precedes the crest of the cosine. */
     private readonly delta: number
     /** `ln(β/ω)`: the height of a peak over the envelope, in logs. */
     private readonly logPeakRatio: number
+    /** Whether a peak is clearly lower than the one before it, and seen as one. */
+    private readonly distinct: boolean
 
     /** `g2 = ω²(ζ² − 1) < 0`. */
     public constructor(
@@ -724,10 +816,10 @@ export class UnderdampedRegime extends DampingRegime {
         g2: number,
         scale: number
     ) {
-        super(alpha, omega2, alpha, scale)
-        this.beta = Math.sqrt(-g2)
+        super(alpha, omega2, alpha, scale, Math.sqrt(-g2))
         this.delta = Math.atan2(alpha, this.beta)
         this.logPeakRatio = Math.log(this.beta) - 0.5 * Math.log(omega2)
+        this.distinct = alpha > 1e-3 * this.beta && alpha < 4 * this.beta
     }
 
     protected override basis(): void {
@@ -739,8 +831,190 @@ export class UnderdampedRegime extends DampingRegime {
             Math.abs(bt) < SERIES
                 ? t * (1 - (bt * bt) / 6)
                 : Math.sin(bt) / beta
-        S[RATE] = this.alpha * t
-        this.decay(BE1)
+        const rate = this.alpha * t
+        if (rate <= EXP_SPLIT) {
+            BASIS[BE1] = Math.exp(-rate)
+            BASIS[BE2] = 1
+        } else {
+            S[RATE] = rate
+            this.decay(BE1)
+        }
+    }
+
+    /**
+     * In place for good once its envelope is inside, and then the next crest
+     * of its speed tells: every later one is lower.
+     */
+    protected override calm(): boolean | null {
+        const { alpha, beta, omega2 } = this
+        if (!(beta * S[T]! < STEADY)) return null
+        const x = S[X]!
+        const v = S[V]!
+        const push = S[DA]!
+        const position = QUERY[QUERY_POSITION]!
+        const speed = QUERY[QUERY_SPEED]!
+        const swing = (v + alpha * x) / beta
+        if (!(x * x + swing * swing < position * position * (1 - CLEAR)))
+            return null
+        const turn = (push + alpha * v) / beta
+        let phase = Math.atan((push * beta) / (omega2 * v + alpha * push))
+        if (!(phase > 0)) phase += Math.PI
+        const crest =
+            Math.sqrt((v * v + turn * turn) / omega2) *
+            beta *
+            Math.exp((-alpha * phase) / beta)
+        if (crest < speed * (1 - CLEAR)) return true
+        return crest > speed * (1 + CLEAR) ? false : null
+    }
+
+    protected override solvePlainly(
+        x0: number,
+        v0: number,
+        position: number,
+        speed: number
+    ): number {
+        const { alpha, beta, omega2 } = this
+        if (!(this.distinct && position > 0 && speed > 0)) return -1
+        const size = Math.abs(x0) + Math.abs(v0)
+        if (!(size < 1e100 && size > 1e-100 && omega2 < 1e20)) return -1
+        // the velocity's response starts at `v0` with this slope
+        const push = -omega2 * x0 - 2 * alpha * v0
+        const speedFirst = position * position * omega2 > speed * speed
+        const first = speedFirst
+            ? this.exitPlainly(v0, push, speed)
+            : this.exitPlainly(x0, v0, position)
+        if (first < 0) return -1
+        // where the other can only be inside from there on, its exit is earlier
+        const a = speedFirst ? x0 : v0
+        const da = speedFirst ? v0 : push
+        const eps = speedFirst ? position : speed
+        const c = da + alpha * a
+        const u = Math.cos(beta * first)
+        const w = Math.sin(beta * first) / beta
+        const e = Math.exp(-alpha * first)
+        const inside = ENCLOSED * eps
+        const ax = Math.abs(a)
+        const cx = Math.abs(c) / beta
+        const crest = ax > cx ? ax + 0.4143 * cx : cx + 0.4143 * ax
+        const f = Math.abs((a * u + c * w) * e)
+        let settled = first
+        if (
+            !(f < inside && ((crest * beta) / Math.sqrt(omega2)) * e < inside)
+        ) {
+            const other = this.exitPlainly(a, da, eps)
+            if (other < 0) return -1
+            if (other > first) settled = other
+        }
+        // on both tolerances at once
+        const at = beta * settled
+        const cos = Math.cos(at)
+        const sin = Math.sin(at) / beta
+        const fade = Math.exp(-alpha * settled)
+        return Math.abs((x0 * cos + (v0 + alpha * x0) * sin) * fade) >
+            position ||
+            Math.abs((v0 * cos + (push + alpha * v0) * sin) * fade) > speed
+            ? -1
+            : settled
+    }
+
+    /**
+     * `exit` and `settle` where the closed form alone tells the last peak, of
+     * the response of value `a` and slope `da` at 0: negative where it does
+     * not. The steps are theirs, one by one: where the evaluated curve is
+     * level for some ulps, which of them is the exit hangs on the way there.
+     */
+    private exitPlainly(a: number, da: number, eps: number): number {
+        const { alpha, beta, omega2, delta } = this
+        const c = da + alpha * a
+        const dc = -omega2 * a - alpha * da
+        const cb = c / beta
+        const phi = Math.atan2(cb, a)
+        const first = Math.floor((delta - phi) / Math.PI) + 1
+        const ax = Math.abs(a)
+        const ay = Math.abs(cb)
+        const big = ax > ay ? ax : ay
+        const p = ax / big
+        const q = ay / big
+        const envelope = Math.log(big) + 0.5 * Math.log(p * p + q * q)
+        const above = envelope + this.logPeakRatio - Math.log(eps)
+        if (!(above > 0)) return -1
+        const height = (beta * (above / alpha) - phi + delta) / Math.PI
+        const next = Math.ceil(height)
+        const n = next - 1
+        if (
+            !(
+                n >= first &&
+                next - height > PLAIN &&
+                height - n > PLAIN &&
+                height < PLAINLY
+            )
+        )
+            return -1
+        let lo = (phi - delta + n * Math.PI) / beta
+        let hi = (phi + Math.PI / 2 + n * Math.PI) / beta
+        // far from the cap, from the series of the basis and from its split decay
+        if (
+            !(
+                hi > lo &&
+                hi < 1e3 &&
+                beta * lo > SERIES &&
+                alpha * hi < EXP_SPLIT
+            )
+        )
+            return -1
+        // Newton from a guess, strides from its root, and halving: each a
+        // reading of the curve, and what comes next is told by the step
+        let step = GUESS
+        let t = lo
+        let stride = 0
+        for (let i = 0; i < PLAIN_STEPS; i++) {
+            const bt = beta * t
+            const u = Math.cos(bt)
+            const w = Math.sin(bt) / beta
+            const e = Math.exp(-alpha * t)
+            const f = (a * u + c * w) * e
+            const off = Math.abs(f)
+            if (step === NEWTON) {
+                const slope = (da * u + dc * w) * e
+                if (off > eps) lo = t
+                else hi = t
+                let to =
+                    f !== 0 && slope !== 0
+                        ? t - (Math.log(off / eps) * f) / slope
+                        : Number.NaN
+                if (!(Math.abs(to - t) <= 4 * Number.EPSILON * Math.abs(t))) {
+                    if (!(to > lo && to < hi)) to = lo + (hi - lo) / 2
+                    if (to > lo && to < hi) {
+                        t = to
+                        continue
+                    }
+                }
+                // the root is one end of the bracket: stride toward the other
+                BITS[0] = t
+                adjacent(hi === t ? -1 : 1)
+                stride = BITS[0]! - t
+                step = STRIDE
+            } else if (step === GUESS) {
+                t = lo + Math.log(off / eps) / alpha
+                if (!(t > lo && t < hi)) t = lo + (hi - lo) / 2
+                step = NEWTON
+                continue
+            } else {
+                if (off > eps) lo = t
+                else hi = t
+                // past the exit
+                if (step === STRIDE && stride < 0 === off > eps) step = HALVE
+                else stride *= 2
+            }
+            if (step === STRIDE) {
+                t = (stride < 0 ? hi : lo) + stride
+                if (t > lo && t < hi) continue
+                step = HALVE
+            }
+            t = hi > 2 * lo ? Math.sqrt(lo) * Math.sqrt(hi) : lo + (hi - lo) / 2
+            if (!(t > lo && t < hi)) return hi
+        }
+        return -1
     }
 
     protected override enclosed(): boolean {
@@ -778,13 +1052,22 @@ export class UnderdampedRegime extends DampingRegime {
         const q = ay / big
         const envelope = Math.log(big) + 0.5 * Math.log(p * p + q * q)
         const above = envelope + this.logPeakRatio - Math.log(eps)
+        // whether no rounding can move what the closed form says of a peak
+        let plain = false
         if (above > 0) {
             // the last peak strictly above eps, from its height in closed form
             const last = above / this.alpha
-            n = Math.max(
-                first - 1,
-                Math.ceil((this.beta * last - phi + this.delta) / Math.PI) - 1
-            )
+            const height = (this.beta * last - phi + this.delta) / Math.PI
+            const next = Math.ceil(height)
+            n = Math.max(first - 1, next - 1)
+            plain =
+                this.distinct &&
+                n >= first &&
+                next - height > PLAIN &&
+                height - n > PLAIN &&
+                height < PLAINLY
+        }
+        if (above > 0 && !plain) {
             // the true last peak is n − 1, n or n + 1, and the exit follows it
             S[PEAK] = n - 1
             this.atPeak()
@@ -827,7 +1110,7 @@ export class UnderdampedRegime extends DampingRegime {
         // first zero, one, two, four, … half periods later, that is (the cap
         // the last tried: outside there, the exit is past it)
         S[T] = zero
-        if (this.exceeds()) {
+        if (!plain && this.exceeds()) {
             let k = 1
             let inside = false
             for (

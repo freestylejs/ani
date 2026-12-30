@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { rafTimeline, type TimingFunction } from '../../index'
-import { createManualClock } from '../../testing'
+import { BezierTimingFunction } from '../../timing'
 
 type Curve = { p2: { x: number; y: number }; p3: { x: number; y: number } }
 
@@ -59,13 +57,12 @@ function curves(): Array<[string, Curve]> {
     return out
 }
 
-const ease = (fn: TimingFunction, x: number) =>
-    (fn as unknown as { ease(x: number): number }).ease(x)
+const ease = (fn: BezierTimingFunction, x: number) => fn.ease(x)
 
 describe('FX4: bezier solver precision', () => {
     it('P1: matches a float64 bisection reference within 1e-10', () => {
         for (const [name, curve] of curves()) {
-            const fn = a.timing.bezier(curve)
+            const fn = new BezierTimingFunction(curve)
             let worst = 0
             for (let i = 0; i <= 2000; i++) {
                 const x = i / 2000
@@ -78,7 +75,7 @@ describe('FX4: bezier solver precision', () => {
 
     it('P2: inputs one ulp apart give results within 1e-12 (scaled)', () => {
         for (const [name, curve] of curves()) {
-            const fn = a.timing.bezier(curve)
+            const fn = new BezierTimingFunction(curve)
             // generous bound on |dy/dx| for these curves
             const slope = 1e4
             for (let i = 1; i < 500; i++) {
@@ -90,36 +87,5 @@ describe('FX4: bezier solver precision', () => {
                 )
             }
         }
-    })
-
-    it('P3: a folded easeInOut loop equals the flattened sequence within 1e-9', () => {
-        const child = a.sequence([
-            a.ani({
-                to: { x: 100 },
-                duration: 0.3,
-                timing: a.timing.easeInOut(),
-            }),
-            a.ani({ to: { x: -40 }, duration: 0.17, timing: a.timing.ease() }),
-        ])
-        const m = createManualClock({ lagThreshold: Infinity })
-        const folded = rafTimeline(a.loop(child, 5), { clock: m.clock })
-        const flat = rafTimeline(
-            a.sequence([child, child, child, child, child]),
-            { clock: m.clock }
-        )
-        folded.play({ from: { x: 0 } })
-        flat.play({ from: { x: 0 } })
-        const end = 5 * 0.47
-        for (let i = 0; i < 200; i++) {
-            const t = (i * 0.0117 + 0.0003) % end
-            folded.seek(t)
-            flat.seek(t)
-            expect(folded.value?.x, `t=${t}`).toBeCloseTo(
-                flat.value?.x as number,
-                9
-            )
-        }
-        folded.dispose()
-        flat.dispose()
     })
 })

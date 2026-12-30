@@ -75,7 +75,8 @@ class LongPressCore extends RecognizerCore<GestureEvent, LongPressOptions> {
     }
 
     override suppressesNativeUi(): boolean {
-        return this.options.native === 'suppress'
+        const { enabled, native } = this.options
+        return enabled !== false && native === 'suppress'
     }
 }
 

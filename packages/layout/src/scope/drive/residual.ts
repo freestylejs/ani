@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { containsFlat } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
@@ -139,7 +140,7 @@ export class ResidualPlanner {
                 this.#warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    'reduced motion found no residual path that fits maxDuration; the descendant residual jumps to its layout.'
+                    WARNINGS.ANI_DEV_LAYOUT_REDUCED_NO_FIT()
                 )
             diagnoseRefusal(this.#diagnostics, p.element, track, refusal)
             rest(d, a, this.#config.clock.now())

@@ -10,7 +10,7 @@ Some people get sick from large movement. They turn on **reduce motion** in thei
 A motion that starts while the preference is on is at its end at once. The element is drawn there, listeners are told once, and `finished` says `'ended'`. An endless loop stops at the end of its first turn.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 card.bind(document.createElement("div"));
@@ -32,7 +32,7 @@ A value that follows an input with `scrub` is not affected: the user moves it.
 | `'ignore'` | Nothing changes. |
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 // a short fade in place of a jump
 const panel = ani.value({ opacity: 0 }, { reducedMotion: { maxDuration: 0.2 } });
@@ -48,7 +48,7 @@ A spring takes up the `duration` it says and settles a little later. `{ maxDurat
 Often the best answer is a motion without movement. `ani.clock.reducedMotion` says what the preference is now:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const slide = ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4 }));
 const fade = ani.sequence([
@@ -65,7 +65,7 @@ card.to(ani.clock.reducedMotion ? fade : slide);
 Keep motion that says something: a spinner that shows the app is alive, a progress bar, a timer.
 
 ```ts live
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const turn = ani.sequence([
   ani.set({ rotate: 0 }),
@@ -96,7 +96,7 @@ Where there is no `matchMedia`, as on a server, the preference is off.
 `createManualClock` starts with the preference off. `setReducedMotion` turns it on.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { createManualClock } from "@freestylejs/ani-core/testing";
 import { expect, it } from "vitest";
 

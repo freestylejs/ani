@@ -9,17 +9,15 @@ export type AniErrorCode =
     | 'ANI_INVALID_NODE'
     | 'ANI_UNREACHABLE_NODE'
     | 'ANI_INVALID_CONFIG'
-    | 'ANI_UNKNOWN_STATE'
     | 'ANI_INVALID_OPTIONS'
-    | 'ANI_REMOVED_API'
     | 'ANI_CODEC_MISMATCH'
     | 'ANI_SUBSCRIBER_QUARANTINED'
 
 /**
- * Codes of the development-only warnings (`devWarn`) of core, layout and the
- * framework bindings, named `ANI_DEV_<AREA>_<WHAT>`. They are never thrown:
- * production builds carry no warning code at all. Every member has a heading
- * on the error reference page (`docsFor`).
+ * Codes of the development-only warnings (`devWarn`) of every package, named `ANI_DEV_<AREA>_<WHAT>`. They are never thrown:
+ * production builds carry no warning code at all. This union is the one list of
+ * them (ARCHITECTURE C-9.1): every member has its words in the package that
+ * prints it and its section on the error reference page (`docsFor`).
  */
 export type AniDevWarningCode =
     | 'ANI_DEV_CONFLICTING_WRITERS'
@@ -58,9 +56,7 @@ const CODES: ReadonlySet<string> = /*@__PURE__*/ new Set<AniErrorCode>([
     'ANI_INVALID_NODE',
     'ANI_UNREACHABLE_NODE',
     'ANI_INVALID_CONFIG',
-    'ANI_UNKNOWN_STATE',
     'ANI_INVALID_OPTIONS',
-    'ANI_REMOVED_API',
     'ANI_CODEC_MISMATCH',
     'ANI_SUBSCRIBER_QUARANTINED',
 ])
@@ -136,8 +132,9 @@ export function createAniError<E extends Error>(
         options
     )
     Object.defineProperties(error, {
-        code: { value: code, enumerable: false },
-        docs: { value: docsFor(code), enumerable: false },
+        // neither shows when the error is listed
+        code: { value: code },
+        docs: { value: docsFor(code) },
     })
     return error as E & { code: AniErrorCode; docs: string }
 }

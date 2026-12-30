@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { AniError, rafTimeline } from '../../index'
+import { AniError } from '../../index'
 import { color, colorIn, length, record, template } from '../../values'
 
 /** Deterministic Park-Miller PRNG: the A5 sweep must be reproducible. */
@@ -180,24 +179,6 @@ describe('VAL record codec', () => {
         expect(
             style.encode({ bg: '#fff', w: '10px', extra: 1 } as never)
         ).toEqual(encoded)
-    })
-})
-
-describe('VAL engine integration', () => {
-    it('A11: a rafTimeline animates a color vector and decodes mid-run', () => {
-        const timeline = rafTimeline(
-            a.ani({
-                to: color.encode('#fff'),
-                duration: 1,
-                timing: a.timing.linear(),
-            })
-        )
-        timeline.play({ from: color.encode('#000') })
-        timeline.seek(0.5)
-        const state = timeline.value
-        expect(state).not.toBeNull()
-        expect(color.decode(state!)).toBe('oklab(0.5 0 0 / 1)')
-        timeline.dispose()
     })
 })
 

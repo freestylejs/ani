@@ -8,14 +8,14 @@ Ani for Vue: values and lists. What moves is written to the DOM by the engine; t
 npm install @freestylejs/ani-core @freestylejs/ani-vue
 ```
 
-`vue` `>=3.0.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone.
+`vue` `>=3.2.0` is a peer dependency. `@freestylejs/ani-core` is a peer dependency too: install it beside the adapter, as above, so one copy of its clock and warning channel serves the page. `ani-core`, `ani-layout`, `ani-react`, `ani-vue`, `ani-svelte` and `ani-solid` are released together under one version number; `@freestylejs/ani-gesture` is versioned alone.
 
 ## Quick start
 
 ```vue
 <script setup lang="ts">
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-vue/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-vue'
 import { ref } from 'vue'
 
 const closed = { opacity: 0.4, translateY: 24 }
@@ -45,8 +45,8 @@ const card = useAni(closed, {
 
 What a composable makes ends with its component or `effectScope`. On the server it gives the `style` an element starts with, and nothing moves.
 
-Gestures and layout need no adapter: see [Gesture and layout in Vue](https://freestyle-ani.vercel.app/en/docs/recipes/vue).
+Gestures and layout need no adapter: see [Gesture and layout in Vue](https://ani.freestylejs.dev/en/docs/recipes/vue).
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en/docs/vue/use-ani) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en/docs/vue/use-ani) to read the documentation.

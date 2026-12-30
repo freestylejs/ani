@@ -1,17 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as root from '../../index'
-import * as a from '../../index'
-import { defaultClock, rafTimeline } from '../../index'
+import { defaultClock } from '../../index'
 import { createManualClock, resetDefaultClock } from '../../testing'
+import { straight } from '../support/straight'
 
-// 100 units per second (x: 0 -> 100 over 1 s)
-const fast = () =>
-    a.ani({ to: { x: 100 }, duration: 1, timing: a.timing.linear() })
-// 10 units per second (x: 0 -> 100 over 10 s)
-const slow = () =>
-    a.ani({ to: { x: 100 }, duration: 10, timing: a.timing.linear() })
-
-const x = (t: { readonly value: { x: number } | null }) => t.value!.x
+const x = (t: ReturnType<typeof straight>) => t.value.x
 
 describe('TST: createManualClock', () => {
     it('A1: frames drive a timeline, now and pending are tracked', () => {
@@ -19,8 +12,8 @@ describe('TST: createManualClock', () => {
         expect(m.now).toBe(1000)
         expect(m.pending).toBe(0)
 
-        const t = rafTimeline(fast(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 1)
+        t.play()
         expect(m.pending).toBe(1)
 
         m.frames(5, 100)
@@ -37,8 +30,8 @@ describe('TST: createManualClock', () => {
 
     it('A1: frame() defaults to 16 ms and frames() repeats it', () => {
         const m = createManualClock()
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame()
         expect(m.now).toBe(1016)
         expect(x(t)).toBeCloseTo(0.16, 5)
@@ -62,8 +55,8 @@ describe('TST: createManualClock', () => {
 
     it('A2: advance moves time without a frame; a long gap is smoothed', () => {
         const m = createManualClock()
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame(16)
         expect(x(t)).toBeCloseTo(0.16, 5)
 
@@ -78,8 +71,8 @@ describe('TST: createManualClock', () => {
 
     it('A2: lagThreshold is forwarded to the real clock', () => {
         const m = createManualClock({ lagThreshold: Infinity })
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame(16)
         m.advance(5000)
         m.frame(16)
@@ -88,16 +81,16 @@ describe('TST: createManualClock', () => {
 
     it('A2: maxDeltaTime is forwarded to the real clock', () => {
         const m = createManualClock({ maxDeltaTime: 0.01 })
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frames(3, 16)
         expect(x(t)).toBeCloseTo(0.3, 5)
     })
 
     it('A3: drop loses the pending frame and a new play re-arms', () => {
         const m = createManualClock()
-        const first = rafTimeline(slow(), { clock: m.clock })
-        first.play({ from: { x: 0 } })
+        const first = straight(m.clock, 10)
+        first.play()
         m.frames(2, 100)
         const before = x(first)
         expect(m.pending).toBe(1)
@@ -108,8 +101,8 @@ describe('TST: createManualClock', () => {
         expect(x(first)).toBe(before)
 
         m.advance(5000)
-        const second = rafTimeline(slow(), { clock: m.clock })
-        second.play({ from: { x: 0 } })
+        const second = straight(m.clock, 10)
+        second.play()
         expect(m.pending).toBe(1)
         m.frames(2, 100)
         expect(x(first)).toBeGreaterThan(before)
@@ -118,8 +111,8 @@ describe('TST: createManualClock', () => {
 
     it('A4: a hidden gap is a suspension, not 116 ms', () => {
         const m = createManualClock()
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame(16)
         expect(x(t)).toBeCloseTo(0.16, 5)
 
@@ -132,8 +125,8 @@ describe('TST: createManualClock', () => {
 
     it('A4: without a visibility event the same gap applies in full', () => {
         const m = createManualClock()
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame(16)
         m.advance(100)
         m.frame(16)
@@ -145,8 +138,8 @@ describe('TST: createManualClock', () => {
         expect(() => m.setHidden(true)).toThrow(TypeError)
         expect(() => m.setHidden(false)).toThrow(/visibility/i)
 
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frame(16)
         m.advance(100)
         m.frame(16)
@@ -156,8 +149,8 @@ describe('TST: createManualClock', () => {
     it('A5: timeScale is forwarded', () => {
         const m = createManualClock({ timeScale: 0.5 })
         expect(m.clock.timeScale).toBe(0.5)
-        const t = rafTimeline(slow(), { clock: m.clock })
-        t.play({ from: { x: 0 } })
+        const t = straight(m.clock, 10)
+        t.play()
         m.frames(2, 16)
         expect(x(t)).toBeCloseTo(0.16, 5)
     })

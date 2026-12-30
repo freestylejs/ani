@@ -53,6 +53,183 @@ describe('ani.browser', () => {
         is(live(e), 1)
     })
 
+    /** The styles of each animation that draws an element now. */
+    const layers = (element: ReturnType<typeof box>) => {
+        live(element)
+        return element.runs
+            .filter((run) => run.live)
+            .map(({ frames }) =>
+                Object.keys(frames[0]!)
+                    .filter((name) => name !== 'offset' && name !== 'easing')
+                    .sort()
+                    .join()
+            )
+            .sort()
+    }
+
+    it('keeps what a browser moves by itself apart from what the page draws', () => {
+        const h = host(),
+            keys = box(),
+            drawing = box(),
+            alone = box(),
+            m = ani.value(
+                { translateX: 0, scale: 1, opacity: 0, borderRadius: 0 },
+                { engine: h.engine }
+            )
+        m.bind(keys)
+        m.bind(drawing, (v) => ({
+            transform: `translate3d(${v.translateX}px, 0, 0)`,
+            clipPath: `inset(0 ${v.translateX}px 0 0)`,
+            width: `${v.translateX}px`,
+            '--p': v.opacity,
+            // it stands, and is worn already: it needs no animation
+            visibility: 'visible',
+        }))
+        m.bind(alone, (v) => ({
+            transform: `translate3d(${v.translateX}px, 0, 0)`,
+            visibility: 'visible',
+        }))
+        m.to({ translateX: 100, scale: 2, opacity: 1, borderRadius: 8 })
+        expect(layers(keys)).toEqual(['borderRadius', 'opacity,transform'])
+        expect(layers(drawing)).toEqual(['--p,width', 'clipPath', 'transform'])
+        expect(layers(alone)).toEqual(['transform'])
+        h.pass(200)
+        const { translateX } = m.value
+        for (const name of ['transform', 'clipPath', 'width'])
+            near(
+                drawn(drawing, name).find((x) => x !== 0 && x !== 3)!,
+                translateX,
+                0.1
+            )
+        h.pass(5000)
+        is(live(keys) + live(drawing) + live(alone), 0)
+        is(drawing.style.width, '100px')
+    })
+
+    it('holds a style that is worn only on the way, and leaves it off at rest', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ p: 0 }, { engine: h.engine })
+        let hidden = 'visible'
+        m.bind(e, ({ p }) => ({
+            clipPath: p < 0.1 || p > 0.9 ? '' : `inset(${p}px)`,
+            opacity: p < 1 ? p : undefined,
+            visibility: hidden as 'visible' | 'hidden',
+            filter: '',
+        }))
+        hidden = 'hidden'
+        m.to({ p: 1 }, line(1))
+        expect(layers(e)).toEqual(['clipPath', 'opacity'])
+        // changed with no number of it: written as it leaves
+        is(e.style.visibility, 'hidden')
+        for (const { frames } of e.runs)
+            for (const frame of frames)
+                for (const name in frame) expect(frame[name]).not.toBe('')
+        near(drawn(e, 'clipPath')[0]!, 0.1, 0.01)
+        h.pass(5000)
+        is(e.style.clipPath, '')
+        is(e.style.opacity, '')
+    })
+
+    it('draws itself what a hand moves, and gives it back once the hand rests', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ x: 0, grow: 0 }, { engine: h.engine })
+        m.bind(e, (v) => ({
+            transform: `translate(${v.x}px) scale(${v.grow})`,
+        }))
+        m.to({ grow: 1 }, line(1))
+        h.pass(8)
+        is(live(e), 1)
+        // the first time it is handed over as it is: it may be a single one
+        m.set({ x: 1 })
+        is(live(e), 1)
+        const given = e.runs.length
+        for (let i = 2; i <= 30; i++) {
+            h.pass(8)
+            m.set({ x: i })
+            is(live(e), 0)
+            is(e.style.transform, `translate(${i}px) scale(${m.value.grow})`)
+        }
+        is(e.runs.length, given)
+        // no more of it for a while, and nothing jumps as it goes back
+        for (let i = 0; i < 9; i++) h.pass(8)
+        is(live(e), 1)
+        is(e.runs.length, given + 1)
+        near(drawn(e, 'transform')[1]!, m.value.grow, 1e-3)
+        // a hand that lets go sends it somewhere: the browser has it at once
+        for (let i = 0; i < 4; i++) {
+            m.set({ x: 30 + i })
+            h.pass(8)
+        }
+        is(live(e), 0)
+        m.to({ x: 100 }, { velocity: { x: 500 } })
+        is(live(e), 1)
+        near(drawn(e, 'transform')[0]!, m.value.x, 0.1)
+        h.pass(5000)
+        is(live(e), 0)
+        is(e.style.transform, 'translate(100px) scale(1)')
+    })
+
+    it('samples a drawing for the frames to come, whatever turns come between', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ x: 0, y: 0 }, { engine: h.engine })
+        m.bind(e, (v) => ({ transform: `translate(${v.x}px, ${v.y}px)` }))
+        // y is over long before x, between two samples
+        m.to({ x: 100, y: ani.to(10, line(0.0301)) }, line(0.1))
+        // the first frame comes 3 ms after the call
+        h.block(3)
+        const run = e.runs[0]!
+        const at = run.frames.map((f) => (f.offset! * run.duration) / 1000)
+        is(at.length, 14)
+        near(at[0]!, 0)
+        for (let k = 0; k < 12; k++) near(at[k + 1]!, 0.003 + k / 120, 1e-9)
+        near(at[13]!, 0.1)
+    })
+
+    it('a drawing jumps where a step does', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ x: 0 }, { engine: h.engine })
+        m.bind(e, (v) => ({ transform: `translateX(${v.x}px)` }))
+        m.to(ani.sequence([ani.delay(0.0301), ani.set({ x: 50 }), { x: 60 }]))
+        live(e)
+        const run = e.runs[0]!
+        const at = run.frames.findIndex(
+            (f) => f.transform === 'translateX(50px)'
+        )
+        near((run.frames[at]!.offset! * run.duration) / 1000, 0.0301, 1e-9)
+        is(run.frames[at - 1]!.offset, run.frames[at]!.offset)
+        is(run.frames[at - 1]!.transform, 'translateX(0px)')
+    })
+
+    it('a style that is worn on the way only goes back to what the page gives', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ x: 0 }, { engine: h.engine })
+        const beneath: Record<string, string> = { opacity: '0.4' }
+        vi.stubGlobal('getComputedStyle', () => {
+            // its own style is out of the way
+            is(e.style.opacity, '')
+            return { ...beneath, getPropertyValue: () => '' }
+        })
+        m.bind(e, ({ x }) =>
+            x === 0 || x === 100
+                ? {}
+                : { opacity: 0.9, filter: 'blur(1px)', '--lift': '1' }
+        )
+        m.to({ x: 100 }, line(0.1))
+        live(e)
+        const [own, others] = e.runs
+        const [first, second] = own!.frames
+        is([first!.opacity, second!.opacity], ['0.4', 0.9])
+        // nobody says: as it is nearest
+        is(first!.filter, 'blur(1px)')
+        is(others!.frames[0]!['--lift'], 'initial')
+        is(own!.frames.at(-1)!.opacity, '0.4')
+    })
+
     it('what the browser draws is the curve of the frame clock', () => {
         const h = host(),
             e = box(),
@@ -91,7 +268,11 @@ describe('ani.browser', () => {
 
     it('only the frame clock follows an input', () => {
         const m = ani.value({ x: 0 }, { engine: host().engine })
+        // @ts-expect-error: no input scrubs what the browser draws
         code(() => m.scrub({ x: 1 }, () => 0), 'ANI_INVALID_OPTIONS')
+        const run = m.to({ x: 1 })
+        // @ts-expect-error
+        code(() => run.scrub(() => 0), 'ANI_INVALID_OPTIONS')
     })
 
     it('a list speaks the same grammar', () => {
@@ -264,6 +445,28 @@ describe('ani.browser', () => {
         is(es.map(live), [1, 1, 0])
     })
 
+    it('a duration asked for while items move alike leaves all of them on their way', () => {
+        for (const cut of [false, true]) {
+            const h = host(),
+                es = [box(), box(), box()],
+                l = ani.list({ translateX: 0 }, { engine: h.engine })
+            l.bind(es)
+            let other = l.timeline({ translateX: 0 }, line(1))
+            if (cut) {
+                other = l.to({ translateX: 50 }, line(1))
+                h.pass(200)
+            }
+            l.to({ translateX: 100 }, line(1))
+            h.pass(400)
+            near(other.duration, 1)
+            h.pass(5000)
+            is(
+                es.map((e) => e.style.transform),
+                es.map(() => 'translateX(100px)')
+            )
+        }
+    })
+
     it('a definition that ends with set()', async () => {
         for (const def of [
             ani.sequence([
@@ -434,7 +637,7 @@ describe('ani.browser', () => {
         h.pass(1000)
         is(m.value.x, 5)
         is([live(e), live(f)], [0, 0])
-        is([e.style.left, f.style.left], ['5', '5'])
+        is([e.style.left, f.style.left], ['5px', '5px'])
     })
 
     it('an item taken away in flight stays where it is', () => {

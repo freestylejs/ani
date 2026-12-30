@@ -16,10 +16,7 @@ const FRAMEWORK: Record<string, readonly string[]> = {
 }
 /** Every package that may say a name of another. */
 const PACKAGES = readdirSync(join(ROOT, 'packages')).filter(
-    (dir) =>
-        dir !== 'web' &&
-        dir !== 'codemod' &&
-        existsSync(join(ROOT, 'packages', dir, 'src'))
+    (dir) => dir !== 'web' && existsSync(join(ROOT, 'packages', dir, 'src'))
 )
 
 const SURFACE = join(ROOT, 'surface')

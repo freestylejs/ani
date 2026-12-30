@@ -1,32 +1,17 @@
 // @vitest-environment jsdom
 
-import * as a from '@freestylejs/ani-core'
+import { ani, defaultClock } from '@freestylejs/ani-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import { ExitWatchdog } from '../exit_watchdog'
-import { createPresence } from '../presence'
+import { createPresence, type PresenceMotion } from '../presence'
 import { presenceOf } from '../presence_link'
-import type { PresenceMotion } from '../types'
 
-type Shape = {
-    opacity: number
-    translateY: number
+const motion: PresenceMotion = {
+    enter: { opacity: 1, translateY: 0 },
+    exit: { opacity: 0, translateY: 8 },
 }
-
-const motion = {
-    present: { opacity: 1, translateY: 0 },
-    initial: { opacity: 0, translateY: 8 },
-    enter: a.ani({
-        to: { opacity: 1, translateY: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
-    exit: a.ani({
-        to: { opacity: 0, translateY: 8 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
-} satisfies PresenceMotion<Shape>
+const transition = ani.curve({ duration: 0.2, ease: 'linear' })
 
 function element(): HTMLElement {
     const node = document.createElement('div')
@@ -44,7 +29,10 @@ describe('createPresence', () => {
     it('does not write styles on mount', () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
         expect(node.style.length).toBe(0)
         expect(presence.phase).toBe('present')
         presence.dispose()
@@ -54,7 +42,10 @@ describe('createPresence', () => {
     it('enters from initial values and exits to the exit target', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
 
         const enter = presence.enter()
         expect(presence.phase).toBe('entering')
@@ -75,7 +66,10 @@ describe('createPresence', () => {
     it('re-enters from the current value and interrupts the exit', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
 
         const enter = presence.enter()
         clock.frames(20)
@@ -96,6 +90,7 @@ describe('createPresence', () => {
         const clock = createManualClock()
         const node = element()
         const presence = createPresence(node, motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.05,
         })
@@ -112,10 +107,11 @@ describe('createPresence', () => {
         presence.dispose()
     })
 
-    it('does not publish present after the watchdog disposed the transition machine', async () => {
+    it('an element that was let go by its limit can enter again, from where it is', async () => {
         const clock = createManualClock()
         const node = element()
         const presence = createPresence(node, motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.05,
         })
@@ -125,8 +121,14 @@ describe('createPresence', () => {
         await expect(exit).resolves.toBe('timeout')
         expect(presence.phase).toBe('exited')
 
-        expect(await presence.enter()).toBe('disposed')
-        expect(presence.phase).toBe('exited')
+        const left = Number(node.style.opacity)
+        expect(left).toBeGreaterThan(0)
+        const entered = presence.enter()
+        expect(presence.phase).toBe('entering')
+        expect(Number(node.style.opacity)).toBe(left)
+        clock.frames(20, 16)
+        expect(await entered).toBe('ended')
+        expect(presence.phase).toBe('present')
         presence.dispose()
     })
 
@@ -135,6 +137,7 @@ describe('createPresence', () => {
         const clock = createManualClock()
         const node = element()
         const presence = createPresence(node, motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.01,
         })
@@ -155,6 +158,7 @@ describe('createPresence', () => {
         const clock = createManualClock({ timeScale: 0.25 })
         const node = element()
         const presence = createPresence(node, motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.3,
         })
@@ -167,7 +171,10 @@ describe('createPresence', () => {
     it('defaults to exit duration + 1 s of clock time for a held exit', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
         const exit = presence.exit()
         // a crossfade that never releases holds the ended exit
         presenceOf(node)!.hold(new Promise<void>(() => undefined))
@@ -185,6 +192,7 @@ describe('createPresence', () => {
         const clock = createManualClock()
         const node = element()
         const presence = createPresence(node, motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.1,
         })
@@ -210,6 +218,7 @@ describe('createPresence', () => {
     it('a paused clock does not expire the exit; resumed, the sum goes on', async () => {
         const clock = createManualClock()
         const presence = createPresence(element(), motion, {
+            transition,
             clock: clock.clock,
             maxExit: 0.05,
         })
@@ -226,9 +235,12 @@ describe('createPresence', () => {
     })
 
     it('without a clock option the exit and its watchdog run on defaultClock', () => {
-        const subscribe = vi.spyOn(a.defaultClock, 'subscribe')
-        const unsubscribe = vi.spyOn(a.defaultClock, 'unsubscribe')
-        const presence = createPresence(element(), motion, { maxExit: 5 })
+        const subscribe = vi.spyOn(defaultClock, 'subscribe')
+        const unsubscribe = vi.spyOn(defaultClock, 'unsubscribe')
+        const presence = createPresence(element(), motion, {
+            transition,
+            maxExit: 5,
+        })
         void presence.exit()
         const watchdogs = subscribe.mock.calls.filter(
             ([animatable]) => animatable instanceof ExitWatchdog
@@ -241,6 +253,7 @@ describe('createPresence', () => {
     it('maxExit Infinity arms nothing', () => {
         const clock = createManualClock()
         const presence = createPresence(element(), motion, {
+            transition,
             clock: clock.clock,
             maxExit: Infinity,
         })
@@ -255,7 +268,7 @@ describe('createPresence', () => {
     ] as const)('maxExit %s throws ANI_INVALID_OPTIONS at creation', (_label, value, kind) => {
         let error: unknown
         try {
-            createPresence(element(), motion, { maxExit: value })
+            createPresence(element(), motion, { transition, maxExit: value })
         } catch (caught) {
             error = caught
         }
@@ -266,7 +279,10 @@ describe('createPresence', () => {
     it('re-enters from the live exit value when no enter ran first', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
 
         const exit = presence.exit()
         clock.frames(5)
@@ -286,7 +302,10 @@ describe('createPresence', () => {
     it('ignores a late completion from an older exit', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
 
         const firstExit = presence.exit()
         clock.frames(2)
@@ -306,7 +325,10 @@ describe('createPresence', () => {
     it('does not let a stale enter completion clear a newer entering phase', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
 
         const firstEnter = presence.enter()
         clock.frames(2)
@@ -325,7 +347,10 @@ describe('createPresence', () => {
     it('disposes idempotently and resolves exit as disposed', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
         const exit = presence.exit()
         presence.dispose()
         presence.dispose()
@@ -336,7 +361,10 @@ describe('createPresence', () => {
     it('lets core reduced-motion jump complete the exit without frames', async () => {
         const clock = createManualClock({ reducedMotion: true })
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
         expect(await presence.exit()).toBe('exited')
         expect(presence.phase).toBe('exited')
         expect(clock.clock.size).toBe(0)
@@ -348,6 +376,7 @@ describe('createPresence handle lifecycle (PresenceHandle, types.ts; README "cre
     it('exit() called twice while exiting returns the same promise, and an exit then dispose() resolves it "disposed"', async () => {
         const clock = createManualClock()
         const presence = createPresence(element(), motion, {
+            transition,
             clock: clock.clock,
         })
         const first = presence.exit()
@@ -363,7 +392,10 @@ describe('createPresence handle lifecycle (PresenceHandle, types.ts; README "cre
     it('enter() and exit() after dispose() resolve "disposed" and change nothing; dispose() is idempotent', async () => {
         const clock = createManualClock()
         const node = element()
-        const presence = createPresence(node, motion, { clock: clock.clock })
+        const presence = createPresence(node, motion, {
+            transition,
+            clock: clock.clock,
+        })
         presence.dispose()
         presence.dispose()
         const style = node.style.cssText
@@ -377,6 +409,7 @@ describe('createPresence handle lifecycle (PresenceHandle, types.ts; README "cre
     it('a reduced-motion exit still resolves "exited" (the result mapping keeps ended runs as exited)', async () => {
         const clock = createManualClock({ reducedMotion: true })
         const presence = createPresence(element(), motion, {
+            transition,
             clock: clock.clock,
         })
         const exit = presence.exit()

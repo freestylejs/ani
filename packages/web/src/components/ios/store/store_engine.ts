@@ -1,11 +1,5 @@
-import type { Clock, Sheet, SheetEntry } from '@freestylejs/ani-core'
-import {
-    type ChannelMotion,
-    channel,
-    FrameEngine,
-    JUMP,
-} from '@freestylejs/ani-core'
-import { type SwiftSpring, swiftSpring } from '../motion'
+import { ani, type Clock, type Transition } from '@freestylejs/ani-core'
+import { eased, engineOf, type SwiftSpring, swift } from '../motion'
 import type { SheetPress } from '../scroll_binding'
 import {
     articleFrame,
@@ -22,18 +16,20 @@ import {
 } from './store_geometry'
 
 /**
- * The App Store Today card, opened, pulled and closed on Ani's clock.
+ * The App Store Today card, opened, pulled and closed.
  *
- * One surface moves: the article, laid out once at its open size. A frame of
- * spring channels (its place, the part of the article it shows, its corner and
- * a uniform scale) grows it from the pressed card to the article and back, so
- * the text is never stretched and nothing crossfades: the grid card hides the
- * instant the article covers it exactly and shows again the instant the
- * article lands on it. The scrim lies under the surface. A pull at the top of
- * the article scales the card down (the dismiss axis of the native scroller
- * recipe drives it); released past the dismiss detent it closes with the
- * release velocity, otherwise it springs back. The engine is the only writer
- * of what it moves and writes in the clock's commit phase.
+ * One surface moves: the article, laid out once at its open size. A frame
+ * (its place, the part of the article it shows, its corner and a uniform
+ * scale), one `ani.value` with the scrim and the chrome, grows it from the
+ * pressed card to the article and back, so the text is never stretched and
+ * nothing crossfades: the grid card hides the instant the article covers it
+ * exactly and shows again the instant the article lands on it. The scrim lies
+ * under the surface. A pull at the top of the article scales the card down
+ * (the dismiss axis of the native scroller recipe drives it); released past
+ * the dismiss detent it closes with the release velocity, otherwise it springs
+ * back. A command plays in the browser by itself (the places, scales and
+ * fades on the compositor, apart from the clip); a finger draws it frame by
+ * frame.
  */
 
 export interface ArticleSurface {
@@ -84,7 +80,7 @@ const BACK: SwiftSpring = { response: 0.36, dampingFraction: 0.86 }
 const FADE: SwiftSpring = { response: 0.3, dampingFraction: 1 }
 const PRESS: SwiftSpring = { response: 0.22, dampingFraction: 0.8 }
 const RELEASE: SwiftSpring = { response: 0.32, dampingFraction: 0.62 }
-const REDUCED = 0.2
+const REDUCED = eased(0.2)
 /**
  * A touch waits this long (s) before the card sinks, as a scroll view holds
  * a touch back to see whether it scrolls (UIScrollView's
@@ -98,66 +94,146 @@ const UNIT = { position: 0.0005, speed: 0.005 }
 
 type Phase = 'closed' | 'open' | 'closing'
 
+const FRAME_KEYS = ['x', 'y', 't', 'w', 'h', 'r', 'k'] as const
+type Frame = { readonly [K in (typeof FRAME_KEYS)[number]]: number }
+const NOWHERE: Frame = {
+    x: 0,
+    y: 0,
+    t: 0,
+    w: 0,
+    h: 0,
+    r: STORE.cardRadius,
+    k: 1,
+}
+
+/** A grid card, and how deep it is pressed. */
 class Pressable {
-    readonly scale = channel(1, UNIT)
-    constructor(public element: HTMLElement) {}
-    /** The card's declarations: no transform at rest, so it is never a layer for nothing. */
-    entry(time: number, hidden: boolean): SheetEntry {
-        const s = this.scale.valueAt(time)
-        // by what is drawn: a touch press waiting out its delay draws 1
-        const rest =
-            Math.abs(s - 1) < 1e-4 &&
-            Math.abs(this.scale.velocityAt(time)) < 1e-3
-        return {
-            element: this.element,
-            style: {
-                transform: rest ? '' : `scale(${s.toFixed(4)})`,
-                visibility: hidden ? 'hidden' : '',
-            },
-        }
+    private readonly press
+    private unbind: (() => void) | null = null
+    /** The article covers it. */
+    private covered = false
+
+    constructor(
+        public element: HTMLElement,
+        clock: Clock
+    ) {
+        this.press = ani.value(
+            { scale: 1 },
+            {
+                engine: engineOf(clock),
+                clock,
+                reducedMotion: 'ignore',
+                tolerance: UNIT,
+            }
+        )
+        this.attach(element)
+    }
+
+    attach(element: HTMLElement) {
+        this.unbind?.()
+        this.element = element
+        this.unbind = this.press.bind(element, ({ scale }) => ({
+            // no transform at rest, so it is never a layer for nothing
+            transform: scale === 1 ? undefined : `scale(${scale.toFixed(4)})`,
+            visibility: this.covered ? 'hidden' : undefined,
+        }))
+    }
+
+    /** How large it is drawn now. */
+    get scale(): number {
+        return this.press.value.scale
+    }
+
+    /** Sinks or rises to `scale`; at once without a way. */
+    to(scale: number, by: Transition | null, delay = 0) {
+        if (!by) this.press.set({ scale })
+        else if (delay > 0)
+            this.press.to(ani.delay(delay, ani.to({ scale }, by)))
+        else this.press.to({ scale }, by)
+    }
+
+    /** Hides under the article that covers it, or shows again. */
+    cover(covered: boolean) {
+        if (covered === this.covered) return
+        this.covered = covered
+        this.press.redraw()
+    }
+
+    dispose() {
+        this.press.dispose()
     }
 }
 
-export class StoreEngine extends FrameEngine {
+export class StoreEngine {
+    private readonly clock: Clock
     private readonly cards = new Map<string, Pressable>()
+    /** The frame, the scrim, the chrome, and the surface's own opacity (1, except for the reduced-motion crossfade). */
+    private readonly drawn
+    /** Where the frame rests or goes. */
+    private goal: Frame = NOWHERE
     private surface: ArticleSurface | null = null
+    /** Undoes what was bound to the surface. */
+    private bound: (() => void)[] = []
     private id: string | null = null
     private phase: Phase = 'closed'
+    private disposed = false
     private article: Rect = { x: 0, y: 0, w: 0, h: 0 }
     private view: Rect = { x: 0, y: 0, w: 0, h: 0 }
     private photo: Photo = { width: 1, height: 1, focus: { x: 0.5, y: 0.5 } }
     private fills = false
     private titled = true
     private caught: Caught | null = null
-    private readonly frame = {
-        x: channel(0, PX),
-        y: channel(0, PX),
-        t: channel(0, PX),
-        w: channel(0, PX),
-        h: channel(0, PX),
-        r: channel(STORE.cardRadius, PX),
-        k: channel(1, UNIT),
-    }
-    private readonly scrim = channel(0, UNIT)
-    private readonly chrome = channel(0, UNIT)
-    /** The surface's own opacity: 1, except for the reduced-motion crossfade. */
-    private readonly fade = channel(1, UNIT)
 
     constructor(private readonly options: StoreEngineOptions) {
-        super(options.clock)
+        this.clock = options.clock
+        this.drawn = ani.value(
+            { ...NOWHERE, scrim: 0, chrome: 0, fade: 1 },
+            {
+                engine: engineOf(this.clock),
+                clock: this.clock,
+                // it crossfades then
+                reducedMotion: 'ignore',
+                tolerance: {
+                    x: PX,
+                    y: PX,
+                    t: PX,
+                    w: PX,
+                    h: PX,
+                    r: PX,
+                    k: UNIT,
+                    scrim: UNIT,
+                    chrome: UNIT,
+                    fade: UNIT,
+                },
+            }
+        )
+    }
+
+    private get reduced(): boolean {
+        return this.clock.reducedMotion
     }
 
     /* ───────────────────────── grid ───────────────────────── */
 
     /** A grid card's element (null when it unmounts). */
     card(id: string, element: HTMLElement | null) {
-        if (!element) {
-            this.cards.delete(id)
-            return
-        }
         const found = this.cards.get(id)
-        if (found) found.element = element
-        else this.cards.set(id, new Pressable(element))
+        if (!element) {
+            found?.dispose()
+            this.cards.delete(id)
+        } else if (found) found.attach(element)
+        else {
+            const card = new Pressable(element, this.clock)
+            this.cards.set(id, card)
+            card.cover(this.covers(id))
+        }
+    }
+
+    /** Whether the article is drawn over the grid card it came from. */
+    private covers(id: string): boolean {
+        // under reduced motion it fades out over the card
+        const fades = this.phase === 'closing' && this.reduced
+        return this.phase !== 'closed' && this.id === id && !fades
     }
 
     /**
@@ -165,26 +241,15 @@ export class StoreEngine extends FrameEngine {
      * `TOUCH_PRESS_DELAY`, so a release or a scroll before then leaves it up.
      */
     press(id: string, touch = false) {
-        const card = this.cards.get(id)
-        if (!card || this.reduced) return
-        card.scale.retarget(
-            STORE.press,
-            this.now,
-            swiftSpring(PRESS, touch ? TOUCH_PRESS_DELAY : 0)
-        )
-        this.play()
+        if (this.reduced) return
+        this.cards
+            .get(id)
+            ?.to(STORE.press, swift(PRESS), touch ? TOUCH_PRESS_DELAY : 0)
     }
 
     /** The finger lifted or left: the card comes back up. */
     release(id: string) {
-        const card = this.cards.get(id)
-        if (!card) return
-        card.scale.retarget(
-            1,
-            this.now,
-            this.reduced ? JUMP : swiftSpring(RELEASE)
-        )
-        this.play()
+        this.cards.get(id)?.to(1, this.reduced ? null : swift(RELEASE))
     }
 
     /* ───────────────────────── open / close ───────────────────────── */
@@ -198,20 +263,15 @@ export class StoreEngine extends FrameEngine {
         return this.phase
     }
 
-    /** The frame drawn at `time` (tests, oracles). */
-    pose(time = this.now): CardFrame & { scrim: number; chrome: number } {
-        const f = this.frame
-        return {
-            x: f.x.valueAt(time),
-            y: f.y.valueAt(time),
-            t: f.t.valueAt(time),
-            w: f.w.valueAt(time),
-            h: f.h.valueAt(time),
-            r: f.r.valueAt(time),
-            k: f.k.valueAt(time),
-            scrim: this.scrim.valueAt(time),
-            chrome: this.chrome.valueAt(time),
-        }
+    /** The frame drawn now (tests, oracles). */
+    pose(): CardFrame & { scrim: number; chrome: number } {
+        const { fade: _, ...pose } = this.drawn.value
+        return pose
+    }
+
+    /** How fast each number of the frame moves now, per second. */
+    get velocity(): CardFrame {
+        return mapFrame((key) => this.drawn.velocity[key])
     }
 
     /**
@@ -223,11 +283,11 @@ export class StoreEngine extends FrameEngine {
         if (this.disposed) return
         const card = this.cards.get(id)
         if (!card) return
+        const { drawn, reduced } = this
+        const { velocity } = drawn
         // a closing article stops where it is drawn, inline, to be measured
-        this.holdNative()
-        const time = this.now
+        drawn.stop()
         const resume = this.phase === 'closing' && this.id === id
-        this.surface = surface
         this.id = id
         this.photo = photo
         this.phase = 'open'
@@ -236,28 +296,31 @@ export class StoreEngine extends FrameEngine {
         // The article and its scrim are hidden until the first open draws them.
         surface.surface.style.visibility = 'visible'
         const target = articleFrame(this.article, this.fills)
-        const reduced = this.reduced
         if (!resume) {
-            const scale = card.scale.valueAt(time)
-            const start = cardFrame(this.cardRect(card.element), scale)
-            this.jumpFrame(start)
-            this.scrim.jump(0)
-            this.chrome.jump(0)
-            this.fade.jump(reduced ? 0 : 1)
+            this.put(cardFrame(this.cardRect(card.element), card.scale), {
+                scrim: 0,
+                chrome: 0,
+                fade: reduced ? 0 : 1,
+            })
         }
-        card.scale.jump(1)
+        card.to(1, null)
+        this.attach(surface)
+        // turned around, everything goes on from the speed it had
+        const go = (goal: Partial<typeof drawn.value>, by: Transition) =>
+            drawn.to(goal, {
+                transition: by,
+                velocity: resume ? pick(velocity, goal) : undefined,
+            })
         if (reduced) {
-            this.setFrame(target, time, JUMP)
-            this.fade.retarget(1, time, { kind: 'tween', duration: REDUCED })
-            this.scrim.retarget(1, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.retarget(1, time, { kind: 'tween', duration: REDUCED })
+            this.put(target)
+            go({ fade: 1, scrim: 1, chrome: 1 }, REDUCED)
         } else {
-            this.setFrame(target, time, swiftSpring(OPEN))
-            this.scrim.retarget(1, time, swiftSpring(FADE))
-            this.chrome.retarget(1, time, swiftSpring(FADE, 0.12))
+            this.goal = target
+            go({ ...target }, swift(OPEN))
+            go({ scrim: 1 }, swift(FADE))
+            drawn.to(ani.delay(0.12, ani.to({ chrome: 1 }, swift(FADE))))
         }
-        this.draw(time)
-        this.play()
+        for (const [name, one] of this.cards) one.cover(this.covers(name))
     }
 
     /** Closes the open article back into its grid card, from where it is drawn. */
@@ -271,48 +334,66 @@ export class StoreEngine extends FrameEngine {
         if (!this.surface || this.id === null) return
         const card = this.cards.get(this.id)
         if (!card) return
-        const time = this.now
         this.phase = 'closing'
         this.caught = null
         // Only what shows closes. A scrolled article goes back to its top
         // without a jump: the frame starts at the row now at the view's top
         // (or the article's top), drawn where that row is, down to the view's
         // bottom or the article's end, and its top row then runs back to 0.
-        // Each channel keeps its velocity: only offscreen rows are re-based.
-        const scroller = this.surface.scroller
+        // Each number keeps its velocity: only offscreen rows are re-based.
+        const { scroller } = this.surface
         const scrolled = scroller.scrollTop
-        const f = this.frame
-        const k = f.k.valueAt(time)
-        const y = f.y.valueAt(time) - scrolled * k
+        const speeds = this.velocity
+        const pose = this.pose()
+        const { k } = pose
+        const y = pose.y - scrolled * k
         const row = Math.max(0, (this.view.y - y) / k)
         const top = y + row * k
-        const bottom = Math.min(
-            this.view.y + this.view.h,
-            y + f.h.valueAt(time) * k
-        )
+        const bottom = Math.min(this.view.y + this.view.h, y + pose.h * k)
         if (scrolled > 0) scroller.scrollTop = 0
-        const start: Partial<CardFrame> = {
+        this.put({
+            ...mapFrame((key) => pose[key]),
             y: top,
-            t: f.t.valueAt(time) + row,
+            t: pose.t + row,
             h: Math.max(0, (bottom - top) / k),
-        }
-        const target = cardFrame(this.cardRect(card.element))
+        })
+        const { drawn } = this
         if (this.reduced) {
-            this.setFrame(this.pose(time), time, JUMP, {}, start)
-            this.fade.retarget(0, time, { kind: 'tween', duration: REDUCED })
-            this.scrim.retarget(0, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.retarget(0, time, { kind: 'tween', duration: REDUCED })
+            drawn.to({ scrim: 0, chrome: 0 }, REDUCED)
+            this.closesWith(drawn.to({ fade: 0 }, REDUCED).finished)
         } else {
-            this.setFrame(target, time, swiftSpring(CLOSE), velocity, start)
-            this.scrim.retarget(0, time, swiftSpring(FADE))
-            this.chrome.retarget(
-                0,
-                time,
-                swiftSpring({ response: 0.16, dampingFraction: 1 })
+            this.goal = cardFrame(this.cardRect(card.element))
+            this.closesWith(
+                drawn.to(
+                    { ...this.goal },
+                    {
+                        transition: swift(CLOSE),
+                        velocity: { ...speeds, ...velocity },
+                    }
+                ).finished
+            )
+            drawn.to({ scrim: 0 }, swift(FADE))
+            drawn.to(
+                { chrome: 0 },
+                swift({ response: 0.16, dampingFraction: 1 })
             )
         }
-        this.draw(time)
-        this.play()
+        card.cover(this.covers(this.id))
+    }
+
+    /** The article is gone once this motion ends, unless something else takes it. */
+    private async closesWith(motion: Promise<string>) {
+        if ((await motion) !== 'ended') return
+        const { id, phase, caught } = this
+        if (phase !== 'closing' || id === null || caught || this.disposed)
+            return
+        this.phase = 'closed'
+        this.id = null
+        this.drawn.stop()
+        this.detach()
+        // in the frame the article lands on it
+        this.cards.get(id)?.cover(false)
+        this.options.onClosed(id)
     }
 
     /**
@@ -325,33 +406,16 @@ export class StoreEngine extends FrameEngine {
     hold(): SheetPress | null {
         if (this.phase === 'closed' || !this.surface || this.id === null)
             return null
-        // the finger takes the motion off the compositor where it is drawn
-        this.holdNative()
-        const time = this.now
-        const pose = this.pose(time)
-        const drawn: CardFrame = {
-            x: pose.x,
-            y: pose.y,
-            t: pose.t,
-            w: pose.w,
-            h: pose.h,
-            r: pose.r,
-            k: pose.k,
-        }
-        this.jumpFrame(drawn)
+        const { scrim, chrome, ...frame } = this.pose()
+        const { fade } = this.drawn.value
         const closing = this.phase === 'closing'
-        if (closing) {
-            // the close stops under the finger, its scrim and chrome with it
-            this.scrim.jump(pose.scrim)
-            this.chrome.jump(pose.chrome)
-            this.fade.jump(this.fade.valueAt(time))
-        }
+        // the close stops under the finger, its scrim and chrome with it
+        this.put(frame, closing ? { scrim, chrome, fade } : {})
         const rest = pulledFrame(this.article, this.view, 0, this.fills)
         this.caught = {
-            delta: mapFrame((key) => drawn[key] - rest[key]),
+            delta: mapFrame((key) => frame[key] - rest[key]),
             closing,
         }
-        this.draw(time)
         return {
             offset: 0,
             detents: [0, STORE.dismiss],
@@ -368,12 +432,12 @@ export class StoreEngine extends FrameEngine {
 
     /** The finger lifted the caught article at `from` px moving `velocity` px/s. */
     private land(index: number, velocity: number, from: number): number {
-        const caught = this.caught
+        const { caught } = this
         if (!caught) return 0
         const motion = this.pullVelocity(from, velocity)
         this.caught = null
         if (index === 1) {
-            const id = this.id
+            const { id } = this
             this.closeFrom(motion)
             if (!caught.closing && id !== null) this.options.onDismiss(id)
             return STORE.dismiss
@@ -392,134 +456,104 @@ export class StoreEngine extends FrameEngine {
 
     /** A caught closing article lands open: its scrim and chrome come back, and the selection with it. */
     private reopen() {
-        const time = this.now
-        const id = this.id
+        const { id, reduced } = this
         this.phase = 'open'
-        if (this.reduced) {
-            this.scrim.retarget(1, time, { kind: 'tween', duration: REDUCED })
-            this.chrome.retarget(1, time, { kind: 'tween', duration: REDUCED })
-            this.fade.retarget(1, time, { kind: 'tween', duration: REDUCED })
-        } else {
-            this.scrim.retarget(1, time, swiftSpring(FADE))
-            this.chrome.retarget(1, time, swiftSpring(FADE))
-        }
-        if (id !== null) this.options.onReopen(id)
+        const by = reduced ? REDUCED : swift(FADE)
+        this.drawn.to(
+            reduced
+                ? { scrim: 1, chrome: 1, fade: 1 }
+                : { scrim: 1, chrome: 1 },
+            by
+        )
+        if (id === null) return
+        this.cards.get(id)?.cover(this.covers(id))
+        this.options.onReopen(id)
     }
 
-    override dispose() {
-        super.dispose()
-        this.surface = null
+    /** Nothing moves after it: the article and the cards stay as they are drawn. */
+    dispose() {
+        this.disposed = true
+        this.drawn.dispose()
+        for (const card of this.cards.values()) card.dispose()
         this.cards.clear()
+        this.bound = []
+        this.surface = null
     }
 
-    /* ───────────────────────── frame ───────────────────────── */
+    /* ───────────────────────── drawing ───────────────────────── */
 
-    protected step(time: number) {
-        if (this.phase !== 'closing' || this.id === null || this.caught) return
-        if (!this.frameSettled(time) || !this.fade.settledAt(time)) return
-        const id = this.id
-        this.phase = 'closed'
-        this.id = null
-        this.options.onClosed(id)
+    private detach() {
+        for (const undo of this.bound) undo()
+        this.bound = []
+        this.surface = null
     }
 
-    protected moving(time: number): boolean {
-        for (const card of this.cards.values())
-            if (!card.scale.settledAt(time)) return true
-        if (this.phase === 'closed') return false
-        return (
-            !this.frameSettled(time) ||
-            !this.scrim.settledAt(time) ||
-            !this.chrome.settledAt(time) ||
-            !this.fade.settledAt(time)
-        )
-    }
-
-    protected draw(time: number) {
-        this.drawSheet(time)
-    }
-
-    protected override sheet(time: number): Sheet {
-        const shown = this.phase === 'closed' ? null : this.id
-        const reduced = this.phase === 'closing' && this.reduced
-        const sheet: SheetEntry[] = []
-        for (const [id, card] of this.cards)
-            sheet.push(card.entry(time, id === shown && !reduced))
-        const surface = this.surface
-        if (!surface || this.phase === 'closed') return sheet
-        const pose = this.pose(time)
-        const frame = drawable(pose, this.article)
-        const p = photoTransform(
-            this.photo,
-            { w: this.article.w, h: STORE.hero },
-            frame
-        )
-        const fade = clamp(this.fade.valueAt(time))
-        const settled = this.frameSettled(time)
-        // the photo at rest in the open article wears no transform
-        const photo =
-            settled &&
-            Math.abs(p.scale - 1) < 1e-4 &&
-            Math.abs(p.x) < 0.01 &&
-            Math.abs(p.y) < 0.01
-                ? ''
-                : `translate3d(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px,0) scale(${p.scale.toFixed(4)})`
-        sheet.push(
-            {
-                element: surface.surface,
-                style: {
+    /** Draws the article on `surface`. */
+    private attach(surface: ArticleSurface) {
+        if (this.surface === surface) {
+            // it was measured again
+            this.drawn.redraw()
+            return
+        }
+        this.detach()
+        this.surface = surface
+        const { drawn } = this
+        const { title } = surface
+        this.bound = [
+            drawn.bind(surface.surface, ({ scrim, chrome, fade, ...pose }) => {
+                const frame = drawable(pose, this.article)
+                return {
                     transform: frameTransform(frame, this.article),
                     // a moving frame always clips, so a run never passes
                     // through an absent clip; the article at rest wears none
                     clipPath:
                         frameClip(frame, this.article) ??
-                        (settled
-                            ? ''
+                        (this.rests(pose)
+                            ? undefined
                             : `inset(0px 0px 0px 0 round ${Math.max(0, frame.r).toFixed(2)}px)`),
                     // a property its children apply to themselves, so no
                     // material in it (the close button's blur) is under an
                     // opacity ancestor
-                    '--ani-store-fade': fade > 0.9995 ? '' : fade.toFixed(3),
-                },
-            },
-            {
-                element: surface.photo,
-                style: { transform: photo },
-            },
-            {
-                element: surface.scrim,
-                style: { opacity: clamp(pose.scrim).toFixed(3) },
-            },
-            {
-                // the close button is a material: it fades itself
-                element: surface.chrome,
-                style: { opacity: clamp(pose.chrome * fade).toFixed(3) },
-            }
-        )
-        if (surface.title && !this.titled)
-            sheet.push({
-                element: surface.title,
-                style: { opacity: clamp(pose.chrome).toFixed(3) },
-            })
-        return sheet
+                    '--ani-store-fade': fade > 0.9995 ? undefined : unit(fade),
+                }
+            }),
+            drawn.bind(surface.photo, (pose) => {
+                const { x, y, scale } = photoTransform(
+                    this.photo,
+                    { w: this.article.w, h: STORE.hero },
+                    drawable(pose, this.article)
+                )
+                // the photo at rest in the open article wears no transform
+                const plain =
+                    this.rests(pose) &&
+                    Math.abs(scale - 1) < 1e-4 &&
+                    Math.abs(x) < 0.01 &&
+                    Math.abs(y) < 0.01
+                return {
+                    transform: plain
+                        ? undefined
+                        : `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${scale.toFixed(4)})`,
+                }
+            }),
+            drawn.bind(surface.scrim, ({ scrim }) => ({
+                opacity: unit(scrim),
+            })),
+            // the close button is a material: it fades itself
+            drawn.bind(surface.chrome, ({ chrome, fade }) => ({
+                opacity: unit(chrome * clamp(fade)),
+            })),
+        ]
+        if (title)
+            this.bound.push(
+                drawn.bind(title, ({ chrome }) => ({
+                    opacity: this.titled ? undefined : unit(chrome),
+                }))
+            )
     }
 
-    /** Plays every motion to its end, natively where the clock allows (C-5.8). */
-    private play() {
-        let until = this.now
-        for (const card of this.cards.values())
-            until = Math.max(until, card.scale.settlesAt)
-        if (this.phase !== 'closed') {
-            for (const channel of Object.values(this.frame))
-                until = Math.max(until, channel.settlesAt)
-            until = Math.max(
-                until,
-                this.scrim.settlesAt,
-                this.chrome.settlesAt,
-                this.fade.settlesAt
-            )
-        }
-        this.playNative(until)
+    /** Whether the frame is where it rests: only one that is there for good is exactly there. */
+    private rests(frame: Frame): boolean {
+        return FRAME_KEYS.every((key) => frame[key] === this.goal[key])
     }
 
     /* ───────────────────────── helpers ───────────────────────── */
@@ -549,60 +583,18 @@ export class StoreEngine extends FrameEngine {
         return { x: box.left, y: box.top, w: box.width, h: box.height }
     }
 
-    private frameSettled(time: number): boolean {
-        for (const channel of Object.values(this.frame))
-            if (!channel.settledAt(time)) return false
-        return true
-    }
-
-    private jumpFrame(frame: CardFrame) {
-        const f = this.frame
-        f.x.jump(frame.x)
-        f.y.jump(frame.y)
-        f.t.jump(frame.t)
-        f.w.jump(frame.w)
-        f.h.jump(frame.h)
-        f.r.jump(frame.r)
-        f.k.jump(frame.k)
-    }
-
-    /**
-     * Retargets every frame channel to `frame`. A channel starts from
-     * `start` (a value re-based where nothing shows) or where it is drawn,
-     * and with `velocity` (a release) or the velocity it has.
-     */
-    private setFrame(
+    /** Puts the frame in place, at rest, and some of what fades with it. */
+    private put(
         frame: CardFrame,
-        time: number,
-        motion: ChannelMotion,
-        velocity: Partial<CardFrame> = {},
-        start: Partial<CardFrame> = {}
+        fades: { scrim?: number; chrome?: number; fade?: number } = {}
     ) {
-        const f = this.frame
-        for (const key of ['x', 'y', 't', 'w', 'h', 'r', 'k'] as const) {
-            const channel = f[key]
-            const value = start[key]
-            const speed = velocity[key]
-            if (value === undefined && speed === undefined) {
-                channel.retarget(frame[key], time, motion)
-                continue
-            }
-            if (motion.kind === 'jump' && value !== undefined) {
-                channel.jump(value)
-                continue
-            }
-            channel.launch(frame[key], time, motion, {
-                value: value ?? channel.valueAt(time),
-                velocity: speed ?? channel.velocityAt(time),
-            })
-        }
+        this.goal = mapFrame((key) => frame[key])
+        this.drawn.set({ ...this.goal, ...fades })
     }
 
     /** The article pulled `offset` px down from where it was caught (drawn at once). */
     private pull(offset: number) {
-        if (!this.surface || !this.caught) return
-        this.jumpFrame(this.pulledAt(offset))
-        this.draw(this.now)
+        if (this.surface && this.caught) this.put(this.pulledAt(offset))
     }
 
     /** The pull's frame at `offset`, with the caught offset fading out over the dismiss distance. */
@@ -629,21 +621,26 @@ export class StoreEngine extends FrameEngine {
 
     /** A pull that does not dismiss springs back to the open article. */
     private back(velocity: Partial<CardFrame>) {
-        const time = this.now
-        this.setFrame(
-            articleFrame(this.article, this.fills),
-            time,
-            this.reduced ? JUMP : swiftSpring(BACK),
-            velocity
-        )
-        this.draw(time)
-        this.play()
+        const target = articleFrame(this.article, this.fills)
+        if (this.reduced) return this.put(target)
+        // it leaves from here and now, however long the finger rested here
+        this.put(this.pose())
+        this.goal = target
+        this.drawn.to({ ...target }, { transition: swift(BACK), velocity })
+        this.drawn.redraw()
     }
 }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
+const unit = (v: number) => clamp(v).toFixed(3)
 
-const FRAME_KEYS = ['x', 'y', 't', 'w', 'h', 'r', 'k'] as const
+/** What `from` says of the keys of `keys`. */
+function pick<T extends object>(from: T, keys: Partial<T>): Partial<T> {
+    const out: Partial<T> = {}
+    for (const key in keys) out[key] = from[key]
+    return out
+}
+
 /** A frame built key by key. */
 function mapFrame(value: (key: keyof CardFrame) => number): CardFrame {
     const out: Record<string, number> = {}

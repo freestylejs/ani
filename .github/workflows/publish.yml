@@ -63,6 +63,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # `changeset publish` publishes whatever version npm does not have yet
+      - name: Versioned
+        if: ${{ !inputs.dry_run }}
+        run: node scripts/release.ts ready
+
       - name: Verify
         run: pnpm test:ci
 

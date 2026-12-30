@@ -6,8 +6,8 @@ description: "One element to the user, two in the code: a card that opens into a
 Give two elements the same `layoutId` and they are one element to the user. When the one on the page goes and the other comes, the new one starts from the place, the size and the speed of the old one.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+import { ani } from '@freestylejs/ani-core'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 function Underline() {
@@ -36,13 +36,13 @@ Ids are shared within a [group](/en/docs/guides/layout#groups). Two lists with t
 The surface, the image and the title each have an id of their own, so each finds its own way.
 
 ```tsx
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useState } from 'react'
 
 type CardData = { id: string; title: string; image: string }
@@ -122,9 +122,14 @@ export function Cards({ cards }: { cards: CardData[] }) {
 
 ### The rules
 
--   **Who leads.** The newest element with the id that is not leaving. Two that both stay warn `ANI_DEV_LAYOUT_DUPLICATE_ID`, and the older one moves on its own.
--   **After a gap.** The place of an element that went is kept for one second (`retain` of the group). It is not used if the element left a container that was scrolling: the new one then only enters.
+-   **Who leads.** The newest element with the id that is not leaving. Two that both stay warn [`ANI_DEV_LAYOUT_DUPLICATE_ID`](/en/docs/errors#ani_dev_layout_duplicate_id), and the older one moves on its own.
+-   **After a gap.** The place of an element that went is kept for one second (`retain` of the group). It is not used if the element left a container that was still scrolling: the new one then only enters.
 -   **Crossfade.** It takes place when the old element is still leaving under presence. Both are drawn in the same box: the new one fades in over the first half, the old one fades out over the second, so nothing behind them shows through. `layoutCrossfade: false` on either turns it off.
 -   **Corners** go from the radius of the old element to that of the new one. `radius: false` on either leaves them alone.
--   **Opacity** belongs to layout here. A presence that animates `opacity` on the element itself turns the crossfade off and warns `ANI_DEV_LAYOUT_PRESENCE_OPACITY`. Put that presence on an element inside.
+-   **Opacity** belongs to layout here. A presence that animates `opacity` on the element itself turns the crossfade off and warns [`ANI_DEV_LAYOUT_PRESENCE_OPACITY`](/en/docs/errors#ani_dev_layout_presence_opacity). Put that presence on an element inside.
 -   **Focus.** The element that leaves is `inert` during the crossfade. If focus is inside it, there is no crossfade: [move focus as you open the new surface](/en/docs/guides/layout#accessibility).
+
+### Related
+
+-   [Layout](/en/docs/guides/layout), [Presence](/en/docs/guides/layout-presence).
+-   [Shared elements in Solid](/en/docs/solid/shared-elements).

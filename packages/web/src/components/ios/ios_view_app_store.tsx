@@ -1,11 +1,11 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     shareElement,
     type ViewTransitionResult,
     viewTransition,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { STORE } from './store/store_geometry'

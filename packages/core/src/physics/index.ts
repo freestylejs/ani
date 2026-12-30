@@ -1,4 +1,4 @@
-import { perceptual, settleTime, spring } from './spring'
+import { perceptual, spring } from './spring'
 
 export type {
     SettleTolerance,
@@ -7,7 +7,7 @@ export type {
 } from './spring'
 
 /**
- * Pure numeric physics: the physical spring, its settle time and perceptual
+ * Pure numeric physics: the physical spring and its perceptual
  * timeline (ARCHITECTURE §3). The release projection is gesture's `project`.
  */
 export const physics = {
@@ -16,8 +16,6 @@ export const physics = {
      * the displacement from the target.
      */
     spring,
-    /** First time a spring stays within the settle tolerances. */
-    settleTime,
     /** Perceptual progress of a spring of perceptual duration `D`, 0–1. */
     perceptual,
 } as const

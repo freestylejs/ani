@@ -7,12 +7,8 @@
  * BLOCK for G9/G11, not a fabricated ratio.
  */
 
-import { createClock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
-import {
-    createLayoutGroup,
-    type LayoutGroup,
-} from '@freestylejs/ani-layout/next'
+import { ani, createClock } from '@freestylejs/ani-core'
+import { createLayoutGroup, type LayoutGroup } from '@freestylejs/ani-layout'
 import { median, percentile } from '../stats.ts'
 import type {
     CostRun,

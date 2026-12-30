@@ -117,12 +117,6 @@ importers:
         specifier: workspace:^
         version: link:../layout
 
-  packages/codemod:
-    dependencies:
-      typescript:
-        specifier: 6.0.2
-        version: 6.0.2
-
   packages/core: {}
 
   packages/gesture: {}

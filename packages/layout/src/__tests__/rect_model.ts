@@ -165,7 +165,7 @@ export function createRectModel(initial: RectModelOptions = {}): RectModel {
         const html = elt as HTMLElement
         const layout = boxes.get(html)
         return new Proxy(raw, {
-            get(target, prop, receiver) {
+            get(target, prop) {
                 if (prop === 'translate') return html.style.translate || 'none'
                 if (prop === 'scale') return html.style.scale || 'none'
                 if (prop === 'rotate') return html.style.rotate || 'none'
@@ -194,7 +194,7 @@ export function createRectModel(initial: RectModelOptions = {}): RectModel {
                 if (prop === 'transitionProperty') {
                     return html.style.transitionProperty || 'none'
                 }
-                const value = Reflect.get(target, prop, receiver)
+                const value = Reflect.get(target, prop)
                 return typeof value === 'function' ? value.bind(target) : value
             },
         })

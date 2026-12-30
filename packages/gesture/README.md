@@ -71,7 +71,7 @@ it is `{ x: 0, y: 0 }` at `onBegin` and the finger's displacement since the Pan 
 the object never steps by the slop.
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { Pan } from '@freestylejs/ani-gesture'
 
 const row = document.querySelector<HTMLElement>('#row')!
@@ -117,7 +117,8 @@ you build in `onChange` is as fresh as the event of `onEnd`; still, decide a rel
 event (its `travel` and `velocity`) rather than from state your own code cached.
 
 Common options: `enabled`, `simultaneousWith`, `requireFailureOf`, `shouldReceive(target)`,
-`touchAction: false` and `promote`. `promote` names a `will-change` value (for example
+`touchAction: false` and `promote`. With `enabled: false` the element scrolls and selects as if
+the recognizer were not there. `promote` names a `will-change` value (for example
 `'transform'`) that is set at the `pointerdown` starting a press, before `onPress`, and removed at
 the press's end, cancel or failure, so what your handlers move has its compositor layer before the
 first moving frame. It is off by default, shared by the recognizers pressing one element, never
@@ -233,8 +234,8 @@ a draggable card can stay a `<button>`.
   finger lands); `set(offset)` restores one; `setBounds(min, max, now, size?)` follows a content
   or viewport resize. `settled` is true at rest and while dragging. See the sheet-plus-list recipe.
 
-Every function throws `RangeError` with `code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite
-argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
+Every function but `recordSample`, which ignores a sample that is not finite, throws `RangeError` with
+`code: 'ANI_GESTURE_INVALID_OPTIONS'` for a non-finite argument or one outside its domain; so do the recognizers' constructors and `update()`, and a
 duration option above 30 (`ScrollModel`'s `bounceDuration` included) throws with "durations are in
 seconds". `Infinity` is accepted by one duration option, `Tap.maxDuration` (no limit); it is not a general
 error elsewhere: `Pan`'s `maxPointers: Infinity` is valid.
@@ -245,9 +246,8 @@ In development builds (the `development` export condition) the package prints it
 per document, code and subject, as `[ANI_DEV_GESTURE_<WHAT>] message <docs url>`; the production build
 prints nothing. This holds in every framework and in vanilla code, with no setup.
 `PointerTracker.for(document).setDiagnostic(sink)` receives the same diagnostics as `(code, detail)`
-and replaces the default print (`setDiagnostic(null)` restores it). Codes: `ANI_DEV_GESTURE_DUPLICATE_COPY`,
-`ANI_DEV_GESTURE_CAPTURE_REFUSED`, `ANI_DEV_GESTURE_TOUCH_ACTION`, `ANI_DEV_GESTURE_BROWSER_CANCEL`,
-`ANI_DEV_GESTURE_SLOP_ORDER`, `ANI_DEV_GESTURE_NATIVE_UI` (see the error reference).
+and replaces the default print (`setDiagnostic(null)` restores it). Every code has
+[a section of its own](https://ani.freestylejs.dev/en/docs/errors#development-warnings).
 
 ## Reduced motion
 
@@ -328,7 +328,7 @@ under `prefers-reduced-motion: reduce`.
   finger. Up: the sheet rises to its top, then the list scrolls. Down: the list scrolls to 0, then the sheet
   sinks. At the lift the one that took the last part gets the velocity: the list coasts, the sheet springs to
   `snapTarget(offset, v, detents)`. The whole script, as the tests run it, is
-  [a sheet over a list](https://freestyle-ani.vercel.app/en/docs/recipes/sheet-and-list).
+  [a sheet over a list](https://ani.freestylejs.dev/en/docs/recipes/sheet-and-list).
   Non-drag alternative: the list scrolls natively by keyboard (arrows, Page, Home, End and Space
   when focused), wheel, scrollbar and assistive technology, none of which the binding intercepts;
   the sheet's grabber is a button that moves the sheet between its positions.
@@ -339,10 +339,10 @@ under `prefers-reduced-motion: reduce`.
 
 `@freestylejs/ani-gesture/testing` drives recognizers in jsdom without a private harness:
 `pointerEvent(type, x, y, time, options?)` builds a `PointerEvent` with a position and a `timeStamp`
-(jsdom has neither), `new Finger({ kind?, id?, clock? })` scripts `down`, `move`, `up`, `cancel` and
+(jsdom has neither), `new Finger({ kind?, id?, primary?, clock? })` scripts `down`, `move`, `up`, `cancel` and
 `lostCapture` on an element (the timestamp is the positional `time` argument of `down`, `move`, `up` and
 `cancel`, else the injected `clock`'s `now()`; neither is a `TypeError`; `lostCapture` is the one synthetic
-event, with a `timeStamp` of 0), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
+event, with a `timeStamp` of 0; the second finger of a pinch needs `primary: false`), and `stubPointerCapture()` installs a pointer-capture stub and returns its restore
 function. Pass `ManualClock.timers` from `@freestylejs/ani-core/testing` as `timers` to run a Tap or a
 LongPress on manual time.
 

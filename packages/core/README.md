@@ -17,7 +17,7 @@ of them and is versioned alone.
 ## Quick start
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 // A motion is a plain value. Every time is in seconds.
 const enter = ani.sequence([
@@ -43,11 +43,13 @@ card.to({ translateY: 0, scale: 1 })
 
 | Entry | What it has |
 | :--- | :--- |
-| `@freestylejs/ani-core` | `ani`, the clock, errors, and `channel` and `FrameEngine` for engines of your own |
+| `@freestylejs/ani-core` | `ani`, the clock and errors |
+| `@freestylejs/ani-core/ani` | What is in `ani`, name by name: `import * as ani` from here where esbuild bundles alone |
+| `@freestylejs/ani-core/engine` | `channel` and `FrameEngine`, for engines of your own |
 | `@freestylejs/ani-core/values` | Codecs for colors, lengths and CSS strings |
 | `@freestylejs/ani-core/testing` | A clock you turn by hand |
 | `@freestylejs/ani-core/adapter` | For Ani's own packages, not for applications |
 
 ## Documentation
 
-Visit [ani](https://freestyle-ani.vercel.app/en) to read the documentation.
+Visit [ani](https://ani.freestylejs.dev/en) to read the documentation.

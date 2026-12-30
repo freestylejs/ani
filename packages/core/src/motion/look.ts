@@ -1,13 +1,13 @@
 /** What a value looks like, and what writes it on an element. */
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
-import { formOf, quantize } from '~/style/create_sheet'
 import { decimal } from '~/style/decimal'
+import { cssOf, formOf, quantize } from '~/style/keys'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
-/** Styles by camelCase name, or by custom property. */
-export type Style = Readonly<Record<string, string | number>>
+/** What is written: styles by camelCase name, or by custom property. */
+export type Drawing = Readonly<Record<string, string | number>>
 
 /** One number of a declaration, and what is written around it. */
 export interface Part {
@@ -107,7 +107,7 @@ function partOf(part: Part, near: number): string {
     return (part.text = part.open + decimal(near) + part.close)
 }
 
-/** A declaration's text from numbers already on their grid. */
+/** A declaration's text: from numbers on their grids, or, for keyframes, from the ones between. */
 export function textOf(
     d: Declaration,
     values: ArrayLike<number>
@@ -115,10 +115,22 @@ export function textOf(
     const { parts } = d
     const first = parts[0]!
     if (d.decode !== null) return d.decode(values)
-    if (d.bare) return values[first.lane]!
-    let text = partOf(first, values[first.lane]!)
-    for (let i = 1; i < parts.length; i++)
-        text += partOf(parts[i]!, values[parts[i]!.lane]!)
+    if (d.bare) {
+        const value = values[first.lane]!
+        // a keyframe with a fraction of an integer is dropped by the browser
+        return first.steps === 1 ? Math.round(value) : value
+    }
+    const x = values[first.lane]!
+    // one that moves like the last is written like it; the texts of any other are nobody's to keep
+    const alike = x === first.near
+    let text = partOf(first, x)
+    for (let i = 1; i < parts.length; i++) {
+        const part = parts[i]!
+        const y = values[part.lane]!
+        text = alike
+            ? text + partOf(part, y)
+            : text + part.open + decimal(y) + part.close
+    }
     return text
 }
 
@@ -139,11 +151,14 @@ export interface Look {
     readonly texts: readonly (string | number)[]
     /** The texts as an element says them. */
     readonly read: readonly string[]
-    readonly style: Style
+    readonly style: Drawing
 }
 
+/** What a render function gives, before it is known what of it is CSS. */
+export type Given = Readonly<Record<string, string | number | undefined>>
+
 /** The styles an application draws from the values, in place of one a key. */
-export type Render = (value: Values, index: number) => Style
+export type Render = (value: Values, index: number) => Given
 
 interface Assignable {
     transform: unknown
@@ -279,14 +294,15 @@ export class Painter {
     }
 
     /** Shows styles the application drew. */
-    sheet(style: Style): void {
+    sheet(style: Given): void {
         this.sheeted ??= {}
         const { sheeted } = this
         let given = 0
         for (const name in style) {
-            const value = style[name]
-            if (value === undefined) continue
+            const said = style[name]
+            if (said === undefined) continue
             given++
+            const value = cssOf(name, said)
             if (sheeted[name] === value) continue
             if (!(name in sheeted)) this.names++
             sheeted[name] = value
@@ -302,6 +318,20 @@ export class Painter {
         }
     }
 
+    /** Writes what it shows and the page does not: a render of its owner may have written there. */
+    again({ declarations }: Shape): void {
+        const { style, sheeted, texts } = this
+        if (sheeted !== null) {
+            for (const name in sheeted)
+                if (style[name] !== sheeted[name])
+                    write(this, name, sheeted[name])
+        } else if (texts !== NO_TEXTS)
+            for (let i = 0; i < declarations.length; i++) {
+                const { name } = declarations[i]!
+                if (style[name] !== `${texts[i]}`) write(this, name, texts[i])
+            }
+    }
+
     /** The element is no longer its own to write. */
     release(): void {
         if (__ANI_DEV__) releaseWriter(this.target, this)
@@ -310,7 +340,9 @@ export class Painter {
 
 function write(painter: Painter, name: string, value: unknown): void {
     const { style } = painter
-    if (__ANI_DEV__) noteWriter(painter.target, painter, name)
+    if (__ANI_DEV__) {
+        noteWriter(painter.target, painter, name)
+    }
     // the two nearly every motion writes, each at a store of its own
     if (name === 'transform') style.transform = value
     else if (name === 'opacity') style.opacity = value
@@ -329,8 +361,11 @@ export function textsOf(
     const texts = new Array<string | number>(declarations.length)
     for (let i = 0; i < declarations.length; i++) {
         const d = declarations[i]!
-        for (const { lane, steps } of d.parts)
+        const { parts } = d
+        for (let p = 0; p < parts.length; p++) {
+            const { lane, steps } = parts[p]!
             if (steps !== 0) near[lane] = quantize(near[lane]!, steps)
+        }
         texts[i] = textOf(d, near)
     }
     return texts

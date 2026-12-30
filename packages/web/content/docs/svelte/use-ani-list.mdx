@@ -9,8 +9,8 @@ description: One value for each element of a list, in Svelte.
 
 ```svelte smoke
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAniList } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAniList } from '@freestylejs/ani-svelte';
 
   const hidden = { opacity: 0, translateY: 12 };
   const shown = { opacity: 1, translateY: 0 };
@@ -32,12 +32,12 @@ description: One value for each element of a list, in Svelte.
 -   **By index.** `ref`, `style` and `part` take the index of an item. An item is a place in the list, not a key: a row that moves to another place shows the item of that place.
 -   **Late rows** go where the others were sent, by the same way, each in its turn among those that came with it.
 -   **A goal an item.** `to` may say a function of the index. Only the items it says something else of are sent. A function is always asked for the goal, so return that one from it: `to: () => (i) => ...`.
--   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element.
+-   **Fewer rows, fewer items.** Items at the end leave with their elements. `count` says how many there are when not every item has an element. It may be a getter or a store, and is followed.
 -   **A start an item.** `initial` may be a function of the index too.
 
 ```svelte
 <script>
-  import { useAniList } from '@freestylejs/ani-svelte/next';
+  import { useAniList } from '@freestylejs/ani-svelte';
 
   let picked = $state(0);
   const tabs = useAniList(

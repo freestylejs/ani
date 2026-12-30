@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 
-import * as a from '@freestylejs/ani-core'
+import { ani, createClock, isAniError } from '@freestylejs/ani-core'
+import { BezierTimingFunction, timing } from '@freestylejs/ani-core/adapter'
 import type {
-    LayoutGroup as CoreLayoutGroup,
     LayoutDriveState,
-    LayoutGroupOptions,
     LayoutOptions,
     LayoutReport,
 } from '@freestylejs/ani-layout'
+import type {
+    EngineGroup,
+    EngineGroupOptions,
+    EngineOptions,
+} from '@freestylejs/ani-layout/adapter'
 import {
     createRef,
     memo,
@@ -36,8 +40,8 @@ import {
 
 /** A recording stand-in for the core group: the adapter calls only its public API. */
 interface Fake {
-    readonly options: LayoutGroupOptions
-    readonly members: Map<HTMLElement, LayoutOptions>
+    readonly options: EngineGroupOptions
+    readonly members: Map<HTMLElement, EngineOptions>
     readonly calls: string[]
     readonly mounted: HTMLElement[]
     disposed: boolean
@@ -51,12 +55,13 @@ const recorder = vi.hoisted(() => ({
     liveTake: false,
 }))
 
-vi.mock('@freestylejs/ani-layout', async (original) => {
-    const actual = await original<typeof import('@freestylejs/ani-layout')>()
+vi.mock('@freestylejs/ani-layout/adapter', async (original) => {
+    const actual =
+        await original<typeof import('@freestylejs/ani-layout/adapter')>()
     const NO_CHANGE: LayoutReport = { status: 'no-change', snapped: [] }
     return {
         ...actual,
-        createLayoutGroup(options: LayoutGroupOptions = {}): CoreLayoutGroup {
+        createEngineGroup(options: EngineGroupOptions = {}): EngineGroup {
             const fake: Fake = {
                 options,
                 members: new Map(),
@@ -65,7 +70,7 @@ vi.mock('@freestylejs/ani-layout', async (original) => {
                 disposed: false,
             }
             recorder.fakes.push(fake)
-            const group: CoreLayoutGroup = {
+            const group: EngineGroup = {
                 add(element, layoutOptions) {
                     fake.calls.push('add')
                     fake.members.set(element, layoutOptions ?? {})
@@ -195,7 +200,7 @@ function Item({ id, ...options }: { id: string } & LayoutOptions) {
     return <li ref={ref} data-id={id} />
 }
 
-function List({ ids, ...group }: { ids: string[] } & LayoutGroupOptions) {
+function List({ ids, ...group }: { ids: string[] } & EngineGroupOptions) {
     return (
         <LayoutGroup {...group}>
             <ul>
@@ -274,12 +279,11 @@ describe('react layout adapter', () => {
     it('the first flush is not capture-less when an AnimatePresence commits before the first participant registers (§4.4)', async () => {
         function Row({ id }: { id: string }) {
             const presence = usePresence({
-                present: { opacity: 1 },
-                exit: a.ani({
-                    to: { opacity: 0 },
-                    duration: 0.2,
-                    timing: a.timing.linear(),
-                }),
+                enter: { opacity: 1 },
+                exit: ani.to(
+                    { opacity: 0 },
+                    ani.curve({ duration: 0.2, ease: 'linear' })
+                ),
             })
             return <span ref={presence.ref} data-row={id} />
         }
@@ -363,23 +367,17 @@ describe('react layout adapter', () => {
 
     it('nests groups into one scope: namespaced ids, merged motion, a warning for scope options', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(noop)
-        const curve = a.timing.bezier({
-            p2: { x: 0.25, y: 0 },
-            p3: { x: 0.1, y: 1 },
-        })
         function App() {
             return (
-                <LayoutGroup id="page" motion={{ duration: 0.5 }}>
-                    <LayoutGroup
-                        id="card"
-                        motion={{ delay: 0.1 }}
-                        threshold={4}
-                    >
-                        <Item
-                            id="x"
-                            layoutId="hero"
-                            motion={{ timing: curve }}
-                        />
+                <LayoutGroup
+                    id="page"
+                    transition={ani.curve({
+                        duration: 0.5,
+                        ease: [0.25, 0, 0.1, 1],
+                    })}
+                >
+                    <LayoutGroup id="card" delay={0.1} threshold={4}>
+                        <Item id="x" layoutId="hero" />
                     </LayoutGroup>
                 </LayoutGroup>
             )
@@ -390,13 +388,15 @@ describe('react layout adapter', () => {
             const [options] = [...live()[0]!.members.values()]
             expect(options).toEqual({
                 layoutId: 'page/card/hero',
-                // the kind-level merge: the curve layer keeps the timing kind,
-                // so the outer duration stays
+                // the inner group's delay joins the outer transition
                 motion: {
                     type: 'timing',
                     duration: 0.5,
                     delay: 0.1,
-                    timing: curve,
+                    timing: new BezierTimingFunction({
+                        p2: { x: 0.25, y: 0 },
+                        p3: { x: 0.1, y: 1 },
+                    }),
                 },
             })
             // the nested threshold is not a scope option
@@ -409,14 +409,25 @@ describe('react layout adapter', () => {
         }
     })
 
-    it('merges motion by kind: a spring group, a child duration, a child curve', async () => {
-        const curve = a.timing.linear()
+    it('the nearest transition is the one, with the delay it does not say', async () => {
         function App() {
             return (
-                <LayoutGroup motion={{ type: 'spring', bounce: 0.2 }}>
-                    <LayoutGroup motion={{ delay: 0.05 }}>
-                        <Item id="s" motion={{ duration: 0.3 }} />
-                        <Item id="t" motion={{ timing: curve }} />
+                <LayoutGroup
+                    transition={ani.spring({ duration: 0.55, bounce: 0.2 })}
+                >
+                    <LayoutGroup delay={0.05}>
+                        <Item id="s" />
+                        <Item
+                            id="t"
+                            transition={ani.spring({ duration: 0.3 })}
+                        />
+                        <Item
+                            id="u"
+                            transition={ani.curve({
+                                duration: 0.3,
+                                ease: 'linear',
+                            })}
+                        />
                     </LayoutGroup>
                 </LayoutGroup>
             )
@@ -424,19 +435,16 @@ describe('react layout adapter', () => {
         const view = await mount(<App />)
         try {
             const members = [...live()[0]!.members.values()]
-            // `duration` never switches the kind: a 0.3 s spring
-            expect(members[0]!.motion).toEqual({
-                type: 'spring',
-                duration: 0.3,
-                delay: 0.05,
-                bounce: 0.2,
-            })
-            // a curve switches to timing and drops the spring's own fields
-            expect(members[1]!.motion).toEqual({
-                type: 'timing',
-                delay: 0.05,
-                timing: curve,
-            })
+            expect(members.map(({ motion }) => motion)).toEqual([
+                { type: 'spring', duration: 0.55, bounce: 0.2, delay: 0.05 },
+                { type: 'spring', duration: 0.3, bounce: 0, delay: 0.05 },
+                {
+                    type: 'timing',
+                    duration: 0.3,
+                    delay: 0.05,
+                    timing: timing.linear(),
+                },
+            ])
         } finally {
             await view.unmount()
         }
@@ -508,13 +516,11 @@ describe('react layout adapter', () => {
                         id="a"
                         layout={layout}
                         layoutAnchor={{ x: 0.5, y: 0 }}
-                        // a new timing object every render, equal by value
-                        motion={{
-                            timing: a.timing.bezier({
-                                p2: { x: 0.3, y: 0 },
-                                p3: { x: 0.2, y: 1 },
-                            }),
-                        }}
+                        // a new transition every render, equal by value
+                        transition={ani.curve({
+                            duration: 0.35,
+                            ease: [0.3, 0, 0.2, 1],
+                        })}
                     />
                 </LayoutGroup>
             )
@@ -532,13 +538,12 @@ describe('react layout adapter', () => {
         }
     })
 
-    it('J-016: compares motion by effect: defaults, inherited fields, timings in any key order', async () => {
-        function App({ motion }: { motion?: LayoutOptions['motion'] }) {
+    it('J-016: compares a transition by effect: defaults, inherited fields, curves by value', async () => {
+        const one = ani.curve({ duration: 1, ease: 'linear' })
+        function App(own: Pick<LayoutOptions, 'transition' | 'delay'>) {
             return (
-                <LayoutGroup
-                    motion={{ duration: 1, timing: a.timing.linear() }}
-                >
-                    <Item id="a" {...(motion !== undefined && { motion })} />
+                <LayoutGroup transition={one}>
+                    <Item id="a" {...own} />
                 </LayoutGroup>
             )
         }
@@ -548,60 +553,55 @@ describe('react layout adapter', () => {
         try {
             const [fake] = live()
             // equal to what the participant already draws: no `set`
-            for (const motion of [
-                { duration: 1 },
+            for (const own of [
+                { transition: one },
                 { delay: 0 },
-                { duration: 1, delay: 0, timing: a.timing.linear() },
+                {
+                    transition: ani.curve({ duration: 1, ease: 'linear' }),
+                    delay: 0,
+                },
                 {},
             ]) {
-                await view.rerender(<App motion={motion} />)
+                await view.rerender(<App {...own} />)
             }
             expect(sets(fake!)).toBe(0)
             // a real change still reaches the scope
-            await view.rerender(<App motion={{ delay: 0.1 }} />)
+            await view.rerender(<App delay={0.1} />)
             expect(sets(fake!)).toBe(1)
         } finally {
             await view.unmount()
         }
 
-        function Curve({ order }: { order: 'p2p3' | 'p3p2' | 'other' }) {
-            const curve =
-                order === 'p2p3'
-                    ? a.timing.bezier({
-                          p2: { x: 0.3, y: 0 },
-                          p3: { x: 0.2, y: 1 },
-                      })
-                    : order === 'p3p2'
-                      ? a.timing.bezier({
-                            p3: { y: 1, x: 0.2 },
-                            p2: { y: 0, x: 0.3 },
-                        })
-                      : a.timing.bezier({
-                            p2: { x: 0.31, y: 0 },
-                            p3: { x: 0.2, y: 1 },
-                        })
+        function Curve({ x, written }: { x: number; written: boolean }) {
             return (
                 <LayoutGroup>
-                    <Item id="b" motion={{ timing: curve }} />
+                    <Item
+                        id="b"
+                        transition={ani.curve({
+                            duration: 0.35,
+                            ease: [x, 0, 0.2, 1],
+                        })}
+                    />
                     <Item
                         id="c"
-                        // the default timing, written out
-                        motion={
-                            order === 'p2p3'
-                                ? {}
-                                : { duration: 0.35, timing: a.timing.easeOut() }
-                        }
+                        // the default transition, written out
+                        {...(written && {
+                            transition: ani.curve({
+                                duration: 0.35,
+                                ease: 'out',
+                            }),
+                        })}
                     />
                 </LayoutGroup>
             )
         }
-        const curves = await mount(<Curve order="p2p3" />)
+        const curves = await mount(<Curve x={0.3} written={false} />)
         try {
             const fake = live().at(-1)!
-            await curves.rerender(<Curve order="p3p2" />)
-            await curves.rerender(<Curve order="p2p3" />)
+            await curves.rerender(<Curve x={0.3} written={true} />)
+            await curves.rerender(<Curve x={0.3} written={false} />)
             expect(sets(fake)).toBe(0)
-            await curves.rerender(<Curve order="other" />)
+            await curves.rerender(<Curve x={0.31} written={false} />)
             expect(sets(fake)).toBe(1)
         } finally {
             await curves.unmount()
@@ -670,12 +670,11 @@ describe('react layout adapter', () => {
     it('J-029: AnimatePresence touches the implicit root of the document of its children', async () => {
         const clock = createManualClock()
         const fade = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.1,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.1, ease: 'linear' })
+            ),
         }
         function Row() {
             const presence = usePresence(fade, { clock: clock.clock })
@@ -766,8 +765,8 @@ describe('react layout adapter', () => {
     })
 
     it('keeps implicit roots of different clocks apart', () => {
-        const first = a.createClock()
-        const second = a.createClock()
+        const first = createClock()
+        const second = createClock()
         expect(rootScope(first, document)).toBe(rootScope(first, document))
         expect(rootScope(first, document)).not.toBe(rootScope(second, document))
         expect(rootScope(undefined, document)).not.toBe(
@@ -983,28 +982,28 @@ describe('react layout adapter', () => {
                 await view.unmount()
                 return null
             } catch (error) {
-                return a.isAniError(error) ? error.code : 'not-ani-error'
+                return isAniError(error) ? error.code : 'not-ani-error'
             }
         }
         try {
             // Invalid outer group motion layers, even when the child switches to timing
-            const invalidLayers: unknown[] = [
-                { type: 'spring', duration: 0 },
-                { type: 'spring', bounce: 1 },
-                { type: 'spring', bounce: -1 },
+            const vertical = ani.curve({ duration: 0.3, ease: [0, 1, 1, 1] })
+            const invalidLayers = [
+                { transition: vertical },
+                { transition: ani.spring(), delay: Number.NaN },
+                { delay: Number.POSITIVE_INFINITY },
             ]
             for (const bad of invalidLayers) {
                 recorder.fakes.length = 0
                 expect(
                     await codeOf(
-                        <LayoutGroup motion={bad as LayoutOptions['motion']}>
+                        <LayoutGroup {...bad}>
                             <Item
                                 id="a"
-                                motion={{
-                                    type: 'timing',
+                                transition={ani.curve({
                                     duration: 0.2,
-                                    timing: a.timing.linear(),
-                                }}
+                                    ease: 'linear',
+                                })}
                             />
                         </LayoutGroup>
                     )
@@ -1018,18 +1017,18 @@ describe('react layout adapter', () => {
             const waapiView = await mount(
                 <LayoutGroup
                     engine="waapi"
-                    motion={{ type: 'spring', duration: 0.4 }}
+                    transition={ani.spring({ duration: 0.4 })}
                 >
                     <Item id="a" layout="position" />
                     <Item
                         id="b"
                         layout="position"
-                        motion={{ type: 'spring', bounce: 0.3 }}
+                        transition={ani.spring({ duration: 0.55, bounce: 0.3 })}
                     />
                     <Item
                         id="c"
                         layout="position"
-                        motion={{ type: 'timing', duration: 0.2 }}
+                        transition={ani.curve({ duration: 0.2, ease: 'out' })}
                     />
                 </LayoutGroup>
             )
@@ -1039,9 +1038,13 @@ describe('react layout adapter', () => {
                 expect(
                     [...fake!.members.values()].map((options) => options.motion)
                 ).toEqual([
-                    { type: 'spring', duration: 0.4 },
-                    { type: 'spring', duration: 0.4, bounce: 0.3 },
-                    { type: 'timing', duration: 0.2 },
+                    { type: 'spring', duration: 0.4, bounce: 0 },
+                    { type: 'spring', duration: 0.55, bounce: 0.3 },
+                    {
+                        type: 'timing',
+                        duration: 0.2,
+                        timing: timing.easeOut(),
+                    },
                 ])
             } finally {
                 await waapiView.unmount()
@@ -1051,18 +1054,24 @@ describe('react layout adapter', () => {
             // the participant itself. Nested groups share the one scope.
             recorder.fakes.length = 0
             const nestedNative = await mount(
-                <LayoutGroup engine="waapi" motion={{ duration: 0.35 }}>
-                    <LayoutGroup motion={{ type: 'spring', duration: 0.3 }}>
+                <LayoutGroup
+                    engine="waapi"
+                    transition={ani.curve({ duration: 0.35, ease: 'out' })}
+                >
+                    <LayoutGroup transition={ani.spring({ duration: 0.3 })}>
                         <Item
                             id="a"
                             layout="position"
-                            motion={{ bounce: 0.2, type: 'spring' }}
+                            transition={ani.spring({
+                                duration: 0.55,
+                                bounce: 0.2,
+                            })}
                         />
                     </LayoutGroup>
                     <Item
                         id="b"
                         layout="position"
-                        motion={{ type: 'spring', duration: 0.5 }}
+                        transition={ani.spring({ duration: 0.5 })}
                     />
                 </LayoutGroup>
             )
@@ -1072,8 +1081,8 @@ describe('react layout adapter', () => {
                 expect(
                     [...fake!.members.values()].map((options) => options.motion)
                 ).toEqual([
-                    { type: 'spring', duration: 0.3, bounce: 0.2 },
-                    { type: 'spring', duration: 0.5 },
+                    { type: 'spring', duration: 0.55, bounce: 0.2 },
+                    { type: 'spring', duration: 0.5, bounce: 0 },
                 ])
             } finally {
                 await nestedNative.unmount()
@@ -1083,17 +1092,17 @@ describe('react layout adapter', () => {
                     await codeOf(
                         <LayoutGroup
                             engine="waapi"
-                            motion={{ type: 'spring', duration: 0.4 }}
+                            transition={ani.spring({ duration: 0.4 })}
                         >
                             {kind === 'group' ? (
-                                <LayoutGroup motion={{ duration: 0 }}>
+                                <LayoutGroup transition={vertical}>
                                     <Item id="bad" layout="position" />
                                 </LayoutGroup>
                             ) : (
                                 <Item
                                     id="bad"
                                     layout="position"
-                                    motion={{ duration: 0 }}
+                                    transition={vertical}
                                 />
                             )}
                         </LayoutGroup>
@@ -1101,24 +1110,21 @@ describe('react layout adapter', () => {
                 ).toBe('ANI_INVALID_OPTIONS')
             }
 
-            // Nested LayoutGroup with its own invalid layer (and merged spring duration 0) masked by a later kind switch
+            // Nested LayoutGroup with its own invalid layer masked by a later kind switch
             for (const inner of [
-                { type: 'spring', duration: 0 },
-                { type: 'spring', bounce: 1.5 },
-                { duration: 0 },
+                { transition: vertical },
+                { transition: ani.spring(), delay: Number.NaN },
             ]) {
                 expect(
                     await codeOf(
-                        <LayoutGroup motion={{ type: 'spring', duration: 0.4 }}>
-                            <LayoutGroup
-                                motion={inner as LayoutOptions['motion']}
-                            >
+                        <LayoutGroup transition={ani.spring({ duration: 0.4 })}>
+                            <LayoutGroup {...inner}>
                                 <Item
                                     id="a"
-                                    motion={{
-                                        timing: a.timing.linear(),
+                                    transition={ani.curve({
                                         duration: 0.2,
-                                    }}
+                                        ease: 'linear',
+                                    })}
                                 />
                             </LayoutGroup>
                         </LayoutGroup>
@@ -1126,12 +1132,20 @@ describe('react layout adapter', () => {
                 ).toBe('ANI_INVALID_OPTIONS')
             }
 
-            // Valid kind switch still works and drops spring bounce
+            // Valid kind switch still works and drops the spring
             recorder.fakes.length = 0
-            const linear = a.timing.linear()
+            const linear = timing.linear()
             const view = await mount(
-                <LayoutGroup motion={{ type: 'spring', bounce: 0.2 }}>
-                    <Item id="a" motion={{ timing: linear, duration: 0.2 }} />
+                <LayoutGroup
+                    transition={ani.spring({ duration: 0.55, bounce: 0.2 })}
+                >
+                    <Item
+                        id="a"
+                        transition={ani.curve({
+                            duration: 0.2,
+                            ease: 'linear',
+                        })}
+                    />
                 </LayoutGroup>
             )
             try {

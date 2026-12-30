@@ -65,11 +65,9 @@ describe('errors, promises and lifetimes', () => {
     })
 
     it('an array of numbers drawn as a style says how to draw it', () => {
-        code(
-            () =>
-                ani.value({ c: [1, 2] }, { clock: bench().clock }).bind(box()),
-            'ANI_INVALID_OPTIONS'
-        )
+        const value = ani.value({ c: [1, 2] }, { clock: bench().clock })
+        // @ts-expect-error: an array is no style
+        code(() => value.bind(box()), 'ANI_INVALID_OPTIONS')
     })
 
     it('a definition written again on every render is the same target', () => {
@@ -89,6 +87,23 @@ describe('errors, promises and lifetimes', () => {
         m.to({ x: 1 })
         b.run(4)
         if (!b.idle) throw Error('kept')
+    })
+
+    it('a value whose clock was reset moves again when it is sent somewhere', () => {
+        const b = bench(),
+            m = ani.value({ x: 0 }, { clock: b.clock })
+        for (const again of [{ x: 1 }, { x: 2 }]) {
+            m.to({ x: 1 }, line(1))
+            b.run(0.5)
+            b.clock.dispose()
+            is(b.idle, true)
+            // the same target, and another one
+            m.to(again, line(1))
+            b.run(2)
+            is(m.value.x, again.x)
+            is([m.status, b.idle], ['IDLE', true])
+            m.set({ x: 0 })
+        }
     })
 
     it('a transition is a plain value other packages can read', () => {
@@ -207,7 +222,7 @@ describe('errors, promises and lifetimes', () => {
         m.to({ x: 10 }, line(0.1))
         b.run(0.2)
         is(m.value, { x: 10, y: 20 })
-        is(e.style.left, '20')
+        is(e.style.left, '20px')
     })
 
     it('awaiting a target it already has does not hold the page', async () => {
@@ -251,7 +266,7 @@ describe('errors, promises and lifetimes', () => {
         m.to({ x: 10 }, line(0.1))
         b.run(0.2)
         is(m.value.x, 10)
-        is(f.style.left, '10')
+        is(f.style.left, '10px')
         if (n < 10) throw Error(`${n} updates`)
         void later().then(() => {
             if (seen.length === 0) throw Error('told nobody')

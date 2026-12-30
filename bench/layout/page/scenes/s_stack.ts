@@ -7,7 +7,7 @@
  * under presence. Collapsing restores the authored stack map.
  */
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createManualClock,
     type ManualClock,
@@ -19,7 +19,7 @@ import {
     type LayoutReport,
     layoutRuntime,
     type PresenceHandle,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import type { Box } from '../../oracle.ts'
 import type { RealTrace, SceneTrace } from '../../types.ts'
 import {

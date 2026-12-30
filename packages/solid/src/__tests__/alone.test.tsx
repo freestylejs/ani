@@ -2,7 +2,7 @@
 
 // Hooks with no group and no `AnimatePresence` around them, what they are told
 // as a function, and options that cannot be used.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { type JSX, render } from '@solidjs/web'
 import {
     createMemo,

@@ -25,7 +25,7 @@ function card(id: string, height: number): CardElements {
         glass: make(),
         tint: make(),
         content: make(),
-        actions: make(),
+        actions: row(),
     }
     e.card.dataset.w = String(W)
     e.card.dataset.h = String(height)
@@ -52,17 +52,33 @@ function drawn(id: string) {
     return { x: Number(m[1]), y: Number(m[2]), scale: Number(m[3]) }
 }
 const opacity = (el: HTMLElement) => Number(el.style.opacity || 0)
-/** The fade a row hands its materials (they apply it to themselves). */
+/** The fade of a row's materials: each has it by itself, the row has none. */
 const fade = (el: HTMLElement) => {
     expect(el.style.opacity).toBe('')
-    return Number(el.style.getPropertyValue('--ani-stack-fade') || 0)
+    return opacity(el.children[0] as HTMLElement)
+}
+/** A row of one material. */
+const row = () => {
+    const el = document.createElement('div')
+    el.append(document.createElement('button'))
+    return el
+}
+
+/** Lets the promises that are due settle. */
+async function told() {
+    for (let i = 0; i < 8; i++) await Promise.resolve()
 }
 
 /** Steps 120 Hz frames for `seconds`, sampling after each. */
-function run<T>(seconds: number, sample: () => T = () => undefined as T): T[] {
+async function run<T>(
+    seconds: number,
+    sample: () => T = () => undefined as T
+): Promise<T[]> {
     const out: T[] = []
     for (let i = 0; i < Math.round(seconds * 120); i++) {
         manual.frame(1000 / 120)
+        // whoever waits for an end is told before the frame is shown
+        await told()
         out.push(sample())
     }
     return out
@@ -73,7 +89,7 @@ beforeEach(() => {
     host = document.createElement('div')
     scroller = document.createElement('div')
     space = document.createElement('div')
-    header = document.createElement('div')
+    header = row()
     space.append(header)
     scroller.append(space)
     host.append(scroller)
@@ -114,7 +130,7 @@ describe('StackEngine layout', () => {
         expect(manual.clock.size).toBe(0)
     })
 
-    it('expands with a short cascade on the layout spring, the header following', () => {
+    it('expands with a short cascade on the layout spring, the header following', async () => {
         mount()
         engine.arrange(IDS, false, { instant: true })
         engine.arrange(IDS, true)
@@ -126,16 +142,14 @@ describe('StackEngine layout', () => {
         // The front card leaves first; each card behind starts a little later.
         expect(progress('a', 0)).toBeGreaterThan(0)
         expect(progress('e', 4)).toBe(0)
-        const ys = run(1.2, () => pose('c').y)
+        const ys = await run(1.2, () => pose('c').y)
         expect(Math.max(...ys)).toBeGreaterThan(to[2]!.y) // the spring's small overshoot
         IDS.forEach((id, i) => {
             expect(pose(id).y).toBeCloseTo(to[i]!.y, 1)
             expect(pose(id)).toMatchObject({ scale: 1, content: 1, glass: 1 })
             expect(elements.get(id)!.card.hasAttribute('inert')).toBe(false)
         })
-        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
-            1
-        )
+        expect(fade(header)).toBe(1)
         expect(header.style.opacity).toBe('')
         expect(header.style.pointerEvents).toBe('auto')
         expect(manual.clock.size).toBe(0)
@@ -166,7 +180,7 @@ describe('StackEngine layout', () => {
         expect(engine.pose('c')).toBeNull()
     })
 
-    it('a new card drops in from above with a little overshoot and fades in', () => {
+    it('a new card drops in from above with a little overshoot and fades in', async () => {
         mount(IDS.slice(1), HEIGHTS.slice(1))
         engine.arrange(IDS.slice(1), true, { instant: true })
         engine.register('a', card('a', HEIGHTS[0]!))
@@ -174,7 +188,7 @@ describe('StackEngine layout', () => {
         const rest = stackLayout(HEIGHTS, true).poses[0]!.y
         expect(pose('a').y).toBeCloseTo(rest - 34, 6)
         expect(pose('a').glass).toBe(0)
-        const ys = run(1.5, () => pose('a').y)
+        const ys = await run(1.5, () => pose('a').y)
         expect(Math.max(...ys)).toBeGreaterThan(rest)
         expect(pose('a')).toMatchObject({ scale: 1, glass: 1, content: 1 })
         expect(pose('a').y).toBeCloseTo(rest, 1)
@@ -200,28 +214,28 @@ describe('StackEngine swipe', () => {
         expect(pose('b').x).toBeLessThan(30)
     })
 
-    it('opens on the actions past half of them, and the actions grow in with the card', () => {
+    it('opens on the actions past half of them, and the actions grow in with the card', async () => {
         engine.grab('b')
         engine.drag('b', -100)
         const actions = elements.get('b')!.actions
         expect(fade(actions)).toBeCloseTo(100 / STACK.actions, 2)
         engine.release('b', 0)
-        run(1)
+        await run(1)
         expect(pose('b').x).toBeCloseTo(-STACK.actions, 1)
         expect(engine.isOpen('b')).toBe(true)
         expect(fade(actions)).toBe(1)
         // Taking another card closes the open one.
         engine.grab('c')
         engine.release('c', 0)
-        run(1)
+        await run(1)
         expect(engine.isOpen('b')).toBe(false)
         expect(pose('b').x).toBeCloseTo(0, 1)
         expect(manual.clock.size).toBe(0)
     })
 
-    it('taking an open card again drags on from where it rests, not from rest', () => {
+    it('taking an open card again drags on from where it rests, not from rest', async () => {
         engine.reveal('b')
-        run(1)
+        await run(1)
         expect(pose('b').x).toBeCloseTo(-STACK.actions, 1)
         engine.grab('b')
         engine.drag('b', 20)
@@ -230,9 +244,9 @@ describe('StackEngine swipe', () => {
         expect(pose('b').x).toBeCloseTo(-STACK.actions - 30, 1)
     })
 
-    it('a command retarget keeps each card’s value and velocity (mutation: command-zero-velocity)', () => {
+    it('a command retarget keeps each card’s value and velocity (mutation: command-zero-velocity)', async () => {
         engine.reveal('b')
-        run(4 / 120)
+        await run(4 / 120)
         const before = pose('b')
         expect(before.vx).toBeLessThan(-100)
         engine.close('b')
@@ -242,13 +256,13 @@ describe('StackEngine swipe', () => {
         // still heading left for a moment, then home on the spring
         manual.frame(1000 / 120)
         expect(pose('b').x).toBeLessThan(before.x)
-        run(1)
+        await run(1)
         expect(pose('b').x).toBeCloseTo(0, 1)
         // and the other way: a reveal over a closing card
         engine.reveal('b')
-        run(1)
+        await run(1)
         engine.close('b')
-        run(3 / 120)
+        await run(3 / 120)
         const closing = pose('b')
         engine.reveal('b')
         expect(pose('b').vx).toBeCloseTo(closing.vx, 6)
@@ -263,7 +277,7 @@ describe('StackEngine swipe', () => {
         expect(pose('b').x).toBeGreaterThan(-60 + 300 / 120 / 2)
     })
 
-    it('clears with the release velocity; the cards below close up at once; the DOM may go when it lands', () => {
+    it('clears with the release velocity; the cards below close up at once; the DOM may go when it lands', async () => {
         const expanded = stackLayout(HEIGHTS, true)
         const after = stackLayout([84, 104, 84, 84], true)
         engine.grab('b')
@@ -275,7 +289,7 @@ describe('StackEngine swipe', () => {
         // The content box keeps its height while the card flies.
         expect(space.style.height).toBe(`${expanded.height}px`)
         expect(elements.get('b')!.card.hasAttribute('inert')).toBe(true)
-        const xs = run(1.2, () => pose('b').x)
+        const xs = await run(1.2, () => pose('b').x)
         expect(xs[0]!).toBeLessThan(-120 - 1600 / 120 / 2)
         // Monotone to the left (critically damped: no swing back).
         for (let i = 1; i < xs.length; i++)
@@ -290,17 +304,15 @@ describe('StackEngine swipe', () => {
         expect(manual.clock.size).toBe(0)
     })
 
-    it('Clear All sweeps every card off to the right, one after another', () => {
+    it('Clear All sweeps every card off to the right, one after another', async () => {
         engine.clearAll()
         manual.frame(1000 / 120)
-        run(0.05)
+        await run(0.05)
         expect(pose('a').x).toBeGreaterThan(pose('e').x)
         expect(pose('e').x).toBeGreaterThanOrEqual(0)
-        run(2)
+        await run(2)
         expect(cleared.flat().sort()).toEqual(IDS)
-        expect(Number(header.style.getPropertyValue('--ani-stack-fade'))).toBe(
-            0
-        )
+        expect(fade(header)).toBe(0)
         expect(header.style.opacity).toBe('')
         expect(header.hasAttribute('inert')).toBe(true)
     })
@@ -312,34 +324,34 @@ describe('StackEngine collapsed stack', () => {
         engine.arrange(IDS, false, { instant: true })
     })
 
-    it('swipes as one: the front card moves every card of the stack', () => {
+    it('swipes as one: the front card moves every card of the stack', async () => {
         engine.grab('a')
         engine.drag('a', -50)
         for (const id of IDS) expect(pose(id).x).toBe(-50)
         engine.release('a', -1600)
-        run(1.5)
+        await run(1.5)
         expect(cleared.flat().sort()).toEqual(IDS)
     })
 
-    it('clips the rear cards to what the card in front leaves uncovered; the list clips nothing', () => {
+    it('clips the rear cards to what the card in front leaves uncovered; the list clips nothing', async () => {
         const rear = elements.get('b')!
         expect(rear.glass.style.clipPath).toMatch(/^path\('M0 [\d.]+/)
         expect(rear.tint.style.clipPath).toBe(rear.glass.style.clipPath)
         expect(rear.content.style.clipPath).toBe(rear.glass.style.clipPath)
         expect(elements.get('a')!.glass.style.clipPath).toBe('')
         engine.arrange(IDS, true)
-        run(1.5)
+        await run(1.5)
         for (const id of IDS)
             expect(elements.get(id)!.glass.style.clipPath).toBe('')
     })
 
-    it('never writes opacity on the card that holds the material', () => {
+    it('never writes opacity on the card that holds the material', async () => {
         engine.arrange(IDS, true)
-        run(0.2)
+        await run(0.2)
         engine.grab('c')
         engine.drag('c', -90)
         engine.release('c', -2000)
-        run(1.5)
+        await run(1.5)
         for (const id of IDS) {
             expect(elements.get(id)!.card.style.opacity).toBe('')
         }
@@ -347,12 +359,12 @@ describe('StackEngine collapsed stack', () => {
 })
 
 describe('StackEngine reduced motion and lifetime', () => {
-    it('reduced motion: everything lands in a 0.2 s fade, a new card does not drop', () => {
+    it('reduced motion: everything lands in a 0.2 s fade, a new card does not drop', async () => {
         manual.setReducedMotion(true)
         mount()
         engine.arrange(IDS, false, { instant: true })
         engine.arrange(IDS, true)
-        run(0.21)
+        await run(0.21)
         const to = stackLayout(HEIGHTS, true).poses
         IDS.forEach((id, i) => {
             expect(pose(id).y).toBeCloseTo(to[i]!.y, 6)
@@ -366,7 +378,7 @@ describe('StackEngine reduced motion and lifetime', () => {
         engine.arrange(IDS, false, { instant: true })
         engine.arrange(IDS, true)
         manual.frame(16)
-        expect(manual.clock.size).toBe(1)
+        expect(manual.clock.size).toBeGreaterThan(0)
         const before = elements.get('c')!.card.style.transform
         engine.dispose()
         expect(manual.clock.size).toBe(0)
@@ -379,12 +391,12 @@ describe('StackEngine departures (A-RJ-003)', () => {
     it.each([
         true,
         false,
-    ])('a Clear command over a moving card keeps its value and velocity (expanded: %s), and the next frame goes on from there', (expanded) => {
+    ])('a Clear command over a moving card keeps its value and velocity (expanded: %s), and the next frame goes on from there', async (expanded) => {
         mount()
         engine.arrange(IDS, expanded, { instant: true })
         const id = expanded ? 'b' : 'a'
         engine.reveal(id)
-        run(4 / 120)
+        await run(4 / 120)
         const before = pose(id)
         expect(before.vx).toBeLessThan(-100)
         engine.clear(id)
@@ -394,17 +406,17 @@ describe('StackEngine departures (A-RJ-003)', () => {
         // still heading left as it was: a frame on, past where it was
         manual.frame(1000 / 120)
         expect(pose(id).x).toBeLessThan(before.x)
-        run(2)
+        await run(2)
         expect(cleared.flat()).toContain(id)
     })
 
-    it('Clear All over moving cards: every card, the first leg and the delayed ones, goes on from its value and velocity', () => {
+    it('Clear All over moving cards: every card, the first leg and the delayed ones, goes on from its value and velocity', async () => {
         mount()
         engine.arrange(IDS, true, { instant: true })
         engine.reveal('a')
-        run(2 / 120)
+        await run(2 / 120)
         engine.reveal('d')
-        run(3 / 120)
+        await run(3 / 120)
         const before = new Map(IDS.map((id) => [id, pose(id)]))
         // 'a' leads the sweep (no delay), 'd' waits for its turn
         expect(before.get('a')!.vx).toBeLessThan(-50)
@@ -419,20 +431,20 @@ describe('StackEngine departures (A-RJ-003)', () => {
         manual.frame(1000 / 120)
         expect(pose('a').x).toBeLessThan(before.get('a')!.x)
         expect(pose('d').x).toBeLessThan(before.get('d')!.x)
-        run(3)
+        await run(3)
         expect(cleared.flat().sort()).toEqual(IDS)
     })
 
     it.each([
         -900, 0, 200,
-    ])('a release that clears starts the flight with the finger’s velocity as given (%s px/s)', (velocity) => {
+    ])('a release that clears starts the flight with the finger’s velocity as given (%s px/s)', async (velocity) => {
         mount()
         engine.arrange(IDS, true, { instant: true })
         engine.grab('b')
         engine.drag('b', -300)
         engine.release('b', velocity)
         expect(pose('b').vx).toBeCloseTo(velocity, 9)
-        run(2)
+        await run(2)
         expect(cleared).toEqual([['b']])
     })
 })

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import { flatTree, readTransform } from '../../dom'
 import type { Box } from '../../geometry'
 import type { Action, Plan, PlanNode } from '../../plan'
@@ -755,27 +756,27 @@ describe('FlushOutcome', () => {
             [
                 'ANI_DEV_LAYOUT_UNSUPPORTED',
                 f.list[0]!.element,
-                'a participant cannot be animated exactly and snaps (skew).',
+                WARNINGS.ANI_DEV_LAYOUT_UNSUPPORTED('skew'),
             ],
             [
                 'ANI_DEV_LAYOUT_MOVER_CAP',
                 f.subject,
-                'more than 7 visible participants moved at once; the change snaps. Raise maxNodes or narrow the scope.',
+                WARNINGS.ANI_DEV_LAYOUT_MOVER_CAP(7),
             ],
             [
                 'ANI_DEV_LAYOUT_UNSUPPORTED',
                 f.list[1]!.element,
-                'a participant cannot be animated exactly and snaps (unsupported).',
+                WARNINGS.ANI_DEV_LAYOUT_UNSUPPORTED(null),
             ],
             [
                 'ANI_DEV_LAYOUT_STALE',
                 f.subject,
-                'no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM.',
+                WARNINGS.ANI_DEV_LAYOUT_STALE(),
             ],
             [
                 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER',
                 f.list[4]!.element,
-                'focus is inside the departing element of a layoutId handoff, so the pair does not animate (§8): the new element appears in place. Move focus out of it in the same commit (for example into the new element, from a layout effect).',
+                WARNINGS.ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER(),
             ],
         ])
         const diagnose = f.ports.diagnostics.diagnose

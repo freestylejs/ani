@@ -105,6 +105,16 @@ export function recoverPresented(
     frozen: ReadonlyMap<Participant, FrameNode>,
     velocity: Map<Participant, BoxVelocity>
 ): FlushEntry['scratch']['presented'] {
+    return entry.fresh !== null && frame.nodes.length > 0 && !skipsKeeps
+        ? recoverFrom(entry, frame, skipsKeeps, engine, frozen, velocity)
+        : resetNulls(entry.scratch.presented, entry.topology.list.length)
+}
+
+function recoverFrom(
+    ...[entry, frame, skipsKeeps, engine, frozen, velocity]: Parameters<
+        typeof recoverPresented
+    >
+): ReturnType<typeof recoverPresented> {
     const { list, parents } = entry.topology
     const { fresh } = entry
     const { geometry } = entry.scratch

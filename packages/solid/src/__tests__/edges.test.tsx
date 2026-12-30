@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // Changes that come at an awkward time: twice in a task, while data is awaited, as something leaves.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { type JSX, render } from '@solidjs/web'
 import {
     action,

@@ -9,7 +9,7 @@ const entry = {
     values: 'src/values/index.ts',
     testing: 'src/testing/index.ts',
     adapter: 'src/adapter.ts',
-    next: 'src/next.ts',
+    engine: 'src/engine/index.ts',
     ani: 'src/motion/namespace.ts',
 }
 

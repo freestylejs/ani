@@ -8,7 +8,7 @@ The `ease` of [`ani.curve`](/en/docs/core-api/transition) may be a function. It 
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const bounceOut = (progress: number) => {
   const n = 7.5625;
@@ -40,7 +40,7 @@ Four numbers of a `cubic-bezier` need no function: `ease: [0.32, 0.72, 0, 1]`.
 As with any motion, what takes arguments is a function that returns one. Keep the result in a constant.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const steps = (count: number) => (progress: number) =>
   Math.floor(progress * count) / count;
@@ -57,7 +57,7 @@ caret.to({ width: 240 }, typing);
 A curve measured elsewhere is a table to read between:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const sampled = (points: readonly number[]) => (progress: number) => {
   const at = progress * (points.length - 1);
@@ -79,7 +79,7 @@ ani.value({ scale: 0 }).to({ scale: 1 }, recorded);
 An ease bends the way to one goal. For a path through space, or numbers that depend on each other, move one plain number and work the rest out where it is drawn:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const orbit = ani.value({ turn: 0 });
 

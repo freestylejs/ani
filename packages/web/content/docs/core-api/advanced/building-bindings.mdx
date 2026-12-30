@@ -10,7 +10,7 @@ Ani has packages for React, Vue, Svelte and Solid. In any other framework, or in
 A function that a framework calls with an element fits a directive, an action or a hook of its lifecycle:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const CLOSED = { opacity: 0, translateY: 24 };
 const OPEN = { opacity: 1, translateY: 0 };
@@ -45,20 +45,17 @@ Leave the events to the framework. Handlers call `card.to(...)` themselves.
 An element should look right before any script runs: in the server's markup, and in the first frame. `bind` draws on anything that has a `style`, so a plain object collects the styles:
 
 ```ts
-import { type AniValue, ani, type Style } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
-export function styleOf<G>(
-  value: AniValue<G>,
-  render?: (value: Readonly<G>) => Style
-): Style {
+export function styleOf(draw: (target: { style: object }) => () => void) {
   const style: Record<string, string | number> = {};
-  value.bind({ style }, render)(); // draws it, and lets go
+  draw({ style })(); // draws it, and lets go
   return style;
 }
 
 const card = ani.value({ opacity: 0, translateY: 24 });
 
-styleOf(card); // { opacity: 0, transform: "translateY(24px)" }
+styleOf((target) => card.bind(target)); // { opacity: 0, transform: "translateY(24px)" }
 ```
 
 -   Put these styles in the markup once. After that the value writes them. A framework that writes the `style` again on each render would undo a motion.
@@ -71,7 +68,7 @@ styleOf(card); // { opacity: 0, transform: "translateY(24px)" }
 The same calls in a custom element, with no framework at all:
 
 ```ts
-import { type AniValue, ani } from "@freestylejs/ani-core/next";
+import { type AniValue, ani } from "@freestylejs/ani-core";
 
 const POSES = {
   off: { translateX: 0, scale: 1 },

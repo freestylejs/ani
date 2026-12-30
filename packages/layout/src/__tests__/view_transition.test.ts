@@ -280,7 +280,7 @@ describe('viewTransition', () => {
             .mockReturnValueOnce(101)
         await expect(viewTransition(vi.fn())).resolves.toBe('finished')
         expect(warning).toHaveBeenCalledWith(
-            expect.stringContaining('more than 100ms')
+            expect.stringContaining('[ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE]')
         )
         now.mockRestore()
         warning.mockRestore()

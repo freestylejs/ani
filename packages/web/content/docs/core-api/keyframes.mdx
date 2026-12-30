@@ -8,7 +8,7 @@ description: ani.keyframes turns a motion into frames you play yourself, where n
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const { keyframes, duration } = ani.keyframes(
   ani.sequence([
@@ -39,7 +39,7 @@ element.animate([...keyframes], {
 Each key is the style of its name, by the [same rules](/en/docs/core-api/value#drawing) as on an element. A color or a length is written as text, with no `ani.color` around it. With `render`, you say the styles of each frame:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const { keyframes } = ani.keyframes(
   ani.sequence([ani.set({ open: 0 }), { open: 1 }]),

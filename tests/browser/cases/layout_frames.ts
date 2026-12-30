@@ -1,7 +1,7 @@
 // Shared frame harness for the React layout modules: a React root rendered
 // synchronously (the commit's flush has run when `render` resolves) and a
 // manual clock advanced frame by frame, checked against the independent oracle.
-import type { TimingFunction } from '@freestylejs/ani-core'
+import type { TimingFunction } from '@freestylejs/ani-core/adapter'
 import type { ManualClock } from '@freestylejs/ani-core/testing'
 import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'

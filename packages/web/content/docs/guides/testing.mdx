@@ -10,7 +10,7 @@ Motion depends on time and on `requestAnimationFrame`. Give a value a clock that
 `createManualClock` of `@freestylejs/ani-core/testing` is a real [clock](/en/docs/core-api/clock) with a time and frames that you make. The root entry does not have it, so it never reaches your bundle.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { createManualClock } from "@freestylejs/ani-core/testing";
 import { expect, it } from "vitest";
 
@@ -55,7 +55,7 @@ A frame of more than 500 ms counts as a page that was suspended, and moves every
 A timeline knows its time, so a test can go straight to the moment it asks about:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { expect, it } from "vitest";
 
 it("is half way after 0.5 s", () => {
@@ -78,8 +78,8 @@ it("is half way after 0.5 s", () => {
 Take the clock as a prop or from a context, and pass it to `useAni`. In a test, give it the manual one and look at the style of the element.
 
 ```tsx
-import { ani, type Clock } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani, type Clock } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 
 const hidden = { opacity: 0 };
 const shown = { opacity: 1 };
@@ -99,8 +99,29 @@ export function Notice({ clock }: { clock?: Clock }) {
 }
 ```
 
+In Solid it is the same, and `flush()` of `solid-js` shows a change of state at once:
+
+```tsx
+import { ani, type Clock } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-solid";
+
+export function Notice(props: { isShown: boolean; clock?: Clock }) {
+  const notice = useAni({ opacity: 0 }, () => ({
+    to: { opacity: props.isShown ? 1 : 0 },
+    transition: ani.curve({ duration: 0.2 }),
+    clock: props.clock,
+  }));
+
+  return (
+    <p ref={notice.ref} style={notice.style}>
+      Saved
+    </p>
+  );
+}
+```
+
 -   Render it in `jsdom`, call `manual.frames(20)`, and read `element.style.opacity`.
--   A value moves without rendering, so frames need no `act`. Changes of state still do.
+-   A value moves without rendering, so frames need no `act` of React and no `flush` of Solid. Changes of state still do.
 -   `jsdom` has no Web Animations: binding a value with `engine: ani.browser` throws there. Leave `engine` out in such a test, or run it in a real browser.
 -   `jsdom` has no layout and no real CSS. Test layout animation, and anything about what is seen, in a real browser.
 -   A layout change is measured in the task that makes it. Let that task end before you call `manual.frame()`, or the change is not animated ([`ANI_DEV_LAYOUT_STALE`](/en/docs/errors#ani_dev_layout_stale)).
@@ -123,7 +144,7 @@ afterEach(() => {
 The fake timers of Vitest work with the shared clock too, since they replace `requestAnimationFrame` and `performance`. Turn them on before the first motion:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { expect, it, vi } from "vitest";
 
 it("runs on fake timers", async () => {

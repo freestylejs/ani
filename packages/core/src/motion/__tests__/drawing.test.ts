@@ -1,6 +1,8 @@
 import { describe, it } from 'vitest'
+import { cssOf } from '~/style/keys'
 import { ani } from '..'
-import { bench, box, is, line, near } from './kit'
+import type { LengthName, PlainName } from '../styles'
+import { bench, box, host, is, line, near } from './kit'
 
 describe('drawing', () => {
     it('a render function draws all keys at once', () => {
@@ -55,6 +57,30 @@ describe('drawing', () => {
         near(+e.style.opacity, 0.5)
     })
 
+    it('styles that move alike and styles that part are written as each one says', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value(
+                { translateX: 0, translateY: 0, scale: 1 },
+                { clock: b.clock }
+            )
+        m.bind(e)
+        const drawn = (x: string, y: string, scale: string) =>
+            is(
+                e.style.transform,
+                `translateX(${x}px) translateY(${y}px) scale(${scale})`
+            )
+        m.to({ translateX: 100, translateY: 100 }, line(1))
+        b.run(0.25)
+        drawn('25', '25', '1')
+        m.to({ translateY: 0, scale: 2 }, line(1))
+        b.run(0.25)
+        drawn('50', '18.75', '1.25')
+        // back on one number
+        m.set({ translateX: 7, translateY: 7, scale: 7 })
+        drawn('7', '7', '7')
+    })
+
     it('an element is no longer written once unbound', () => {
         const b = bench(),
             e = box(),
@@ -64,5 +90,161 @@ describe('drawing', () => {
         m.to({ opacity: 1 })
         b.run(1)
         is(e.style.opacity, '0')
+    })
+})
+
+describe('what a number means', () => {
+    /** A key, a number, and what CSS is given. */
+    const table = [
+        ['gap', 8, '8px'],
+        ['fontSize', 12.5, '12.5px'],
+        ['maxHeight', 40, '40px'],
+        ['borderTopLeftRadius', 4, '4px'],
+        ['insetInlineStart', 2, '2px'],
+        ['letterSpacing', -0.5, '-0.5px'],
+        ['lineHeight', 1.5, '1.5'],
+        ['fontWeight', 450.5, '450.5'],
+        ['strokeDashoffset', 0.25, '0.25'],
+        ['--gap', 8, '8'],
+        ['zIndex', 2.6, '3'],
+        ['order', -1.2, '-1'],
+    ] as const
+
+    it('is the same as a key, from a render function, first and later', () => {
+        for (const [key, number, text] of table) {
+            const b = bench()
+            const own = box()
+            const said = box()
+            const m = ani.value({ [key]: 0 }, { clock: b.clock })
+            m.bind(own)
+            m.bind(said, (v) => ({ [key]: v[key]! }))
+            m.to({ [key]: number }, line(0.1))
+            b.run(0.2)
+            is([key, own.style[key], said.style[key]], [key, text, text])
+
+            const start = ani.value({ [key]: number }, { clock: b.clock })
+            const first = box()
+            start.bind(first)
+            is([key, first.style[key]], [key, text])
+        }
+    })
+
+    it('is the same as the browser draws it, and as keyframes', () => {
+        for (const [key, number, text] of table) {
+            const page = host()
+            const own = box()
+            const said = box()
+            const m = ani.value({ [key]: 0 }, { engine: page.engine })
+            m.bind(own)
+            m.bind(said, (v) => ({ [key]: v[key]! }))
+            m.to({ [key]: number }, line(0.1))
+            page.pass(10)
+            for (const element of [own, said]) {
+                const last = element.runs[0]!.frames.at(-1) as Record<
+                    string,
+                    unknown
+                >
+                is([key, String(last[key])], [key, text])
+            }
+            const { keyframes } = ani.keyframes(
+                ani.sequence([
+                    ani.set({ [key]: 0 }),
+                    ani.to({ [key]: number }, line(0.1)),
+                ])
+            )
+            is([key, String(keyframes.at(-1)![key])], [key, text])
+        }
+    })
+
+    it('is what the types say of the name', () => {
+        // all of them: one too few or too many does not compile
+        const plain: Record<PlainName, true> = {
+            animationIterationCount: true,
+            aspectRatio: true,
+            borderImageOutset: true,
+            borderImageSlice: true,
+            borderImageWidth: true,
+            columnCount: true,
+            columns: true,
+            fillOpacity: true,
+            flex: true,
+            flexGrow: true,
+            flexShrink: true,
+            floodOpacity: true,
+            fontWeight: true,
+            gridArea: true,
+            gridColumn: true,
+            gridColumnEnd: true,
+            gridColumnStart: true,
+            gridRow: true,
+            gridRowEnd: true,
+            gridRowStart: true,
+            lineClamp: true,
+            lineHeight: true,
+            opacity: true,
+            order: true,
+            orphans: true,
+            scale: true,
+            stopOpacity: true,
+            strokeDasharray: true,
+            strokeDashoffset: true,
+            strokeMiterlimit: true,
+            strokeOpacity: true,
+            strokeWidth: true,
+            tabSize: true,
+            WebkitLineClamp: true,
+            widows: true,
+            zIndex: true,
+            zoom: true,
+        }
+        for (const name of Object.keys(plain))
+            is([name, cssOf(name, 2)], [name, 2])
+        const lengths: readonly LengthName[] = [
+            'borderBottomWidth',
+            'borderEndStartRadius',
+            'borderInlineStartWidth',
+            'borderRadius',
+            'borderSpacing',
+            'columnGap',
+            'columnRuleWidth',
+            'columnWidth',
+            'flexBasis',
+            'fontSize',
+            'gap',
+            'insetBlock',
+            'marginInlineEnd',
+            'minBlockSize',
+            'offsetDistance',
+            'outlineOffset',
+            'perspective',
+            'r',
+            'rowGap',
+            'scrollMarginTop',
+            'scrollPaddingInlineEnd',
+            'textUnderlineOffset',
+            'width',
+            'wordSpacing',
+        ]
+        for (const name of lengths) is([name, cssOf(name, 2)], [name, '2px'])
+        // the names an element also knows them by
+        is(cssOf('grid-row-start', 1.6), 2)
+        is(cssOf('grid-column-gap', 1.6), '1.6px')
+        is(cssOf('-webkit-line-clamp', 1.6), 2)
+        is(cssOf('webkitLineClamp', 1.6), 2)
+        is(cssOf('--size', 1.6), 1.6)
+    })
+
+    it('a whole number is never drawn with a fraction on its way', () => {
+        const b = bench()
+        const e = box()
+        const m = ani.value({ zIndex: 0 }, { clock: b.clock })
+        m.bind(e)
+        m.to({ zIndex: 5 }, line(1))
+        const seen = new Set<string>()
+        for (let i = 0; i < 100; i++) {
+            b.run(0.01)
+            seen.add(e.style.zIndex!)
+        }
+        is([...seen], ['0', '1', '2', '3', '4', '5'])
     })
 })

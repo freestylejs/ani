@@ -8,8 +8,8 @@ description: A value of a React component that moves without rendering.
 ### Example
 
 ```tsx smoke
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 import { useState } from "react";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -46,8 +46,8 @@ export function Card() {
 Call `card.to(goal)` in an event or an effect, never while rendering. It goes on until a render says another `to`. This dot chases the pointer: each move is a new goal, and the spring keeps its speed.
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 
 export function Chaser() {
   const dot = useAni(
@@ -70,10 +70,10 @@ export function Chaser() {
 
 ### Several elements, one value
 
-`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may use what the component knows: when a render says something else, it is drawn at once.
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS, and a number means what it means [as a key](/en/docs/core-api/value#drawing): pixels for a length. A name CSS does not have does not compile, and neither does `ref` or `style` where a key is no style and there is no `render`. Both may use what the component knows: when a render says something else, it is drawn at once.
 
 ```tsx
-import { useAni } from "@freestylejs/ani-react/next";
+import { useAni } from "@freestylejs/ani-react";
 
 export function Lifted() {
   const card = useAni(
@@ -102,8 +102,8 @@ export function Lifted() {
 `useAniValue(value, select?)` is what a value says now. The component renders when that changes, so select as little as is shown. To move an element, use `ref`.
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni, useAniValue } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni, useAniValue } from "@freestylejs/ani-react";
 
 const steady = ani.curve({ duration: 5, ease: "linear" });
 

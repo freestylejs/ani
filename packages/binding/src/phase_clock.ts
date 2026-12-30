@@ -18,13 +18,31 @@ export function presenceClock(
 }
 
 /**
- * New presence phases join the clock selected by their commit. A departing
- * timeline or watchdog still unsubscribes from the clock it joined.
+ * The clock of one element's presence: each phase runs on the clock its commit
+ * selected. What is still moving when a phase starts on another clock goes on
+ * there, from where it is.
  */
 export class PresencePhaseClock implements AnimationClockInterface {
-    private readonly subscriptions = new Map<Animatable, Clock>()
+    readonly #subscribed = new Set<Animatable>()
+    #current: Clock
 
-    constructor(public current: Clock) {}
+    constructor(current: Clock) {
+        this.#current = current
+    }
+
+    get current(): Clock {
+        return this.#current
+    }
+
+    set current(clock: Clock) {
+        const before = this.#current
+        if (clock === before) return
+        this.#current = clock
+        for (const animatable of this.#subscribed) {
+            before.unsubscribe(animatable)
+            clock.subscribe(animatable)
+        }
+    }
 
     get reducedMotion(): boolean {
         return this.current.reducedMotion
@@ -39,13 +57,12 @@ export class PresencePhaseClock implements AnimationClockInterface {
     }
 
     subscribe(animatable: Animatable): void {
-        const clock = this.subscriptions.get(animatable) ?? this.current
-        clock.subscribe(animatable)
-        this.subscriptions.set(animatable, clock)
+        this.#subscribed.add(animatable)
+        this.#current.subscribe(animatable)
     }
 
     unsubscribe(animatable: Animatable): void {
-        this.subscriptions.get(animatable)?.unsubscribe(animatable)
-        this.subscriptions.delete(animatable)
+        if (this.#subscribed.delete(animatable))
+            this.#current.unsubscribe(animatable)
     }
 }

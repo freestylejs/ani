@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import * as a from '../../index'
-import { createClock, rafTimeline } from '../../index'
+import { createClock } from '../../index'
 import { createManualClock } from '../../testing'
+import { straight } from '../support/straight'
 
 describe('FX5: clock options are validated', () => {
     it('C3: nothing changes when configure throws', () => {
@@ -10,13 +10,10 @@ describe('FX5: clock options are validated', () => {
         expect(() =>
             m.clock.configure({ maxDeltaTime: 1, lagThreshold: -1 })
         ).toThrow(RangeError)
-        const line = rafTimeline(
-            a.ani({ to: { x: 100 }, duration: 1, timing: a.timing.linear() }),
-            { clock: m.clock }
-        )
-        line.play({ from: { x: 0 } })
+        const line = straight(m.clock, 1)
+        line.play()
         m.frames(5, 200)
-        expect(line.value?.x ?? 0).toBeLessThanOrEqual(25 + 1e-9)
+        expect(line.value.x).toBeLessThanOrEqual(25 + 1e-9)
         line.dispose()
     })
 

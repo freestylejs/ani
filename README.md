@@ -11,7 +11,7 @@ npm install @freestylejs/ani-core
 ```
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 
 // A motion is a plain value. Every duration is in seconds.
 const enter = ani.sequence([
@@ -35,7 +35,7 @@ card.dispose()
 In a component, the same value comes from a hook:
 
 ```tsx
-import { useAni } from '@freestylejs/ani-react/next'
+import { useAni } from '@freestylejs/ani-react'
 import { useState } from 'react'
 
 const closed = { opacity: 0.4, translateY: 24 }
@@ -69,7 +69,7 @@ A value goes to its end at once when the user prefers reduced motion. Pass `redu
 
 ## Documentation
 
-Read the [documentation](https://freestyle-ani.vercel.app/en), or start with [getting started](https://freestyle-ani.vercel.app/en/docs/introduction/getting-started).
+Read the [documentation](https://ani.freestylejs.dev/en), or start with [getting started](https://ani.freestylejs.dev/en/docs/introduction/getting-started).
 
 ## Contributing
 

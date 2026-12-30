@@ -37,14 +37,14 @@ import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 | Package | Needs |
 | :--- | :--- |
 | `@freestylejs/ani-react` | `react` `>=18.0.0` |
-| `@freestylejs/ani-vue` | `vue` `>=3.0.0` |
+| `@freestylejs/ani-vue` | `vue` `>=3.2.0` |
 | `@freestylejs/ani-svelte` | `svelte` `>=4.0.0` |
 | `@freestylejs/ani-solid` | `solid-js` and `@solidjs/web` `^2.0.0` |
 
 ### Move an element
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const box = document.createElement("div");
 document.body.append(box);
@@ -69,7 +69,7 @@ Call `card.to(...)` again at any time, also while the card moves: it turns aroun
 `ani.sequence`, `ani.delay` and the others describe a motion with several steps. `to` plays it.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const enter = ani.sequence([
   ani.to({ opacity: 1, translateY: 0 }),
@@ -92,8 +92,8 @@ Every duration is in **seconds**.
 **React**
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-react";
 import { useState } from "react";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -116,8 +116,8 @@ export function Card() {
 
 ```vue
 <script setup lang="ts">
-import { ani } from "@freestylejs/ani-core/next";
-import { useAni } from "@freestylejs/ani-vue/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAni } from "@freestylejs/ani-vue";
 import { ref } from "vue";
 
 const closed = { opacity: 0.4, translateY: 24 };
@@ -141,8 +141,8 @@ const card = useAni(closed, {
 
 ```svelte
 <script lang="ts">
-  import { ani } from "@freestylejs/ani-core/next";
-  import { useAni } from "@freestylejs/ani-svelte/next";
+  import { ani } from "@freestylejs/ani-core";
+  import { useAni } from "@freestylejs/ani-svelte";
 
   const closed = { opacity: 0.4, translateY: 24 };
   const open = { opacity: 1, translateY: 0 };
@@ -162,7 +162,7 @@ const card = useAni(closed, {
 **Solid**
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 import { useAni } from "@freestylejs/ani-solid";
 import { createSignal } from "solid-js";
 
@@ -188,7 +188,7 @@ export function Card() {
 
 -   **Reduced motion.** When the user asks for it, a value goes to its end at once. Keep motion that carries information with `reducedMotion: 'ignore'`. See [Reduced motion](/en/docs/guides/reduced-motion).
 -   **Ownership.** `useAni` disposes its value with the component. A value you made with `ani.value` is yours to dispose.
--   **Names.** `{ x: 1 }` is not a style. Use the names of CSS: `translateX`, `rotate`, `borderRadius`.
+-   **Names.** `{ x: 1 }` is not a style, and the types say so. Use the names of CSS: `translateX`, `rotate`, `borderRadius`. A number is in pixels where CSS wants a length. See [Drawing](/en/docs/core-api/value#drawing).
 
 ### Next
 
@@ -197,3 +197,4 @@ export function Card() {
 -   [Layout](/en/docs/guides/layout) - Animate elements that change size or place.
 -   [Recipes](/en/docs/recipes) - Sheets, swipes and drags to copy.
 -   [Large-scale usage](/en/docs/guides/performance) - Before you move many elements.
+-   [Migrating from 1.x](/en/docs/guides/migration) - If you have an app on Ani 1.x.

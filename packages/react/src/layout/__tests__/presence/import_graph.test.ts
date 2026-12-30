@@ -72,7 +72,7 @@ describe('presence import graph', () => {
 
     it('keeps use_presence on the planned hook dependencies', () => {
         expect(importsOf('use_presence.ts')).toEqual([
-            '../../ani/owned',
+            '../../owned',
             '../context',
             '../env',
             '@freestylejs/ani-binding',
@@ -86,7 +86,7 @@ describe('presence import graph', () => {
 
     it('keeps use_presence_control on the planned hook dependencies', () => {
         expect(importsOf('use_presence_control.ts')).toEqual([
-            '../../ani/owned',
+            '../../owned',
             '../context',
             '@freestylejs/ani-binding',
             '@freestylejs/ani-layout/adapter',

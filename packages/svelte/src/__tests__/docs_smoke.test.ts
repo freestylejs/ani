@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
-import * as layout from '@freestylejs/ani-layout/next'
+import * as layout from '@freestylejs/ani-layout'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     cardRecipeTests,
@@ -245,7 +245,7 @@ describe('recipes/svelte.mdx: the published Svelte recipe', () => {
                 'svelte.mdx',
                 target,
                 'recipes',
-                { '@freestylejs/ani-layout/next': recorder.module }
+                { '@freestylejs/ani-layout': recorder.module }
             )
             handle = {
                 target,

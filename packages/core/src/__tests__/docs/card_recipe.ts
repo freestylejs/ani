@@ -19,23 +19,25 @@ export interface RecordedGroup {
 
 /** The layout entry a fence imports, with every group it creates recorded. */
 export interface LayoutRecorder {
-    /** Stands in for `@freestylejs/ani-layout` in the fence's module map; the groups are the real ones. */
+    /** Stands in for the layout entry in a module map; the groups are the real ones. */
     readonly module: Record<string, unknown>
     /** The groups created since the last `clear()`, in creation order. */
     readonly groups: readonly RecordedGroup[]
     clear(): void
 }
 
-export function recordLayoutGroups(layout: {
-    readonly createLayoutGroup: (...args: never[]) => RecordedGroup
-}): LayoutRecorder {
+export function recordLayoutGroups(
+    layout: object,
+    /** What makes a group: `createEngineGroup`, for a framework's adapter. */
+    maker: 'createLayoutGroup' | 'createEngineGroup' = 'createLayoutGroup'
+): LayoutRecorder {
     const groups: RecordedGroup[] = []
-    const create = layout.createLayoutGroup as (
+    const create = (layout as Record<string, unknown>)[maker] as (
         ...args: unknown[]
     ) => RecordedGroup
     const module: Record<string, unknown> = {
         ...layout,
-        createLayoutGroup: (...args: unknown[]) => {
+        [maker]: (...args: unknown[]) => {
             const group = create(...args)
             groups.push(group)
             return group

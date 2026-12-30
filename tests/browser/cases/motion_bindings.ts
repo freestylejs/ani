@@ -1,23 +1,23 @@
-// The bindings of the motion engine (core ARCHITECTURE.md §14.6) and layout on
+// The bindings of the motion engine (core ARCHITECTURE.md §6.6) and layout on
 // it (layout ARCHITECTURE.md §7.7) in a real browser: every framework opens
 // the same card with both engines, and what the page shows is what the value
 // says.
 import {
-    type AniList,
-    type AniValue,
+    type AniBrowserList,
+    type AniBrowserValue,
     ani,
     type Engine,
-} from '@freestylejs/ani-core/next'
-import { useAni, useAniList } from '@freestylejs/ani-react/next'
+} from '@freestylejs/ani-core'
+import { useAni, useAniList } from '@freestylejs/ani-react'
 import {
     AnimatePresence,
     LayoutGroup,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { useAni as useSolidAni } from '@freestylejs/ani-solid'
-import { useAni as useSvelteAni } from '@freestylejs/ani-svelte/next'
-import { useAni as useVueAni } from '@freestylejs/ani-vue/next'
+import { useAni as useSvelteAni } from '@freestylejs/ani-svelte'
+import { useAni as useVueAni } from '@freestylejs/ani-vue'
 import { render as renderSolid } from '@solidjs/web'
 import { createElement, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -32,7 +32,7 @@ import { createContainer, expectClose, expectEqual, frames } from './assert'
 const closed = { opacity: 0.2, translateY: 40 }
 const open = { opacity: 1, translateY: 0 }
 const soft = ani.spring({ duration: 0.3, bounce: 0.2 })
-type Card = AniValue<{ opacity: number; translateY: number }>
+type Card = AniBrowserValue<{ opacity: number; translateY: number }>
 
 interface Mounted {
     readonly card: Card
@@ -226,7 +226,7 @@ function page() {
 export async function MB2(): Promise<string> {
     for (const engine of [undefined, ani.browser]) {
         const view = page()
-        let list!: AniList<typeof closed>
+        let list!: AniBrowserList<typeof closed>
         function Rows({ count }: { count: number }) {
             const rows = useAniList(closed, {
                 to: ani.stagger(ani.to(open, soft), 0.02),

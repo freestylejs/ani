@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
@@ -298,7 +298,7 @@ describe('the capture-less flush report (§4.4)', () => {
             ],
         })
         expect(
-            warnings.filter((w) => w.includes('no valid measurement'))
+            warnings.filter((w) => w.includes('ANI_DEV_LAYOUT_STALE'))
         ).toHaveLength(1)
         // undriven nodes appear at A; driven ones keep their tracks, moved
         // with their layout
@@ -408,7 +408,7 @@ describe('the capture-less flush report (§4.4)', () => {
             ],
         })
         expect(
-            warnings.filter((w) => w.includes('no valid measurement'))
+            warnings.filter((w) => w.includes('ANI_DEV_LAYOUT_STALE'))
         ).toHaveLength(1)
         group.dispose()
     })

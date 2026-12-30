@@ -25,11 +25,6 @@ const use = (names: string, from: string): string =>
 /** The real-consumer entries of decision O4, and the gesture entries (4.A). */
 export const SCENARIOS: readonly SizeScenario[] = [
     {
-        name: 'core-raf-minimal',
-        description: 'ani, rafTimeline from @freestylejs/ani-core',
-        entry: use('ani, rafTimeline', '@freestylejs/ani-core'),
-    },
-    {
         name: 'motion',
         description: 'value from @freestylejs/ani-core/ani',
         entry: `import * as ani from '@freestylejs/ani-core/ani'\nglobalThis.__size_bench__ = [ani.value]\n`,
@@ -41,14 +36,14 @@ export const SCENARIOS: readonly SizeScenario[] = [
     },
     {
         name: 'motion-react',
-        description: 'useAni from ani-react/next',
-        entry: use('useAni', '@freestylejs/ani-react/next'),
+        description: 'useAni from ani-react',
+        entry: use('useAni', '@freestylejs/ani-react'),
     },
     {
         name: 'motion-react-all',
-        description: 'import * from ani-react/next and ani-core/ani',
+        description: 'import * from ani-react and ani-core/ani',
         entry: [
-            "import * as react from '@freestylejs/ani-react/next'",
+            "import * as react from '@freestylejs/ani-react'",
             "import * as ani from '@freestylejs/ani-core/ani'",
             'globalThis.__size_bench__ = [react, ani]',
             '',
@@ -57,10 +52,10 @@ export const SCENARIOS: readonly SizeScenario[] = [
     {
         name: 'motion-react-layout',
         description:
-            'LayoutGroup, useLayout, AnimatePresence, usePresence from ani-react/next/layout',
+            'LayoutGroup, useLayout, AnimatePresence, usePresence from ani-react/layout',
         entry: use(
             'LayoutGroup, useLayout, AnimatePresence, usePresence',
-            '@freestylejs/ani-react/next/layout'
+            '@freestylejs/ani-react/layout'
         ),
     },
     {
@@ -82,13 +77,23 @@ export const SCENARIOS: readonly SizeScenario[] = [
     },
     {
         name: 'adapter-react',
-        description: 'useAni, useTimeline from @freestylejs/ani-react',
-        entry: use('useAni, useTimeline', '@freestylejs/ani-react'),
+        description: 'useAniValue, useAniEngine from @freestylejs/ani-react',
+        entry: use('useAniValue, useAniEngine', '@freestylejs/ani-react'),
     },
     {
         name: 'adapter-vue',
-        description: 'useAni, useTimeline from @freestylejs/ani-vue',
-        entry: use('useAni, useTimeline', '@freestylejs/ani-vue'),
+        description: 'useAniValue, useAniEngine from @freestylejs/ani-vue',
+        entry: use('useAniValue, useAniEngine', '@freestylejs/ani-vue'),
+    },
+    {
+        name: 'motion-vue',
+        description: 'useAni from ani-vue',
+        entry: use('useAni', '@freestylejs/ani-vue'),
+    },
+    {
+        name: 'motion-svelte',
+        description: 'useAni from ani-svelte',
+        entry: use('useAni', '@freestylejs/ani-svelte'),
     },
     {
         name: 'motion-solid',
@@ -124,8 +129,8 @@ export const SCENARIOS: readonly SizeScenario[] = [
     },
     {
         name: 'adapter-svelte',
-        description: 'useAni, useTimeline from @freestylejs/ani-svelte',
-        entry: use('useAni, useTimeline', '@freestylejs/ani-svelte'),
+        description: 'useAniValue, useAniEngine from @freestylejs/ani-svelte',
+        entry: use('useAniValue, useAniEngine', '@freestylejs/ani-svelte'),
     },
     {
         name: 'gesture-pan',
@@ -236,15 +241,6 @@ function ownDist(): Plugin {
                 })
             )
             builder.onResolve(
-                { filter: /^@freestylejs\/ani-react\/next(\/layout)?$/ },
-                (args) => ({
-                    path: join(
-                        REPO_ROOT,
-                        `packages/react/dist/next${args.path.endsWith('/layout') ? '-layout' : ''}.js`
-                    ),
-                })
-            )
-            builder.onResolve(
                 { filter: /^@freestylejs\/ani-react\/gesture$/ },
                 () => ({
                     path: join(REPO_ROOT, 'packages/react/dist/gesture.js'),
@@ -323,19 +319,16 @@ export const PURE_ENTRIES: readonly string[] = [
     'packages/core/dist/values.js',
     'packages/core/dist/testing.js',
     'packages/core/dist/adapter.js',
-    'packages/core/dist/next.js',
+    'packages/core/dist/engine.js',
     'packages/core/dist/ani.js',
     'packages/gesture/dist/index.js',
     'packages/gesture/dist/testing.js',
     'packages/react/dist/index.js',
     'packages/react/dist/gesture.js',
-    'packages/react/dist/next.js',
     'packages/vue/dist/index.js',
-    'packages/vue/dist/next.js',
     'packages/solid/dist/index.js',
     'packages/solid/dist/gesture.js',
     'packages/svelte/dist/index.js',
-    'packages/svelte/dist/next.js',
 ]
 
 /**

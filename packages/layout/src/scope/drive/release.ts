@@ -1,3 +1,4 @@
+import { WARNINGS } from '../../dev/warnings'
 import { viewRect } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
@@ -119,7 +120,7 @@ export class DriveRelease {
                         this.#ports.warn(
                             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                             p.element,
-                            'a held element cannot be drawn exactly any more; the hold ends and the element snaps to its layout.'
+                            WARNINGS.ANI_DEV_DRIVE_HOLD_UNSUPPORTED()
                         )
                     diagnostics.diagnose('unsupported-geometry', 'snap', {
                         element: p.element,
@@ -244,7 +245,7 @@ export class DriveRelease {
                 this.#ports.warn(
                     'ANI_DEV_LAYOUT_REDUCED_NO_FIT',
                     p.element,
-                    'reduced motion found no release path that fits maxDuration; the element lands at its layout.'
+                    WARNINGS.ANI_DEV_LAYOUT_REDUCED_NO_FIT()
                 )
             diagnoseRefusal(diagnostics, p.element, track, refusal)
             land()

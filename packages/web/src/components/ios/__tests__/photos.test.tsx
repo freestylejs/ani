@@ -4,7 +4,7 @@ import {
     Finger,
     stubPointerCapture,
 } from '@freestylejs/ani-gesture/testing'
-import { LayoutGroup } from '@freestylejs/ani-react/next/layout'
+import { LayoutGroup } from '@freestylejs/ani-react/layout'
 import { act, type ReactNode, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -244,7 +244,7 @@ it('touch: two fingers pinch the photo about their focal; the keyboard zooms in,
     const pinched = zoomOf()
     // the Pinch began at finger A's first step, focal (197.5, 300): that box
     // point (197.5, 145) is still under the focal, now at (200, 300). The
-    // frame clock writes lengths on a 0.001 px grid (core C-12.2), so the
+    // frame clock writes lengths on a 0.001 px grid (core C-7.1), so the
     // written pose places it to within half a grid step over the scale
     expect(pinched.scale).toBeGreaterThan(1.5)
     expect((200 - pinched.x) / pinched.scale).toBeCloseTo(197.5, 3)

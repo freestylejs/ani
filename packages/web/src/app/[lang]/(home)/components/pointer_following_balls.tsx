@@ -1,7 +1,7 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
-import { useAniList } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAniList } from '@freestylejs/ani-react'
 import type { PointerEvent } from 'react'
 import { cn } from '@/lib/utils'
 

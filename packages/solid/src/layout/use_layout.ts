@@ -5,17 +5,10 @@ import {
     Participant,
     scopeOf,
 } from '@freestylejs/ani-binding'
-import type { LayoutReport } from '@freestylejs/ani-layout'
+import type { LayoutOptions, LayoutReport } from '@freestylejs/ani-layout'
 import { layoutMotioned } from '@freestylejs/ani-layout/adapter'
-import type { LayoutOptions } from '@freestylejs/ani-layout/next'
-import {
-    type Accessor,
-    createEffect,
-    flush,
-    untrack,
-    useContext,
-} from 'solid-js'
-import { read, type Said, useElement } from '../reading'
+import { type Accessor, flush, untrack, useContext } from 'solid-js'
+import { follow, read, type Said, useElement } from '../reading'
 import { beforeNext, ends, LayoutContext } from './context'
 
 export type UseLayoutOptions = LayoutOptions
@@ -38,11 +31,11 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
             participant.attach(element)
             return () => {
                 // it goes before the page changes: those that stay move
-                if (!ends(context && untrack(context).scope))
-                    participant.touch()
+                const stay = !ends(context && untrack(context).scope)
+                if (stay) participant.touch()
                 participant.detach()
                 // after all that go with it
-                queueMicrotask(() => participant.commit())
+                if (stay) queueMicrotask(() => participant.commit())
             }
         },
         () => {
@@ -53,7 +46,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
             if (typeof options === 'function')
                 beforeNext(() => participant.touch())
         },
-        () => participant.commit()
+        () => participant.commit(true)
     )
 }
 
@@ -67,7 +60,7 @@ export function useLayout<E extends HTMLElement = HTMLElement>(
  */
 export function useLayoutTrigger(on: Accessor<unknown>): void {
     const context = useContext(LayoutContext)
-    createEffect(
+    follow(
         () => {
             on()
             // a scope that exists: the nearest group's, or the live implicit roots
@@ -80,7 +73,7 @@ export function useLayoutTrigger(on: Accessor<unknown>): void {
             return touched
         },
         (touched) => {
-            for (const scope of touched) scope.commit()
+            for (const scope of touched) scope.commit(true)
         }
     )
 }

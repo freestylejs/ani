@@ -5,7 +5,7 @@
 // what the page alone can know: counts, statuses, diagnostics, ids of the
 // commit task and of each engine frame, and wall-clock durations (advisory).
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     type LayoutDiagnostic,
@@ -13,7 +13,7 @@ import {
     type LayoutGroupOptions,
     type LayoutReport,
     layoutRuntime,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     type GridShape,
     gridShape,

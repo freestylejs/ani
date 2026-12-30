@@ -1,7 +1,7 @@
 // The Solid adapter in a real browser. What it does is React's: `SB5` plays
 // the programs of `packages/solid/src/__tests__/homology` in both, side by
 // side, where the page is laid out for real.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { reactPage } from '../../../packages/solid/src/__tests__/homology/react_page'
 import {
@@ -12,7 +12,16 @@ import {
 } from '../../../packages/solid/src/__tests__/homology/scene'
 import { solidPage } from '../../../packages/solid/src/__tests__/homology/solid_page'
 import { createContainer, expectClose, expectEqual, frames } from './assert'
-import { cardPage, dragPage, layoutPage, open, rowsPage } from './solid_pages'
+import {
+    cardPage,
+    dragPage,
+    latePage,
+    layoutPage,
+    listPage,
+    notesPage,
+    open,
+    rowsPage,
+} from './solid_pages'
 
 const until = async (done: () => boolean, name: string): Promise<void> => {
     for (let i = 0; i < 300; i++) {
@@ -120,6 +129,8 @@ export async function SB4(): Promise<void> {
         await until(() => opacityOf(page.element) > 0.4, 'on its way')
         page.dispose()
         expectEqual(page.element.isConnected, false)
+        // its value ends after everything else of it, as React's does
+        await Promise.resolve()
         expectEqual(page.element.getAnimations().length, 0)
     }
 }
@@ -195,4 +206,174 @@ export async function SB5(): Promise<string> {
         }
     }
     return `${steps} steps`
+}
+
+const byId = (page: { container: HTMLElement }, id: string) =>
+    page.container.querySelector<HTMLElement>(`[data-id="${id}"]`)!
+/** Where it is drawn in its page. */
+const topOf = (page: { container: HTMLElement }, id: string): number =>
+    byId(page, id).getBoundingClientRect().top -
+    page.container.getBoundingClientRect().top
+
+/** What the console was told while `run` ran. */
+async function hearing(run: () => Promise<void>): Promise<string[]> {
+    const said: string[] = []
+    const { warn } = console
+    console.warn = (...args: unknown[]) => {
+        said.push(String(args[0]))
+    }
+    try {
+        await run()
+    } finally {
+        console.warn = warn
+    }
+    return said
+}
+/** The flush of a change, and what observes the page, are over. */
+const later = () => new Promise((done) => setTimeout(done))
+
+/** Frames of 16 ms: each row is on its straight way of 0.3 s from `from` to `to`. */
+async function onItsWay(
+    page: { container: HTMLElement },
+    frame: () => void,
+    from: Record<string, number>,
+    to: Record<string, number>
+): Promise<void> {
+    for (let n = 1; n <= 20; n++) {
+        frame()
+        await Promise.resolve()
+        const done = Math.min(1, (n * 0.016) / 0.3)
+        for (const id of Object.keys(to))
+            expectClose(
+                topOf(page, id),
+                from[id]! + (to[id]! - from[id]!) * done,
+                0.5,
+                `${id}, frame ${n}`
+            )
+    }
+    for (const id of Object.keys(to))
+        expectEqual(byId(page, id).style.translate, '', `${id} at rest`)
+}
+
+const ABC = { a: 0, b: 20, c: 40 }
+const CAB = { c: 0, a: 20, b: 40 }
+
+/** A list turned about goes where layout puts it, frame by frame; with nobody told it jumps, and says so. */
+export async function SB6(): Promise<void> {
+    const mc = createManualClock()
+    const frame = () => mc.frame(16)
+    const told = listPage(mc.clock, { told: true })
+    const quiet = await hearing(async () => {
+        await later()
+        told.show(['c', 'a', 'b'])
+        await later()
+        expectClose(topOf(told, 'c'), 40, 0.01, 'it starts from where it was')
+        await onItsWay(told, frame, ABC, CAB)
+        told.dispose()
+        await later()
+    })
+    expectEqual(quiet.length, 0, `nothing to say: ${quiet[0]}`)
+
+    const untold = listPage(mc.clock, { told: false })
+    const heard = await hearing(async () => {
+        await later()
+        untold.show(['c', 'a', 'b'])
+        await later()
+        expectClose(topOf(untold, 'c'), 0, 0.01, 'it is there at once')
+    })
+    expectEqual(heard.length, 3, 'one word for each row that moved')
+    for (const text of heard) {
+        if (!text.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] '))
+            throw new Error(`another word: ${text}`)
+        if (!text.includes('Solid: pass what moves the elements to `on`'))
+            throw new Error(`it does not say what to do: ${text}`)
+    }
+    // the same change through the group moves
+    void untold.group().update(() => untold.set(['a', 'b', 'c']))
+    expectClose(topOf(untold, 'c'), 0, 0.01, 'from where it was')
+    await onItsWay(untold, frame, CAB, ABC)
+    untold.dispose()
+}
+
+/** The same list drawn by the browser itself: animations, and no style. */
+export async function SB7(): Promise<void> {
+    const mc = createManualClock()
+    const page = listPage(mc.clock, { told: true, engine: 'waapi' })
+    await later()
+    page.show(['c', 'a', 'b'])
+    await later()
+    const row = byId(page, 'c')
+    expectEqual(row.getAnimations().length, 1, 'an animation of the browser')
+    expectEqual(row.style.translate, '', 'and no style')
+    await until(() => topOf(page, 'c') < 30, 'it moves')
+    await until(() => row.getAnimations().length === 0, 'it ends')
+    expectClose(topOf(page, 'c'), 0, 0.5, 'in its place')
+    page.dispose()
+}
+
+/** Data that comes late pushes what is under it: seen where the group is told of it, told of where it is not. */
+export async function SB8(): Promise<void> {
+    const mc = createManualClock()
+    for (const told of [true, false]) {
+        const page = latePage(mc.clock, told)
+        const heard = await hearing(async () => {
+            await later()
+            expectClose(topOf(page, 'last'), 0, 0.01, 'alone')
+            page.come()
+            await later()
+        })
+        const end =
+            page.container.querySelector('i')!.getBoundingClientRect().height +
+            20
+        expectClose(topOf(page, 'last'), told ? 0 : end, 0.5, `told: ${told}`)
+        expectEqual(heard.length, told ? 0 : 1, `told: ${told}, ${heard}`)
+        if (!told && !heard[0]!.startsWith('[ANI_DEV_LAYOUT_UNCAPTURED] '))
+            throw new Error(`another word: ${heard[0]}`)
+        if (told)
+            await onItsWay(page, () => mc.frame(16), { last: 0 }, { last: end })
+        page.dispose()
+    }
+}
+
+/** A note that is lifted out on its way in, or as layout moves it, stays where it is drawn. */
+export async function SB9(): Promise<void> {
+    const mc = createManualClock()
+    const page = notesPage(mc.clock)
+    const boxOf = (id: string) => byId(page, id).getBoundingClientRect()
+    const same = (a: DOMRect, b: DOMRect, name: string): void => {
+        for (const side of ['left', 'top', 'width', 'height'] as const)
+            expectClose(a[side], b[side], 0.5, `${name}: ${side}`)
+    }
+    page.show(['a', 'b'])
+    await later()
+    for (let n = 0; n < 8; n++) mc.frame(16)
+    const entering = boxOf('b')
+    if (!(entering.width > 80 && entering.width < 100))
+        throw new Error(`it is not on its way in: ${entering.width}`)
+    page.show(['a'])
+    await later()
+    expectEqual(byId(page, 'b').style.position, 'absolute')
+    same(boxOf('b'), entering, 'on its way in')
+    // it comes back, and is where the page has it
+    page.show(['a', 'b'])
+    await later()
+    for (let n = 0; n < 40; n++) mc.frame(16)
+    await later()
+    expectEqual(byId(page, 'b').style.position, '')
+    expectClose(boxOf('b').width, 100, 0.01, 'in again')
+    // moved by layout, then lifted
+    page.show(['b'])
+    await later()
+    for (let n = 0; n < 6; n++) mc.frame(16)
+    const moving = boxOf('b')
+    page.show([])
+    await later()
+    same(boxOf('b'), moving, 'as layout moves it')
+    for (let n = 0; n < 40; n++) mc.frame(16)
+    await until(
+        () => page.container.querySelector('[data-id]') === null,
+        'both leave'
+    )
+    expectEqual(mc.clock.size, 0, 'nothing moves on')
+    page.dispose()
 }

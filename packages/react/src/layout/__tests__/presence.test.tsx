@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import * as a from '@freestylejs/ani-core'
+import { ani, type Clock, defaultClock } from '@freestylejs/ani-core'
 import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
 import { type CSSProperties, StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -21,12 +21,8 @@ afterEach(() => {
 })
 
 const fadeOut = {
-    present: { opacity: 1 },
-    exit: a.ani({
-        to: { opacity: 0 },
-        duration: 0.2,
-        timing: a.timing.linear(),
-    }),
+    enter: { opacity: 1 },
+    exit: ani.to({ opacity: 0 }, ani.curve({ duration: 0.2, ease: 'linear' })),
 }
 
 function rect(left: number, top: number, width: number, height: number) {
@@ -94,13 +90,12 @@ describe('react presence', () => {
         const clock = createManualClock()
         const exits: string[] = []
         const motion = {
-            present: { opacity: 1 },
             initial: { opacity: 0 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ id }: { id: string }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -134,16 +129,107 @@ describe('react presence', () => {
         }
     })
 
+    it('an exit turned back leaves no style behind, however often', async () => {
+        const clock = createManualClock()
+        const motion = {
+            enter: { opacity: 1, translateY: 0 },
+            exit: { opacity: 0, translateY: 10 },
+        }
+        function Toast() {
+            const toast = usePresence(motion, {
+                clock: clock.clock,
+                transition: ani.curve({ duration: 1, ease: 'linear' }),
+            })
+            return <p ref={toast.ref} style={toast.style} />
+        }
+        const page = (shown: boolean) => (
+            <AnimatePresence>{shown && <Toast key="toast" />}</AnimatePresence>
+        )
+        const view = await mount(page(false))
+        const turn = (frames: number) =>
+            act(async () => {
+                clock.frames(frames, 100)
+            })
+        try {
+            await view.rerender(page(true))
+            const toast = view.container.querySelector('p')!
+            expect(toast.style.opacity).toBe('0')
+            await turn(11)
+            expect(toast.style.cssText).toBe('')
+            for (let times = 0; times < 2; times++) {
+                await view.rerender(page(false))
+                await turn(4)
+                expect(toast.style.opacity).toBe('0.6')
+                await view.rerender(page(true))
+                // it goes on from where it is
+                expect(toast.style.opacity).toBe('0.6')
+                await turn(11)
+                expect(toast.style.cssText).toBe('')
+            }
+            await view.rerender(page(false))
+            await turn(11)
+            expect(view.container.querySelector('p')).toBeNull()
+        } finally {
+            await view.unmount()
+        }
+    })
+
+    it('popLayout lifts a child, and not what leaves inside it', async () => {
+        const clock = createManualClock()
+        function Inside() {
+            const inside = usePresence(fadeOut, { clock: clock.clock })
+            return (
+                <b ref={inside.ref} style={inside.style} data-id="component" />
+            )
+        }
+        function Row({ innerFirst }: { innerFirst: boolean }) {
+            const first = usePresence(fadeOut, { clock: clock.clock })
+            const second = usePresence(fadeOut, { clock: clock.clock })
+            const [row, inside] = innerFirst ? [second, first] : [first, second]
+            return (
+                <li ref={row.ref} style={row.style} data-id="row">
+                    <i
+                        ref={inside.ref}
+                        style={inside.style}
+                        data-id="element"
+                    />
+                    <Inside />
+                </li>
+            )
+        }
+        for (const innerFirst of [false, true]) {
+            const page = (shown: boolean) => (
+                <AnimatePresence initial={false} mode="popLayout">
+                    {shown && <Row key="row" innerFirst={innerFirst} />}
+                </AnimatePresence>
+            )
+            const view = await mount(page(true))
+            await view.rerender(page(false))
+            const position = (id: string) =>
+                view.container.querySelector<HTMLElement>(`[data-id="${id}"]`)!
+                    .style.position
+            expect(['row', 'element', 'component'].map(position)).toEqual([
+                'absolute',
+                '',
+                '',
+            ])
+            await act(async () => {
+                clock.frames(20)
+            })
+            expect(view.container.querySelector('li')).toBeNull()
+            await view.unmount()
+        }
+    })
+
     it('keeps the same node when a key re-enters during exit', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
             initial: { opacity: 0 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ id }: { id: string }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -183,20 +269,18 @@ describe('react presence', () => {
     it('waits for every registrant before releasing a key', async () => {
         const clock = createManualClock()
         const short = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.1,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.1, ease: 'linear' })
+            ),
         }
         const long = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.3,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.3, ease: 'linear' })
+            ),
         }
         function Pair() {
             const first = usePresence(short, { clock: clock.clock })
@@ -387,7 +471,7 @@ describe('react presence', () => {
             usePresenceControl({ maxExit: 0.04 })
             return <div data-exit="" />
         }
-        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+        function App({ show, clock }: { show: boolean; clock: Clock }) {
             return (
                 <LayoutGroup clock={clock}>
                     <AnimatePresence initial={false}>
@@ -438,11 +522,10 @@ describe('react presence', () => {
         const motion = {
             ...fadeOut,
             initial: { opacity: 0 },
-            enter: a.ani({
-                to: { opacity: 1 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: ani.to(
+                { opacity: 1 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Element() {
             const presence = usePresence(motion)
@@ -450,14 +533,14 @@ describe('react presence', () => {
                 <div
                     ref={presence.ref}
                     style={{
-                        opacity: motion.present.opacity,
+                        opacity: 1,
                         ...presence.style,
                     }}
                     data-fade=""
                 />
             )
         }
-        function App({ show, clock }: { show: boolean; clock: a.Clock }) {
+        function App({ show, clock }: { show: boolean; clock: Clock }) {
             return (
                 <LayoutGroup clock={clock}>
                     <AnimatePresence initial={false}>
@@ -524,8 +607,8 @@ describe('react presence', () => {
     })
 
     it('without a LayoutGroup, usePresence and usePresenceControl arm on defaultClock; unmount disarms', async () => {
-        const subscribe = vi.spyOn(a.defaultClock, 'subscribe')
-        const unsubscribe = vi.spyOn(a.defaultClock, 'unsubscribe')
+        const subscribe = vi.spyOn(defaultClock, 'subscribe')
+        const unsubscribe = vi.spyOn(defaultClock, 'unsubscribe')
         function Both() {
             const presence = usePresence(fadeOut, { maxExit: 5 })
             usePresenceControl({ maxExit: 5 })
@@ -612,19 +695,15 @@ describe('react presence', () => {
         }
     })
 
-    it('returns motion.initial as SSR/first-enter style and clears it at rest', async () => {
+    it('returns where it comes in from as SSR/first-enter style and clears it at rest', async () => {
         const motion = {
-            present: { opacity: 1, translateY: 0 },
-            initial: { opacity: 0, translateY: 8 },
-            exit: a.ani({
-                to: { opacity: 0, translateY: 8 },
-                duration: 0.1,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1, translateY: 0 },
+            exit: { opacity: 0, translateY: 8 },
         }
+        const transition = ani.curve({ duration: 0.1, ease: 'linear' })
         let captured: CSSProperties | undefined
         function Row() {
-            const presence = usePresence(motion)
+            const presence = usePresence(motion, { transition })
             captured = presence.style
             return <div ref={presence.ref} style={presence.style} />
         }
@@ -650,21 +729,28 @@ describe('react presence', () => {
         }
     })
 
-    it('routes motion.initial through options.resolver for the SSR/first-enter style', () => {
+    it('routes motion.initial through options.render for the SSR/first-enter style', () => {
         const motion = {
-            present: { opacity: 1, blur: 0 },
             initial: { opacity: 0, blur: 8 },
-            exit: a.ani({ to: { opacity: 0, blur: 8 }, duration: 0.1 }),
+            enter: { opacity: 1, blur: 0 },
+            exit: ani.to(
+                { opacity: 0, blur: 8 },
+                ani.curve({ duration: 0.1, ease: 'linear' })
+            ),
         }
-        const resolver = {
-            blur: (value: number) => ({
-                key: 'filter',
-                value: `blur(${value}px)`,
-            }),
-        }
+        const render = ({
+            opacity,
+            blur,
+        }: {
+            opacity: number
+            blur: number
+        }) => ({
+            opacity,
+            filter: `blur(${blur}px)`,
+        })
         let captured: CSSProperties | undefined
         function Row() {
-            const presence = usePresence(motion, { resolver })
+            const presence = usePresence(motion, { render })
             captured = presence.style
             return <div ref={presence.ref} style={presence.style} />
         }
@@ -682,12 +768,11 @@ describe('react presence', () => {
     it('pops an exiting child out of flow until its exit completes', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ id, left }: { id: string; left: number }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -734,12 +819,11 @@ describe('react presence', () => {
     it('measures the popLayout box in the render that exits', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ width }: { width: number }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -799,12 +883,11 @@ describe('react presence', () => {
     it('does not render a never-committed child as a wait ghost', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ id }: { id: string }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -838,8 +921,11 @@ describe('react presence', () => {
 
     it('shares custom presence data with the child and supports SSR wrappers', () => {
         const motion = {
-            present: { opacity: 1 },
-            exit: a.ani({ to: { opacity: 0 }, duration: 0.1 }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.1, ease: 'linear' })
+            ),
         }
         function Row() {
             const presence = usePresence(motion)
@@ -870,12 +956,11 @@ describe('react presence', () => {
     it('delays a new child in wait mode', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
-            exit: a.ani({
-                to: { opacity: 0 },
-                duration: 0.2,
-                timing: a.timing.linear(),
-            }),
+            enter: { opacity: 1 },
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         function Row({ id }: { id: string }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -1020,18 +1105,15 @@ describe('react presence', () => {
         const clock = createManualClock()
         const exits: string[] = []
         const motion = {
-            present: { opacity: 1, translateY: 0, scaleX: 1 },
             initial: { opacity: 0, translateY: 14, scaleX: 0.8 },
-            enter: a.ani({
-                to: { opacity: 1, translateY: 0, scaleX: 1 },
-                duration: 1,
-                timing: a.timing.linear(),
-            }),
-            exit: a.ani({
-                to: { opacity: 0, translateY: 0, scaleX: 1 },
-                duration: 1,
-                timing: a.timing.linear(),
-            }),
+            enter: ani.to(
+                { opacity: 1, translateY: 0, scaleX: 1 },
+                ani.curve({ duration: 1, ease: 'linear' })
+            ),
+            exit: ani.to(
+                { opacity: 0, translateY: 0, scaleX: 1 },
+                ani.curve({ duration: 1, ease: 'linear' })
+            ),
         }
         function Row({ id }: { id: string }) {
             const presence = usePresence(motion, { clock: clock.clock })
@@ -1114,14 +1196,15 @@ describe('react presence', () => {
     it('J-028: an inline merged ref (new every render) keeps the running enter', async () => {
         const clock = createManualClock()
         const motion = {
-            present: { opacity: 1 },
             initial: { opacity: 0 },
-            enter: a.ani({
-                to: { opacity: 1 },
-                duration: 1,
-                timing: a.timing.linear(),
-            }),
-            exit: a.ani({ to: { opacity: 0 }, duration: 0.2 }),
+            enter: ani.to(
+                { opacity: 1 },
+                ani.curve({ duration: 1, ease: 'linear' })
+            ),
+            exit: ani.to(
+                { opacity: 0 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
         }
         const seen: Array<HTMLElement | null> = []
         function Row({ tick }: { tick: number }) {

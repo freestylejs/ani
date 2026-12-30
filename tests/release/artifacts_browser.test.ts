@@ -106,9 +106,9 @@ test('the qualification cases pass in production in Chromium against the packed 
     assert.match(output, /2 passed, 0 failed/)
 })
 
-test('mutant: a broken packed ani-react/next/layout fails the qualification', () => {
+test('mutant: a broken packed ani-react/layout fails the qualification', () => {
     const broken = mutateTarball(tarballs.react as string, (dir) => {
-        const path = join(dir, 'dist/next-layout.js')
+        const path = join(dir, 'dist/layout.js')
         // the named export the fixtures import disappears from the bundle
         writeFileSync(
             path,

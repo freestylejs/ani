@@ -318,6 +318,30 @@ describe('settle questions per plan', () => {
         }
     })
 
+    it('is the latest of states let go at rest, whose size alone ranks them', () => {
+        const next = lcg(0x5e771e)
+        const queries = new SettleQueries()
+        for (const bounce of [-0.95, -0.6, -1e-6, 0, 1e-6, 0.2, 0.9, 0.9999]) {
+            for (const duration of [0.01, 0.4, 5]) {
+                const s = sharedSpring(duration, bounce)
+                for (let i = 0; i < 300; i++) {
+                    queries.clear()
+                    const size = 10 ** (next() * 8 - 3)
+                    let latest = 0
+                    for (let n = 1 + Math.floor(next() * 10); n > 0; n--) {
+                        // ties, near ties, others, and some that move
+                        const part = [1, -1, 1 - next() * 3e-6, next()]
+                        const x0 = size * part[Math.floor(next() * 4)]!
+                        const v0 = next() < 0.1 ? size * (next() - 0.5) : 0
+                        queries.add(x0, v0)
+                        latest = Math.max(latest, s.settleTime(x0, v0))
+                    }
+                    expect(Object.is(queries.latest(s), latest)).toBe(true)
+                }
+            }
+        }
+    })
+
     it('throws past ten states, the most a plan has', () => {
         const queries = new SettleQueries()
         for (let i = 0; i < 10; i++) queries.add(i + 1, 0)

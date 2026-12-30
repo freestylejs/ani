@@ -6,7 +6,7 @@
 // Two ways raise it: two flushes (mount at rest, raise in a later commit, with
 // `useLayoutTrigger` when the owner renders no participant), or a presence
 // `enter` that needs no layout run.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { memo, useRef, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -15,7 +15,7 @@ import {
     useLayout,
     useLayoutTrigger,
     usePresence,
-} from '../../next/layout'
+} from '../../layout/index'
 import { act, type Box, mount, usePlaced, type World, world } from './kit'
 
 let w: World

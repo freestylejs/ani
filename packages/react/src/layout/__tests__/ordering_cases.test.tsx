@@ -36,10 +36,10 @@ import {
 } from './ordering_harness'
 import type { Tally } from './ordering_tally'
 
-vi.mock('@freestylejs/ani-layout', async (original) => {
+vi.mock('@freestylejs/ani-layout/adapter', async (original) => {
     const { wrapLayout } = await import('./ordering_tally')
     return wrapLayout(
-        await original<typeof import('@freestylejs/ani-layout')>()
+        await original<typeof import('@freestylejs/ani-layout/adapter')>()
     )
 })
 

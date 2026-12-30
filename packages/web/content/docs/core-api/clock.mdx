@@ -13,7 +13,7 @@ A clock with a time of its own, for a part of the page that slows down or stops 
 
 ```ts
 import { createClock } from "@freestylejs/ani-core";
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const game = createClock({ timeScale: 0.5 }); // half speed
 const ship = ani.value({ translateX: 0 }, { clock: game });
@@ -113,7 +113,7 @@ Without `requestAnimationFrame`, a clock takes nobody and runs nothing. See [SSR
 
 | Member | Description |
 | :--- | :--- |
-| `subscribe(animatable)`, `unsubscribe(animatable)` | On and off the clock. An `Animatable` is `{ read?(), update(dt), commit?() }`. These two are all that the `clock` option of a value needs. |
+| `subscribe(animatable)`, `unsubscribe(animatable)` | On and off the clock. An `Animatable` is `{ read?(), update(dt), commit?(), dropped?() }`; `dropped` tells it that the clock let go of it by itself. These two are all that the `clock` option of a value needs. |
 | `read(fn)` | Calls `fn` once, at the start of the next frame. |
 | `pause()`, `resume()`, `paused` | Stops the loop and keeps everything on it. |
 | `timeScale` | Read or set it. |

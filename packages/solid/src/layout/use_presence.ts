@@ -1,15 +1,21 @@
 import {
+    entranceOf,
     PresenceBinding,
     type PresenceContextValue,
     popStyle as popStyleOf,
 } from '@freestylejs/ani-binding'
-import { noteOwnedWrite } from '@freestylejs/ani-core/adapter'
-import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
+import type { Style } from '@freestylejs/ani-core'
 import {
-    createPresence,
-    type PresenceMotion,
-    type PresenceOptions,
-} from '@freestylejs/ani-layout/next'
+    type Drawable,
+    noteOwnedWrite,
+    sheetOf,
+} from '@freestylejs/ani-core/adapter'
+import type {
+    PresenceMotion,
+    PresenceOptions,
+    PresenceRender,
+} from '@freestylejs/ani-layout'
+import { enteringStyle, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import type { JSX } from '@solidjs/web'
 import { createEffect, createSignal, untrack, useContext } from 'solid-js'
 import { toCssNames } from '../css'
@@ -25,8 +31,6 @@ export interface UsePresenceResult<E extends HTMLElement> {
     /** Custom value passed through AnimatePresence. */
     readonly custom: unknown
 }
-
-const ENGINE = { create: createPresence }
 
 /** What Solid is given for no style: `undefined` would take away what others wrote. */
 const NOTHING: JSX.CSSProperties = /*@__PURE__*/ Object.freeze({})
@@ -49,24 +53,32 @@ const given = <T extends object>(said: Said<T>): T =>
  * styles are the page's own again, so `enter` ends as the page has it. Both are
  * read when the element mounts.
  */
-export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+export function usePresence<G, E extends HTMLElement, R extends Style>(
     motion: Said<PresenceMotion<G>>,
-    options: Said<PresenceOptions<G>> = {}
+    options: Said<PresenceOptions<G> & PresenceRender<G, R>>
+): UsePresenceResult<E>
+/** Without a `render` each key is the style of its name, so each has to be one. */
+export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
+    motion: Said<PresenceMotion<G> & Drawable<G, unknown>>,
+    options?: Said<PresenceOptions<G>>
+): UsePresenceResult<E>
+export function usePresence<E extends HTMLElement>(
+    motion: Said<PresenceMotion>,
+    options: Said<PresenceOptions> = {}
 ): UsePresenceResult<E> {
     const context = useContext(PresenceContext)
     const group = useContext(LayoutContext)
-    const motionNow = () => given(motion) as PresenceMotion
-    const optionsNow = () => given(options) as PresenceOptions
+    const motionNow = () => given(motion)
+    const optionsNow = () => given(options)
     const said = optionsNow()
     resolveMaxExit(said.maxExit, 'usePresence')
 
-    /** Once it is in, the page's own styles are what it has. */
-    const [entering, enter] = createSignal(true, { ownedWrite: true })
-    const binding = new PresenceBinding<PresenceMotion, PresenceOptions, E>(
-        ENGINE,
-        motionNow(),
-        said,
-        () => enter(false)
+    /** The entrance that is over: the page's own styles are what it has then. */
+    const [entered, enter] = createSignal<number | null>(null, {
+        ownedWrite: true,
+    })
+    const binding = new PresenceBinding<E>(motionNow(), said, (token) =>
+        enter(token)
     )
     const hear = (now: PresenceContextValue | null): void => {
         binding.context = now
@@ -95,6 +107,7 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
     const style = (): JSX.CSSProperties => {
         const now = context?.()
         if (now === undefined) return NOTHING
+        const entering = entered() !== entranceOf(now)
         const { element } = binding
         if (!now.present && now.popLayout && element) {
             // measured before the page changes, as the element is about to leave it
@@ -103,13 +116,13 @@ export function usePresence<G = any, E extends HTMLElement = HTMLElement>(
                     token: now.token,
                     // an entrance cut short: what it is drawing stays its own to write
                     style: {
-                        ...(entering() ? entrance?.style : undefined),
-                        ...toCssNames(popStyleOf(element)),
+                        ...(entering ? entrance?.style : undefined),
+                        ...toCssNames(sheetOf(popStyleOf(element, now))),
                     },
                 }
             return popped.style
         }
-        if (!now.willEnter || !entering()) return NOTHING
+        if (!now.willEnter || !entering) return NOTHING
         if (entrance?.token !== now.token)
             entrance = {
                 token: now.token,

@@ -1,6 +1,6 @@
 /** What the types take and refuse. `tsc` is the test: nothing here is called. */
 import { expect, it } from 'vitest'
-import { ani, type Style } from '..'
+import { type AniValue, ani, type Style } from '..'
 
 /** A state an application declares, with no index signature. */
 interface State {
@@ -43,6 +43,98 @@ function taken(state: State, element: HTMLElement): void {
     chip.to({ width: ani.sequence(['1%', '2%']) })
 }
 
+/** A key a style has the name of is drawn as it is; any other by a render function. */
+function drawn(element: HTMLElement, phone: boolean): void {
+    const numbers = ani.value({
+        opacity: 0,
+        translateY: 8,
+        scale: 1,
+        gap: 8,
+        borderTopLeftRadius: 4,
+        zIndex: 1,
+        WebkitLineClamp: 2,
+        '--progress': 0,
+    })
+    numbers.bind(element)
+    const texts = ani.value({
+        color: ani.color('red'),
+        width: ani.length('50%'),
+        '--accent': ani.color('red'),
+    })
+    texts.bind(element)
+    const data = ani.value({ x: 0, p: [0, 0] })
+    data.scrub({ x: 1 }, () => 0.5)
+    data.bind(element, ({ x }) => ({
+        transform: `translateX(${x}px)`,
+        width: x,
+        rotate: `${x}deg`,
+        '--x': x,
+    }))
+    data.bind(element, ({ x }) => {
+        if (x > 1) return { opacity: x }
+        return { opacity: 1, width: 'auto' }
+    })
+    ani.list({ opacity: 0 }).bind([element])
+    ani.list({ x: 0 }).bind([element], ({ x }, i) => ({ opacity: x * i }))
+    /** Whoever hands a render function on need not know the keys. */
+    function show<G>(
+        value: AniValue<G>,
+        render?: (value: Readonly<G>) => Style
+    ): void {
+        value.bind({ style: {} }, render)
+    }
+    show(data, ({ x }) => ({ opacity: x }))
+    const either = ani.value(
+        { x: 0 },
+        { engine: phone ? undefined : ani.browser }
+    )
+    either.to({ x: 1 }).pause().play()
+    const motion = ani.sequence([ani.set({ x: 0 }), { x: 1 }])
+    ani.keyframes(motion, ({ x }) => ({ opacity: x }))
+}
+
+function undrawn(element: HTMLElement, phone: boolean): void {
+    // @ts-expect-error: no style of an HTML element
+    ani.value({ x: 0 }).bind(element)
+    // @ts-expect-error: a slip
+    ani.value({ opactiy: 0 }).bind(element)
+    // @ts-expect-error: an array
+    ani.value({ opacity: [0, 0] }).bind(element)
+    // @ts-expect-error: a style no number says anything of
+    ani.value({ display: 0 }).bind(element)
+    // @ts-expect-error: a text no transform is made of
+    ani.value({ translateX: ani.length('50%') }).bind(element)
+    // @ts-expect-error
+    ani.list({ x: 0 }).bind([element])
+    // @ts-expect-error
+    ani.list({ x: 0 }).bindAt(0, element)
+    // @ts-expect-error
+    ani.keyframes(ani.sequence([ani.set({ x: 0 }), { x: 1 }]))
+    const data = ani.value({ x: 0 })
+    // @ts-expect-error: a slip beside what is right
+    data.bind(element, ({ x }) => ({ opacity: x, opactiy: x }))
+    // @ts-expect-error: a function of `transform`
+    data.bind(element, ({ x }) => ({ translateX: x }))
+    // @ts-expect-error: a key of the value
+    data.bind(element, ({ x }) => ({ x }))
+    // @ts-expect-error: an angle needs its unit
+    data.bind(element, ({ x }) => ({ rotate: x }))
+    const native = ani.value({ x: 0 }, { engine: ani.browser })
+    // @ts-expect-error: no input scrubs what the browser draws
+    native.scrub({ x: 1 }, () => 1)
+    // @ts-expect-error
+    native.to({ x: 1 }).scrub(() => 1)
+    const either = ani.value(
+        { x: 0 },
+        { engine: phone ? ani.browser : undefined }
+    )
+    // @ts-expect-error: it may be the browser that draws
+    either.scrub({ x: 1 }, () => 1)
+    const row = ani.list({ x: 0 }, { engine: ani.browser }).at(0)
+    // @ts-expect-error
+    row.scrub({ x: 1 }, () => 1)
+}
+
 function refused(): void {
     const card = ani.value({ opacity: 0, x: 0 })
     const chip = ani.value({ color: ani.color('red'), p: [0, 0] })
@@ -80,5 +172,5 @@ function refused(): void {
 }
 
 it('is told by the compiler', () => {
-    expect([taken, refused]).toHaveLength(2)
+    expect([taken, refused, drawn, undrawn]).toHaveLength(4)
 })

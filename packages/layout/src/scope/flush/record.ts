@@ -1,4 +1,5 @@
 import { devKey } from '@freestylejs/ani-core/adapter'
+import { WARNINGS } from '../../dev/warnings'
 import { DEV } from '../../env'
 import { moves, type Plan } from '../../plan'
 import { MOVER_HEADROOM } from '../constants'
@@ -44,17 +45,20 @@ export function recordPlan(
     const { list, parents } = view.topology
     const { geometry, rects } = view.scratch
     // bookkeeping that does not depend on the outcome
-    list.forEach((p, i) => {
-        p.parent = parents[i]! >= 0 ? list[parents[i]!]! : null
-        if (geometry[i]) p.geometry = geometry[i]
-        p.lastBox = geometry[i]?.a ?? rects[i]!
+    for (let i = 0; i < list.length; i++) {
+        const p = list[i]!
+        const parent = parents[i]!
+        const own = geometry[i]
+        p.parent = parent >= 0 ? list[parent]! : null
+        if (own) p.geometry = own
+        p.lastBox = own?.a ?? rects[i]!
         p.changed = false
         p.keyChanged = false
         p.dependency =
             'layoutDependency' in p.options
                 ? { value: p.options.layoutDependency }
                 : null
-    })
+    }
     for (const [id, lead] of result.leads)
         ports.history.setLead(id, list[lead]!)
     if (ports.roots.sharedCount > 0)
@@ -75,7 +79,7 @@ export function recordPlan(
                 warn(
                     'ANI_DEV_LAYOUT_DUPLICATE_ID',
                     devKey(ports.diagnostics.subject, warning.id),
-                    `two live participants share layoutId "${warning.id}"; the newest leads and the other animates on its own.`
+                    WARNINGS.ANI_DEV_LAYOUT_DUPLICATE_ID(warning.id)
                 )
         } else if (warning.kind === 'spring-timeout') {
             const m = list[warning.index]!.motion?.value
@@ -83,14 +87,16 @@ export function recordPlan(
                 warn(
                     'ANI_DEV_LAYOUT_SPRING_TIMEOUT',
                     list[warning.index]!.element,
-                    `a spring would take longer than 10 s to settle${m?.kind === 'spring' ? ` (duration ${m.duration} s, bounce ${m.bounce})` : ''}, so the node snaps 'unsupported'. Lower the bounce or the duration.`
+                    WARNINGS.ANI_DEV_LAYOUT_SPRING_TIMEOUT(
+                        m?.kind === 'spring' ? m : undefined
+                    )
                 )
         } else {
             if (DEV)
                 warn(
                     'ANI_DEV_LAYOUT_PRESENCE_OPACITY',
                     list[warning.index]!.element,
-                    'presence animates opacity on a layoutId participant, so it hands off without a crossfade. Animate opacity on a child instead.'
+                    WARNINGS.ANI_DEV_LAYOUT_PRESENCE_OPACITY()
                 )
         }
     }
@@ -157,7 +163,10 @@ export function enforceMoverCap(
         warn(
             'ANI_DEV_LAYOUT_MOVER_HEADROOM',
             ports.diagnostics.subject,
-            `a flush moved ${ports.diagnostics.movers} visible participants, at least 80 % of maxNodes (${ports.config.maxNodes}); past ${ports.config.maxNodes} the whole change jumps instead of animating. Narrow the scope (one LayoutGroup per region) or raise maxNodes after measuring on your slowest device.`
+            WARNINGS.ANI_DEV_LAYOUT_MOVER_HEADROOM(
+                ports.diagnostics.movers,
+                ports.config.maxNodes
+            )
         )
     }
     return result

@@ -1,6 +1,6 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { animate } from 'motion'
 import { useRef, useState } from 'react'
 

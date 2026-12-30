@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { physics } from '~/index'
-import { mulberry32 } from './gen'
-import { announceSeeds, expectShare, propertyRuns } from './helpers'
+import { physics } from '~/physics'
+import { announceSeeds, expectShare, mulberry32, propertyRuns } from './helpers'
 
 /**
  * The physical spring against an independent oracle: the textbook closed
@@ -219,10 +218,10 @@ describe('physics.spring', () => {
     })
 })
 
-describe('physics.settleTime', () => {
+describe('settleTime of a spring', () => {
     it('T1: the documented example settles at 0.918 s (1.67 D)', () => {
         const s = physics.spring({ duration: 0.55, bounce: 0 })
-        const t = physics.settleTime(s, 300, 0)
+        const t = s.settleTime(300, 0)
         expect(t).toBeGreaterThan(0.9175)
         expect(t).toBeLessThan(0.9185)
         expect(t / 0.55).toBeCloseTo(1.67, 2)
@@ -365,11 +364,7 @@ describe('physics.perceptual', () => {
 })
 
 describe('physics has one spring vocabulary and no projection (C-3.1, C-3.3)', () => {
-    it('exposes spring, settleTime and perceptual only: no springConstants, no decay', () => {
-        expect(Object.keys(physics).sort()).toEqual([
-            'perceptual',
-            'settleTime',
-            'spring',
-        ])
+    it('exposes spring and perceptual only: no springConstants, no decay', () => {
+        expect(Object.keys(physics).sort()).toEqual(['perceptual', 'spring'])
     })
 })

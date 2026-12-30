@@ -95,7 +95,7 @@ const encodeSrgb = (linear: number): number =>
 // channel leaves room for the differing evaluation order.
 const MATRIX_TOLERANCE = 1e-6
 
-describe('OKLab / OKLCH input in the sRGB spaces (API.md "Value codecs": `colorIn(space)` accepts `oklab()` and `oklch()` in `srgb` and `srgb-linear`)', () => {
+describe('OKLab / OKLCH input in the sRGB spaces (`colorIn(space)` accepts `oklab()` and `oklch()` in `srgb` and `srgb-linear`)', () => {
     const samples: readonly [string, number, number, number][] = [
         ['oklab(0.5 0.1 -0.05)', 0.5, 0.1, -0.05],
         ['oklab(0.8 -0.05 0.1)', 0.8, -0.05, 0.1],
@@ -163,7 +163,7 @@ describe('OKLab / OKLCH input in the sRGB spaces (API.md "Value codecs": `colorI
     })
 })
 
-describe('#rgba hex (API.md "Value codecs": `color` accepts hex)', () => {
+describe('#rgba hex (`color` accepts hex)', () => {
     it('reads the fourth digit as alpha, each digit doubled', () => {
         const encoded = colorIn('srgb').encode('#f008')
         expect(encoded.slice(0, 3)).toEqual([1, 0, 0])

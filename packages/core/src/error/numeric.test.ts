@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isAniError } from './ani_error'
 import { numericError } from './numeric'
 
-describe('numericError (API.md "Errors": a wrong type is a TypeError, a value out of range a RangeError)', () => {
+describe('numericError (errors.mdx: a wrong type is a TypeError, a value out of range a RangeError)', () => {
     it.each([
         ['a string', '1'],
         ['undefined', undefined],

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { ani, timing } from '@freestylejs/ani-core'
+import { ani } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
 import type { Box } from '../geometry'
@@ -328,13 +329,32 @@ describe('§5.8 the degraded handoff', () => {
         group.dispose()
     })
 
-    it('without scrollend, a container that has scrolled since the listeners were armed degrades every handoff out of it', async () => {
+    it('without scrollend, a handoff flies once the container has been quiet for 150 ms', async () => {
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+        const { clock, group, scroller, item, removeItem } = await setup({
+            scrollEnd: false,
+        })
+        scroller.dispatchEvent(new Event('scroll'))
+        now.mockReturnValue(1100)
+        scroller.dispatchEvent(new Event('scroll'))
+        now.mockReturnValue(1251)
+        const { lead, run } = handoff(group, item, removeItem, document.body)
+        expect(lead.style.translate).toBe('-350px 60px')
+        clock.frames(30)
+        expect(await run).toEqual({ status: 'ended', snapped: [] })
+        expect(handoffs()).toEqual([])
+        group.dispose()
+    })
+
+    it('without scrollend, a container that has just scrolled degrades a handoff out of it', async () => {
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
         const { group, scroller, item, removeItem } = await setup({
             scrollEnd: false,
         })
         scroller.dispatchEvent(new Event('scroll'))
         // not listened to where the browser has none
         scroller.dispatchEvent(new Event('scrollend'))
+        now.mockReturnValue(1149)
         const { lead, authored, run } = handoff(
             group,
             item,
@@ -745,21 +765,11 @@ describe('§5.8 a degraded lead with a presence', () => {
         group.add(lead, { layoutId: 'card', radius: false })
         const presence = createPresence(
             lead,
+            { enter: { translateY: 0 }, exit: { translateY: 24 } },
             {
-                initial: { translateY: 24 },
-                present: { translateY: 0 },
-                enter: ani({
-                    to: { translateY: 0 },
-                    duration: 0.1,
-                    timing: timing.linear(),
-                }),
-                exit: ani({
-                    to: { translateY: 24 },
-                    duration: 0.1,
-                    timing: timing.linear(),
-                }),
-            },
-            { clock: clock.clock }
+                transition: ani.curve({ duration: 0.1, ease: 'linear' }),
+                clock: clock.clock,
+            }
         )
         const entered = presence.enter()
         const run = group.flush()

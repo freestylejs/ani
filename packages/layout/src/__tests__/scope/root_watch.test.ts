@@ -216,7 +216,8 @@ describe('scope/root_watch', () => {
         watch.disarm()
     })
 
-    it('does not arm scrollend where unavailable, so only disarm clears the active targets', () => {
+    it('does not arm scrollend where unavailable: a quiet 150 ms or a disarm clears the active targets', () => {
+        const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
         const f = fixture(false)
         const { watch, doc } = f
         const add = vi.spyOn(doc, 'addEventListener')
@@ -228,9 +229,14 @@ describe('scope/root_watch', () => {
         expect(add.mock.calls.map(([type]) => type)).toEqual(['scroll'])
         scroll(doc)
         scroll(doc, 'scrollend')
+        now.mockReturnValue(1150)
         expect(watch.scrollingAround([p], [doc.body], tree).get(p)).toEqual([
             doc,
         ])
+        now.mockReturnValue(1151)
+        expect(watch.scrollingAround([p], [doc.body], tree).size).toBe(0)
+        scroll(doc)
+        now.mockRestore()
         watch.disarm()
         expect(remove.mock.calls).toEqual(add.mock.calls)
         expect(watch.scrollingAround([p], [doc.body], tree).size).toBe(0)

@@ -6,18 +6,18 @@
 // the Chromium trace (`TimerFire`); engine frames are the recorder's (`host.ts`).
 // The same module is bundled against the merge-base and the head sources.
 
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     type LayoutGroup,
     type LayoutReport,
-} from '@freestylejs/ani-layout/next'
+} from '@freestylejs/ani-layout'
 import {
     AnimatePresence,
     LayoutGroup as LayoutGroupView,
     useLayout,
     usePresence,
-} from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-react/layout'
 import { createElement as h, type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'

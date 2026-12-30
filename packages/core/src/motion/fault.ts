@@ -1,5 +1,7 @@
 import { type AniErrorCode, createAniError } from '~/error'
 
+export { rethrow as report } from '~/error/rethrow'
+
 declare const __ANI_DEV__: boolean
 
 type Kind = new (message?: string, options?: ErrorOptions) => Error
@@ -11,16 +13,6 @@ export function fail(
     kind: Kind = TypeError
 ): never {
     throw createAniError(kind, code, message)
-}
-
-/**
- * Tells an error of the application's own function as an uncaught one, in a
- * microtask: the motion, and everyone else's functions, go on.
- */
-export function report(error: unknown): void {
-    queueMicrotask(() => {
-        throw error
-    })
 }
 
 /** How a value reads in an error message (development only). */

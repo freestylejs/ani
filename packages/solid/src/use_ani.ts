@@ -1,25 +1,29 @@
+import type {
+    EachMotion,
+    Engine,
+    Goal,
+    Options,
+    Style,
+} from '@freestylejs/ani-core'
 import {
     type Asked,
     askItems,
     behind,
     type ComponentLink,
     createAniError,
+    type Draws,
     type Initial,
     Link,
     ListLink,
+    type ListOn,
     type Shown,
+    type Shows,
     styleNow,
+    type ValueOn,
     type ValuesOf,
     watchLooks,
 } from '@freestylejs/ani-core/adapter'
 import { list, value } from '@freestylejs/ani-core/ani'
-import type {
-    AniList,
-    AniValue,
-    EachMotion,
-    Goal,
-    Options,
-} from '@freestylejs/ani-core/next'
 import type { JSX } from '@solidjs/web'
 import {
     $PROXY,
@@ -37,7 +41,7 @@ import {
 } from 'solid-js'
 import { toCssNames } from './css'
 import { DEV } from './env'
-import { read, type Said, whenGone } from './reading'
+import { follow, ownAtEnd, read, type Said, whenGone } from './reading'
 
 /** Shows a value on the element it is given. */
 export type ElementRef = (element: HTMLElement) => void
@@ -50,15 +54,21 @@ export interface AniElement {
     readonly style: JSX.CSSProperties
 }
 
-export interface UseAniOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Options<G, E>,
         Shown<G, P> {
     /** Where it goes: moves whenever this says something else than before. */
     readonly to?: Goal<G> | undefined
 }
 
-export interface UseAniListOptions<G, P extends string = never>
-    extends Options<G>,
+export interface UseAniListOptions<
+    G,
+    P extends string = never,
+    E extends Engine | undefined = Engine | undefined,
+> extends Options<G, E>,
         Shown<G, P> {
     /** Where its items go: they move whenever this says something else than before. */
     readonly to?:
@@ -74,9 +84,12 @@ export interface UseAniListOptions<G, P extends string = never>
 export type ItemIndex = number | Accessor<number>
 
 /** What the elements of a list are given, by the index of their item. */
-export interface AniItems<P extends string = never> {
+export interface AniItems {
     ref(index: ItemIndex): ElementRef
     style(index: ItemIndex): JSX.CSSProperties
+}
+/** What several elements of an item are given. */
+export interface AniParts<P extends string> {
     /** One of the elements of an item, by its name in `parts`. */
     part(name: P, index: ItemIndex): AniElement
 }
@@ -164,7 +177,7 @@ function useLinked<O extends object>(
     /** What the options threw before there was a value. */
     let thrown: unknown
     let early = false
-    createEffect(
+    follow(
         () => {
             again?.[0]()
             let now: O
@@ -231,7 +244,7 @@ function useLinked<O extends object>(
         link = untrack(() => make(early ? ({} as O) : onceOf(options)))
     }
     const made = link as ComponentLink
-    onCleanup(() => made.dispose())
+    ownAtEnd(made)
     if (!each) return { link: made, moved: ignore }
 
     const [, ask] = again!
@@ -356,6 +369,8 @@ interface Linked {
     [READER]: Owner | null
     [SEEN]: JSX.CSSProperties
 }
+type Items = AniItems & AniParts<string>
+
 /** One getter for every value: with one each, no two would be alike to the engine that runs them. */
 const STYLE = {
     get(this: Linked): JSX.CSSProperties {
@@ -380,10 +395,19 @@ const STYLE = {
  * what they read; the other options and `initial` are read once. `ref` is one
  * element's: several that show the value are its `parts`.
  */
-export function useAni<const I extends Initial, P extends string = never>(
+export function useAni<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I,
-    options: Said<UseAniOptions<ValuesOf<I>, P>> = {}
-): AniValue<ValuesOf<I>> & AniElement & { part(name: P): AniElement } {
+    options: Said<
+        UseAniOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>
+    > = {}
+): ValueOn<E, ValuesOf<I>> &
+    Shows<ValuesOf<I>, R, AniElement> & { part(name: P): AniElement } {
     const { link } = useLinked(
         options,
         (now) =>
@@ -401,7 +425,7 @@ export function useAni<const I extends Initial, P extends string = never>(
     made.ref = refOf(link, home, 0)
     Object.defineProperty(made, 'style', STYLE)
     made.part = (name) => elementOf(link, home, 0, name)
-    return made as unknown as ReturnType<typeof useAni<I, P>>
+    return made as unknown as ReturnType<typeof useAni<I, P, E, R, S>>
 }
 
 /**
@@ -415,10 +439,18 @@ export function useAni<const I extends Initial, P extends string = never>(
  * It has an item for each element; one that comes later goes where the others
  * went. `initial` may be a function of the index: each item is asked for once.
  */
-export function useAniList<const I extends Initial, P extends string = never>(
+export function useAniList<
+    const I extends Initial,
+    P extends string = never,
+    E extends Engine | undefined = undefined,
+    R extends Style = never,
+    S extends { readonly [K in P]?: Style } = { readonly [K in P]?: Style },
+>(
     initial: I | ((index: number) => I),
-    options: Said<UseAniListOptions<ValuesOf<I>, P>> = {}
-): AniList<ValuesOf<I>> & AniItems<P> {
+    options: Said<
+        UseAniListOptions<ValuesOf<I>, P, E> & Draws<ValuesOf<I>, R, S>
+    > = {}
+): ListOn<E, ValuesOf<I>> & Shows<ValuesOf<I>, R, AniItems> & AniParts<P> {
     const { link, moved } = useLinked(
         options,
         (now) =>
@@ -427,10 +459,10 @@ export function useAniList<const I extends Initial, P extends string = never>(
     )
     const home = getOwner()
     const made = link.core as {
-        -readonly [K in keyof AniItems<string>]: AniItems<string>[K]
+        -readonly [K in keyof Items]: Items[K]
     }
     made.ref = (index) => refOf(link, home, index, undefined, moved)
     made.style = (index) => styleOf(link, index)
     made.part = (name, index) => elementOf(link, home, index, name, moved)
-    return made as unknown as AniList<ValuesOf<I>> & AniItems<P>
+    return made as unknown as ReturnType<typeof useAniList<I, P, E, R, S>>
 }

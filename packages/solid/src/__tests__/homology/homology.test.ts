@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
+import * as next from '@freestylejs/ani-react'
 import * as reactGesture from '@freestylejs/ani-react/gesture'
-import * as next from '@freestylejs/ani-react/next'
 // The same page in React and in Solid, played by the same programs: after
 // every step both show the same elements with the same styles, and as many
 // things move.
-import * as nextLayout from '@freestylejs/ani-react/next/layout'
+import * as nextLayout from '@freestylejs/ani-react/layout'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
 import * as gesture from '../../gesture'

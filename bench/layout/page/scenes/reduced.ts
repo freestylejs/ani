@@ -6,10 +6,7 @@
  */
 import type { VariantRunOptions } from '../../types.ts'
 
-export type ReducedMotionPolicy =
-    | 'jump'
-    | 'ignore'
-    | { readonly maxDuration: number }
+export type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number }
 
 export interface ReducedSceneOptions {
     readonly control?: string | undefined
@@ -18,9 +15,7 @@ export interface ReducedSceneOptions {
 
 export const MAX_DURATION = 0.2
 
-export function reducedPolicyFor(
-    options: ReducedSceneOptions
-): ReducedMotionPolicy {
+export function reducedPolicyFor(options: ReducedSceneOptions): ReducedMotion {
     const policy = options.variant?.policy ?? null
     if (policy === null) return 'ignore'
     if (options.control === 'rm-policy-ignored') return 'ignore'

@@ -56,6 +56,8 @@ class PanCore extends RecognizerCore<GestureEvent, PanOptions> {
         const slop = this.slopOf(this.kind)
         const x = this.lastX - this.press.x
         const y = this.lastY - this.press.y
+        // a press that has not moved is no drag, whatever the slop
+        if (x === 0 && y === 0) return false
         const axis = this.options.axis
         if (!axis) return Math.hypot(x, y) >= slop
         const along = Math.abs(axis === 'x' ? x : y)

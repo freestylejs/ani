@@ -1,7 +1,12 @@
-import type { Values } from './core_api.ts'
-import type { Keyframes, Op } from './ops.ts'
+import type { Op, OpKind } from './ops.ts'
 import type { Rng } from './rng.ts'
-import { genSubject, genValues, type SubjectType } from './spec.ts'
+import {
+    genMotion,
+    genSubject,
+    genValues,
+    type SubjectType,
+    subset,
+} from './spec.ts'
 import type { Subject, World } from './world.ts'
 
 /** Frames of population churn (0 -> max -> 0, twice) before it holds at max. */
@@ -15,34 +20,18 @@ const MAX_BINDINGS = 4
 const MAX_LISTENERS = 6
 const MAX_OPS_PER_FRAME = 5
 
-type RandomKind =
-    | 'create'
-    | 'play'
-    | 'transition'
-    | 'set'
-    | 'add'
-    | 'jump'
-    | 'pause'
-    | 'resume'
-    | 'seek'
-    | 'reset'
-    | 'bind'
-    | 'unbind'
-    | 'sub'
-    | 'unsub'
-    | 'dispose'
+type RandomKind = Exclude<OpKind, 'frame' | 'advance' | 'hidden' | 'rm'>
 
 const WEIGHTS: ReadonlyArray<readonly [RandomKind, number]> = [
     ['create', 3],
-    ['play', 30],
-    ['transition', 14],
-    ['set', 10],
-    ['add', 6],
-    ['jump', 2],
+    ['to', 46],
+    ['set', 6],
+    ['stop', 3],
     ['pause', 6],
-    ['resume', 6],
+    ['play', 8],
+    ['finish', 2],
     ['seek', 6],
-    ['reset', 3],
+    ['resize', 3],
     ['bind', 8],
     ['unbind', 4],
     ['sub', 6],
@@ -51,9 +40,7 @@ const WEIGHTS: ReadonlyArray<readonly [RandomKind, number]> = [
 ]
 const WEIGHT_VALUES = WEIGHTS.map(([, weight]) => weight)
 
-const ANY: readonly SubjectType[] = ['timeline', 'group', 'follow', 'states']
-const PLAYABLE: readonly SubjectType[] = ['timeline', 'group']
-const CONTROLLABLE: readonly SubjectType[] = ['timeline', 'group', 'states']
+const ANY: readonly SubjectType[] = ['value', 'list']
 
 /** Population wanted at `frame`: churn through the ramp, then hold at `max`. */
 export function targetPopulation(frame: number, max: number): number {
@@ -100,30 +87,9 @@ export function* generate(
         return sub
     }
 
-    const subset = (props: readonly string[], low: number, high: number) => {
-        const values: Values = {}
-        for (const key of props) {
-            if (rng.chance(0.7)) values[key] = rng.float(low, high)
-        }
-        if (Object.keys(values).length === 0) {
-            values[rng.pick(props)] = rng.float(low, high)
-        }
-        return values
-    }
-
-    const keyframes = (props: readonly string[], segments: number) => {
-        const list: Keyframes = []
-        for (let i = 0; i < segments; i++) {
-            list.push(rng.chance(0.3) ? 'keep' : genValues(rng, props))
-        }
-        return list
-    }
-
-    const timings = () => ({
-        repeat: rng.weighted([5, 3, 2]),
-        interrupt: rng.chance(0.8),
-        delay: rng.chance(0.4) ? rng.int(1, 200) : 0,
-    })
+    /** An item of a list, or all of it. */
+    const item = (sub: Subject): number | null =>
+        sub.type === 'list' && rng.chance(0.3) ? rng.int(0, 19) : null
 
     const create = (): Op => ({
         k: 'create',
@@ -159,119 +125,87 @@ export function* generate(
                 return world.population < max ? [create()] : []
             case 'dispose':
                 return dispose()
-            case 'play': {
-                const sub = pickFrom(PLAYABLE)
+            case 'to': {
+                const sub = pickFrom(ANY)
                 if (sub === null) return []
-                const delays = sub.delays[0]!
+                const at = item(sub)
+                const motion = genMotion(rng, sub.props)
                 return [
                     {
-                        k: 'play',
+                        k: 'to',
                         s: sub.id,
-                        from: genValues(rng, sub.props),
-                        step:
-                            sub.type === 'group' && rng.chance(0.4)
+                        motion,
+                        // a speed is of a key that moves first
+                        velocity:
+                            motion.t === 'to' && rng.chance(0.3)
                                 ? Object.fromEntries(
-                                      sub.props.map((key) => [
-                                          key,
-                                          rng.float(-5, 5),
-                                      ])
+                                      subset(rng, Object.keys(motion.to)).map(
+                                          (key) => [key, rng.float(-500, 500)]
+                                      )
                                   )
                                 : null,
-                        keyframes:
-                            !delays && rng.chance(0.4)
-                                ? keyframes(sub.props, sub.segs[0]!)
+                        stagger:
+                            sub.type === 'list' &&
+                            at === null &&
+                            rng.chance(0.5)
+                                ? rng.float(0, 0.05)
                                 : null,
-                        ...timings(),
+                        at,
+                        line: world.nextId++,
                     },
                 ]
             }
-            case 'transition': {
-                const sub = pickFrom(['states'])
+            case 'set': {
+                const sub = pickFrom(ANY)
                 if (sub === null) return []
-                const to = rng.int(0, sub.segs.length - 1)
-                return [
-                    {
-                        k: 'transition',
-                        s: sub.id,
-                        to,
-                        from: rng.chance(0.3)
-                            ? genValues(rng, sub.props)
-                            : null,
-                        keyframes:
-                            !sub.delays[to] && rng.chance(0.3)
-                                ? keyframes(sub.props, sub.segs[to]!)
-                                : null,
-                        ...timings(),
-                    },
-                ]
+                const to = genValues(rng, subset(rng, sub.props))
+                return [{ k: 'set', s: sub.id, to, at: item(sub) }]
             }
-            case 'set':
-            case 'add': {
-                const sub = pickFrom(['follow'])
-                if (sub === null) return []
-                const velocity = rng.chance(0.2)
-                    ? subset(sub.props, -500, 500)
-                    : null
-                return kind === 'set'
-                    ? [
-                          {
-                              k: 'set',
-                              s: sub.id,
-                              to: subset(sub.props, -300, 300),
-                              velocity,
-                          },
-                      ]
-                    : [
-                          {
-                              k: 'add',
-                              s: sub.id,
-                              delta: subset(sub.props, -100, 100),
-                              velocity,
-                          },
-                      ]
-            }
-            case 'jump': {
-                const sub = pickFrom(['follow'])
-                if (sub === null) return []
-                return [
-                    {
-                        k: 'jump',
-                        s: sub.id,
-                        to: subset(sub.props, -300, 300),
-                    },
-                ]
+            case 'stop': {
+                const sub = pickFrom(ANY)
+                return sub === null ? [] : [{ k: 'stop', s: sub.id }]
             }
             case 'pause':
-            case 'resume': {
-                const wanted = kind === 'pause' ? 'PLAYING' : 'PAUSED'
-                const sub = pickWhere(
-                    CONTROLLABLE,
-                    (s) => world.statusOf(s) === wanted
-                )
-                return sub === null ? [] : [{ k: kind, s: sub.id }]
-            }
+            case 'play':
+            case 'finish':
             case 'seek': {
-                const sub = pickFrom(CONTROLLABLE)
-                if (sub === null) return []
-                return [{ k: 'seek', s: sub.id, time: rng.float(-0.1, 1.5) }]
+                const sub = pickWhere(ANY, (s) => s.lines.size > 0)
+                if (sub === null || sub.lines.size === 0) return []
+                const line = rng.pick([...sub.lines.keys()])
+                return [
+                    kind === 'seek'
+                        ? {
+                              k: kind,
+                              s: sub.id,
+                              line,
+                              time: rng.float(-0.1, 1.5),
+                          }
+                        : { k: kind, s: sub.id, line },
+                ]
             }
-            case 'reset': {
-                const sub = pickFrom(CONTROLLABLE)
-                return sub === null ? [] : [{ k: 'reset', s: sub.id }]
+            case 'resize': {
+                const sub = pickFrom(['list'])
+                if (sub === null) return []
+                return [{ k: 'resize', s: sub.id, count: rng.int(0, 20) }]
             }
             case 'bind': {
                 const sub = pickFrom(ANY)
                 if (sub === null) return []
                 if (sub.bindings.size >= MAX_BINDINGS) return unbind(sub)
-                const grouped = sub.type === 'group'
-                const single = grouped && rng.chance(0.5)
+                const many =
+                    sub.type === 'list' && rng.chance(0.5)
+                        ? rng.int(1, 20)
+                        : null
                 return [
                     {
                         k: 'bind',
                         s: sub.id,
                         b: world.nextId++,
-                        at: single ? rng.int(0, sub.count - 1) : null,
-                        many: grouped && !single ? rng.int(1, sub.count) : null,
+                        at:
+                            sub.type === 'list' && many === null
+                                ? rng.int(0, 19)
+                                : 0,
+                        many,
                     },
                 ]
             }

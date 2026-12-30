@@ -15,6 +15,7 @@ import { presenceOf } from '../presence_link'
 import type { DevScopeView, LiveTrack } from './index'
 import { changedLonghands, ownedLonghands } from './inline'
 import { describe } from './io'
+import { WARNINGS } from './warnings'
 
 export class OwnedWriteCheck {
     constructor(private readonly view: DevScopeView) {}
@@ -143,13 +144,14 @@ export class OwnedWriteCheck {
         property: string,
         writer: 'layout' | 'presence'
     ): void {
-        const subject = describe(element)
-        const message =
-            property === 'inert'
-                ? `A crossfade follower layout holds (${subject}) had its \`inert\` attribute changed by code that is not Ani. While the attribute is present, the follower cannot be focused or clicked. Layout restores the authored attribute when it releases ownership. Leave \`inert\` on that element to layout while it is held.`
-                : writer === 'presence'
-                  ? `A layout participant (${subject}) had its \`opacity\` changed by code that is not Ani while presence animates it. Presence writes that opacity every frame of its enter or exit, so the change is overwritten; animate the opacity of a child, or leave it to presence.`
-                  : `A layout participant (${subject}) had its \`${property}\` changed by code that is not Ani at layout's own \`!important\` priority while layout owns it. Layout cannot take that value in as the author's: its next write replaces it and the settle restores the authored value. Replace a translate, scale or radius with a plain inline write (taken in at the next flush), or animate transform, filter, clip-path or custom properties instead.`
-        this.view.warn('ANI_DEV_LAYOUT_OWNED_WRITE', element, message)
+        this.view.warn(
+            'ANI_DEV_LAYOUT_OWNED_WRITE',
+            element,
+            WARNINGS.ANI_DEV_LAYOUT_OWNED_WRITE(
+                describe(element),
+                property,
+                writer
+            )
+        )
     }
 }

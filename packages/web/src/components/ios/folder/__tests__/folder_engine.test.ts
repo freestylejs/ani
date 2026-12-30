@@ -3,7 +3,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../../../core/src/testing/index'
 import { fastestOf } from '../../__tests__/fastest'
-import { stateOf } from '../../motion'
 import {
     CLOSE,
     FADE,
@@ -99,6 +98,12 @@ function mount(reducedMotion = false) {
     return { mc, engine, elements, open: openLayout(PHONE).box }
 }
 
+/** The zoom's place and speed now. */
+const stateOf = ({ progress, velocity }: FolderEngine) => ({
+    value: progress,
+    velocity,
+})
+
 /** The drawn transform: translate (x, y) and scale. */
 function drawn(surface: HTMLElement) {
     const m =
@@ -177,9 +182,9 @@ describe('folder engine', () => {
             mc.frame(16)
             poses.push(drawn(elements.surface))
         }
-        const before = stateOf(engine.progress, engine.now)
+        const before = stateOf(engine)
         engine.hide()
-        const after = stateOf(engine.progress, engine.now)
+        const after = stateOf(engine)
         // the turn keeps value and velocity
         expect(after.value).toBeCloseTo(before.value, 12)
         expect(after.velocity).toBeCloseTo(before.velocity, 9)
@@ -208,14 +213,14 @@ describe('folder engine', () => {
         let lowest = 1
         for (let i = 0; i < 60; i++) {
             mc.frame(16)
-            lowest = Math.min(lowest, engine.progress.valueAt(engine.now))
+            lowest = Math.min(lowest, engine.progress)
         }
         expect(lowest).toBeGreaterThanOrEqual(0)
-        expect(engine.progress.valueAt(engine.now)).toBe(0)
+        expect(engine.progress).toBe(0)
         engine.dispose()
     })
 
-    it('under reduced motion it never zooms: the open folder fades in where it opens and out there, then the icon is back', () => {
+    it('under reduced motion it never zooms: the open folder fades in where it opens and out there, then the icon is back', async () => {
         const { mc, engine, elements, open } = mount(true)
         engine.show()
         expect(drawn(elements.surface)).toEqual({
@@ -242,6 +247,10 @@ describe('folder engine', () => {
         expect(elements.surface.style.opacity).not.toBe('')
         expect(Number(elements.surface.style.opacity)).toBeLessThan(1)
         mc.frames(Math.ceil((FADE * 1000) / 16) + 2, 16)
+        // whoever waits for the end is told after the frame
+        await vi.waitFor(() =>
+            expect(drawn(elements.surface).scale).toBeLessThan(1)
+        )
         expect(drawn(elements.surface)).toEqual({
             x: CELL.x,
             y: CELL.y,

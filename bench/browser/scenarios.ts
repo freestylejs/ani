@@ -1,3 +1,4 @@
+import type { ani, Motion } from '@freestylejs/ani-core'
 import type { FrameSample } from './stats.ts'
 
 /**
@@ -14,46 +15,9 @@ export interface StyleState {
     opacity: number
 }
 
-interface AniNode {
-    readonly type?: string
-}
-
-interface AniTimingFunction {
-    readonly stateful?: boolean
-}
-
-export interface RafTimelineHandle {
-    bind(target: HTMLElement): () => void
-    onUpdate(
-        callback: (payload: { state: StyleState; status: string }) => void
-    ): () => void
-    play(config: { from: StyleState; repeat: number }): void
-    dispose(): void
-}
-
-export interface RafGroupHandle {
-    bindAt(index: number, target: HTMLElement): () => void
-    play(config: { from: StyleState; count: number; repeat: number }): unknown
-    dispose(): void
-}
-
-export interface WaapiTimelineHandle {
-    play(target: Element, config: { from: StyleState; repeat: number }): unknown
-    reset(): void
-}
-
 /** The subset of the ANI module namespace the scenarios use. */
 export interface AniRuntime {
-    ani(props: {
-        to: StyleState
-        duration: number
-        timing: AniTimingFunction
-    }): AniNode
-    sequence(children: readonly AniNode[]): AniNode
-    rafTimeline(node: AniNode): RafTimelineHandle
-    rafGroup(node: AniNode): RafGroupHandle
-    waapiTimeline(node: AniNode): WaapiTimelineHandle
-    timing: { linear(): AniTimingFunction }
+    ani: typeof ani
     defaultClock: { read(fn: () => void): void }
 }
 
@@ -61,6 +25,10 @@ export interface AniRuntime {
 export interface BenchHarness {
     stops: Array<() => void>
     build(n: number): HTMLDivElement[]
+    /** Where each element starts. */
+    from: StyleState
+    /** What each does for ever: there in 2 seconds, and again. */
+    there(steps?: number): Motion<StyleState>
 }
 
 declare global {
@@ -83,13 +51,13 @@ export interface ScenarioResult {
 export type ScenarioSetup = (args: ScenarioArgs) => ScenarioResult
 
 export type ScenarioName =
-    | 'raf-timelines'
-    | 'raf-shared'
-    | 'raf-deep'
-    | 'waapi'
-    | 'raf-thrash'
-    | 'raf-group'
-    | 'raf-read'
+    | 'values'
+    | 'shared'
+    | 'deep'
+    | 'browser'
+    | 'thrash'
+    | 'list'
+    | 'read'
 
 export interface ScenarioDefinition {
     name: ScenarioName
@@ -114,7 +82,24 @@ export const installBench: () => void = () => {
         document.body.appendChild(fragment)
         return elements
     }
-    window.__bench = { stops: [], build }
+    const from = { translateX: 0, opacity: 0.2 }
+    const there = (steps = 1) => {
+        const { ani } = window.__ani
+        const way = ani.curve({ duration: 2 / steps, ease: 'linear' })
+        const moves = [ani.set(from)]
+        for (let i = 1; i <= steps; i++)
+            moves.push(
+                ani.to(
+                    {
+                        translateX: (200 * i) / steps,
+                        opacity: 0.2 + (0.8 * i) / steps,
+                    },
+                    way
+                )
+            )
+        return ani.loop(ani.sequence(moves))
+    }
+    window.__bench = { stops: [], build, from, there }
 }
 
 /** Clears the recorded warm-up samples before the measured window. */
@@ -125,211 +110,136 @@ export const resetPerf: () => void = () => {
 /** Returns the samples recorded since the last {@link resetPerf}. */
 export const readPerf: () => FrameSample = () => window.__perf.snapshot()
 
-/** Disposes every timeline created by the last scenario setup. */
+/** Disposes everything the last scenario made. */
 export const stopAll: () => void = () => {
     const stops = window.__bench.stops
     window.__bench.stops = []
     for (const stop of stops) stop()
 }
 
-/** One `rafTimeline` per element (today's pattern). */
-export const rafTimelines: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
+/** A value an element. */
+export const values: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
     const startedAt = performance.now()
-    const timelines = elements.map((element) => {
-        const timeline = a.rafTimeline(node)
-        timeline.bind(element)
-        timeline.play({
-            from: { translateX: 0, opacity: 0.2 },
-            repeat: Infinity,
-        })
-        return timeline
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => {
-        for (const timeline of timelines) timeline.dispose()
-    })
-    return { setupMs }
-}
-
-/** One `rafTimeline` whose update writes every element (future group). */
-export const rafShared: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
-    const timeline = a.rafTimeline(node)
-    const startedAt = performance.now()
-    for (const element of elements) timeline.bind(element)
-    timeline.play({ from: { translateX: 0, opacity: 0.2 }, repeat: Infinity })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => timeline.dispose())
-    return { setupMs }
-}
-
-/** One timeline per element over a 20-segment sequence (same total motion). */
-export const rafDeep: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const segmentCount = 20
-    const segments = []
-    for (let i = 1; i <= segmentCount; i++) {
-        segments.push(
-            a.ani({
-                to: {
-                    translateX: (200 * i) / segmentCount,
-                    opacity: 0.2 + (0.8 * i) / segmentCount,
-                },
-                duration: 2 / segmentCount,
-                timing: a.timing.linear(),
-            })
-        )
+    const motion = there()
+    for (const element of elements) {
+        const value = ani.value(from)
+        value.bind(element)
+        value.to(motion)
+        stops.push(() => value.dispose())
     }
-    const node = a.sequence(segments)
-    const startedAt = performance.now()
-    const timelines = elements.map((element) => {
-        const timeline = a.rafTimeline(node)
-        timeline.bind(element)
-        timeline.play({
-            from: { translateX: 0, opacity: 0.2 },
-            repeat: Infinity,
-        })
-        return timeline
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => {
-        for (const timeline of timelines) timeline.dispose()
-    })
-    return { setupMs }
+    return { setupMs: performance.now() - startedAt }
 }
 
-/** One `waapiTimeline` per element, played natively through WAAPI. */
-export const waapi: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
-    const config = { from: { translateX: 0, opacity: 0.2 }, repeat: Infinity }
+/** One value that every element shows. */
+export const shared: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
     const startedAt = performance.now()
-    const timelines = elements.map((element) => {
-        const timeline = a.waapiTimeline(node)
-        timeline.play(element, config)
-        return timeline
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => {
-        for (const timeline of timelines) timeline.reset()
-    })
-    return { setupMs }
+    const value = ani.value(from)
+    for (const element of elements) value.bind(element)
+    value.to(there())
+    stops.push(() => value.dispose())
+    return { setupMs: performance.now() - startedAt }
 }
 
-/** Like `raf-timelines`, but every update forces a synchronous layout. */
-export const rafThrash: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
+/** A value an element, over a sequence of 20 steps (the same movement). */
+export const deep: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
     const startedAt = performance.now()
-    const timelines = elements.map((element) => {
-        const timeline = a.rafTimeline(node)
-        timeline.bind(element)
-        timeline.onUpdate(() => {
-            // The bound write is already pending: reading forces a layout
-            // the V2 commit phase must remove.
+    const motion = there(20)
+    for (const element of elements) {
+        const value = ani.value(from)
+        value.bind(element)
+        value.to(motion)
+        stops.push(() => value.dispose())
+    }
+    return { setupMs: performance.now() - startedAt }
+}
+
+/** A value an element, drawn by the browser. */
+export const browser: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
+    const startedAt = performance.now()
+    const motion = there()
+    for (const element of elements) {
+        const value = ani.value(from, { engine: ani.browser })
+        value.bind(element)
+        value.to(motion)
+        stops.push(() => value.dispose())
+    }
+    return { setupMs: performance.now() - startedAt }
+}
+
+/** Like `values`, but every update forces a synchronous layout. */
+export const thrash: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
+    const startedAt = performance.now()
+    const motion = there()
+    for (const element of elements) {
+        const value = ani.value(from)
+        value.bind(element)
+        value.onUpdate(() => {
+            // it is written already: reading forces what the read phase avoids
             void element.offsetWidth
         })
-        timeline.play({
-            from: { translateX: 0, opacity: 0.2 },
-            repeat: Infinity,
-        })
-        return timeline
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => {
-        for (const timeline of timelines) timeline.dispose()
-    })
-    return { setupMs }
+        value.to(motion)
+        stops.push(() => value.dispose())
+    }
+    return { setupMs: performance.now() - startedAt }
 }
 
-/** One `rafGroup` drives all N elements, each bound with `bindAt(i, el)`. */
-export const rafGroup: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
+/** One list of all N elements. */
+export const list: ScenarioSetup = ({ n }) => {
+    const { ani } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
     const startedAt = performance.now()
-    const group = a.rafGroup(node)
-    elements.forEach((element, index) => {
-        group.bindAt(index, element)
-    })
-    group.play({
-        from: { translateX: 0, opacity: 0.2 },
-        count: n,
-        repeat: Infinity,
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => group.dispose())
-    return { setupMs }
+    const list = ani.list(from, { count: n })
+    list.bind(elements)
+    list.to(there())
+    stops.push(() => list.dispose())
+    return { setupMs: performance.now() - startedAt }
 }
 
-/** Like `raf-timelines`, but every update reads layout in the read phase. */
-export const rafRead: ScenarioSetup = ({ n }) => {
-    const a = window.__ani
-    const clock = a.defaultClock
-    const elements = window.__bench.build(n)
-    const node = a.ani({
-        to: { translateX: 200, opacity: 1 },
-        duration: 2,
-        timing: a.timing.linear(),
-    })
+/** Like `values`, but every update reads layout in the read phase. */
+export const read: ScenarioSetup = ({ n }) => {
+    const { ani, defaultClock } = window.__ani
+    const { build, from, there, stops } = window.__bench
+    const elements = build(n)
     const startedAt = performance.now()
-    const timelines = elements.map((element) => {
-        const timeline = a.rafTimeline(node)
-        timeline.bind(element)
-        timeline.onUpdate(() => {
-            // Queued for the read phase of the next frame, before any write.
-            clock.read(() => {
+    const motion = there()
+    for (const element of elements) {
+        const value = ani.value(from)
+        value.bind(element)
+        value.onUpdate(() => {
+            // queued for the read phase of the next frame, before any write
+            defaultClock.read(() => {
                 void element.offsetWidth
             })
         })
-        timeline.play({
-            from: { translateX: 0, opacity: 0.2 },
-            repeat: Infinity,
-        })
-        return timeline
-    })
-    const setupMs = performance.now() - startedAt
-    window.__bench.stops.push(() => {
-        for (const timeline of timelines) timeline.dispose()
-    })
-    return { setupMs }
+        value.to(motion)
+        stops.push(() => value.dispose())
+    }
+    return { setupMs: performance.now() - startedAt }
 }
 
 /** Every scenario, in report order. */
 export const SCENARIOS: readonly ScenarioDefinition[] = [
-    { name: 'raf-timelines', setup: rafTimelines },
-    { name: 'raf-shared', setup: rafShared },
-    { name: 'raf-deep', setup: rafDeep },
-    { name: 'waapi', setup: waapi },
-    { name: 'raf-thrash', setup: rafThrash },
-    { name: 'raf-group', setup: rafGroup },
-    { name: 'raf-read', setup: rafRead },
+    { name: 'values', setup: values },
+    { name: 'shared', setup: shared },
+    { name: 'deep', setup: deep },
+    { name: 'browser', setup: browser },
+    { name: 'thrash', setup: thrash },
+    { name: 'list', setup: list },
+    { name: 'read', setup: read },
 ]

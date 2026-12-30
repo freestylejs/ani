@@ -20,7 +20,7 @@ pnpm add @freestylejs/ani-core @freestylejs/ani-layout
 | Solid 2 | `@freestylejs/ani-solid/layout`: the same names |
 | Vue, Svelte, no framework | `@freestylejs/ani-layout`: `createLayoutGroup`, `createPresence` |
 
-The [Layout guide](https://freestyle-ani.vercel.app/en/docs/guides/layout) is the full documentation.
+The [Layout guide](https://ani.freestylejs.dev/en/docs/guides/layout) is the full documentation.
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) is the contract. `@freestylejs/ani-layout/adapter` holds what a
 framework adapter needs. It is no application API and may change with every release.
 
@@ -30,8 +30,8 @@ version number. `@freestylejs/ani-gesture` imports none of them and has its own.
 ## Quick start
 
 ```ts
-import { ani } from '@freestylejs/ani-core/next'
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { ani } from '@freestylejs/ani-core'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const list = document.querySelector<HTMLUListElement>('#list')!
 const group = createLayoutGroup({ transition: ani.spring({ duration: 0.4 }) })
@@ -94,14 +94,14 @@ A number out of range throws `ANI_INVALID_OPTIONS` where it is given, never in a
 
 `engine: 'waapi'` takes elements with `layout: 'position'` only, none inside another, and without `layoutId`,
 `layoutAnchor` or `radius: true`. Its motions run on the document's time and start at rest when they are
-interrupted. See [Compositor engine](https://freestyle-ani.vercel.app/en/docs/guides/layout#compositor-engine).
+interrupted. See [Compositor engine](https://ani.freestylejs.dev/en/docs/guides/layout#compositor-engine).
 
 ## Under the finger
 
 `take(element)` holds an element of the group. `move` puts it, `release` lets it go to its place with a velocity.
 
 ```ts
-import { createLayoutGroup } from '@freestylejs/ani-layout/next'
+import { createLayoutGroup } from '@freestylejs/ani-layout'
 
 const board = document.querySelector<HTMLElement>('#board')!
 const card = document.querySelector<HTMLElement>('#card')!
@@ -117,12 +117,12 @@ console.log(result) // 'ended' | 'interrupted' | 'invalidated' | 'disposed'
 ```
 
 `cancel()` lets go at rest. The finger itself belongs to `@freestylejs/ani-gesture` or to code of yours. See
-[Direct manipulation](https://freestyle-ani.vercel.app/en/docs/guides/layout-direct-manipulation).
+[Direct manipulation](https://ani.freestylejs.dev/en/docs/guides/layout-direct-manipulation).
 
 ## Presence
 
 ```ts
-import { createPresence } from '@freestylejs/ani-layout/next'
+import { createPresence } from '@freestylejs/ani-layout'
 
 const toast = document.querySelector<HTMLElement>('#toast')!
 const presence = createPresence(toast, {
@@ -137,14 +137,14 @@ presence.dispose()
 
 `enter` and `exit` are motions of `ani`. The element comes in from where `exit` ends, or from `initial`. An exit
 that is turned back goes on from where the element is. `maxExit` ends one that hangs: by default one second after
-its own length. See [Presence](https://freestyle-ani.vercel.app/en/docs/guides/layout-presence).
+its own length. See [Presence](https://ani.freestylejs.dev/en/docs/guides/layout-presence).
 
 ## View transitions
 
 `viewTransition(change, { share, transition })` runs a change inside a View Transition of the browser, exactly
 once, with or without support for it. `transition` takes an `ani.curve(...)`, kept between 0.1 and 0.5 seconds.
 `shareElement(element, id)` names what `share` may pair. `retimeViewTransition(curve, names?)` gives the one under
-way another curve. See [View transitions](https://freestyle-ani.vercel.app/en/docs/guides/layout#view-transitions).
+way another curve. See [View transitions](https://ani.freestylejs.dev/en/docs/guides/layout#view-transitions).
 
 ## Reports
 
@@ -164,7 +164,7 @@ put at its place without moving:
 `layoutRuntime.setMode('snap')` turns all layout motion of the page off at once, and
 `layoutRuntime.onDiagnostic(listener)` tells of everything that went another way than planned. Both work in
 production. Development builds also warn in the console, each warning with a code and
-[a section of its own](https://freestyle-ani.vercel.app/en/docs/errors).
+[a section of its own](https://ani.freestylejs.dev/en/docs/errors#development-warnings).
 
 ## Your styles and layout's
 
@@ -175,7 +175,7 @@ production. Development builds also warn in the console, each warning with a cod
 
 CSS applies `translate` and `scale` before `transform`, so the two sides add up. Your own `translate` and `scale` are
 kept and given back. The contract is `ARCHITECTURE.md` §6. For readers:
-[Who writes what](https://freestyle-ani.vercel.app/en/docs/guides/who-writes-what).
+[Who writes what](https://ani.freestylejs.dev/en/docs/guides/who-writes-what).
 
 ## Accessibility
 

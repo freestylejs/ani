@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,72 +12,77 @@ const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 // `root` is the repository whose sources are bundled (bench/perf builds a
 // merge-base checkout's packages with the head's page module).
 function aliases(root: string): Record<string, string> {
-    return {
-        '@freestylejs/ani-core/testing': join(
-            root,
-            'packages/core/src/testing/index.ts'
-        ),
-        '@freestylejs/ani-core/adapter': join(
-            root,
-            'packages/core/src/adapter.ts'
-        ),
-        '@freestylejs/ani-core/next': join(root, 'packages/core/src/next.ts'),
-        '@freestylejs/ani-core/ani': join(
-            root,
-            'packages/core/src/motion/namespace.ts'
-        ),
-        '@freestylejs/ani-core': join(root, 'packages/core/src/index.ts'),
-        '@freestylejs/ani-layout/adapter': join(
-            root,
-            'packages/layout/src/adapter.ts'
-        ),
-        '@freestylejs/ani-layout/next': join(
-            root,
-            'packages/layout/src/next.ts'
-        ),
-        '@freestylejs/ani-layout': join(root, 'packages/layout/src/index.ts'),
-        '@freestylejs/ani-gesture/testing': join(
-            root,
-            'packages/gesture/src/testing/index.ts'
-        ),
-        '@freestylejs/ani-gesture': join(root, 'packages/gesture/src/index.ts'),
-        '@freestylejs/ani-react': join(root, 'packages/react/src/index.ts'),
-        '@freestylejs/ani-react/layout': join(
-            root,
-            'packages/react/src/layout/index.ts'
-        ),
-        '@freestylejs/ani-react/gesture': join(
-            root,
-            'packages/react/src/gesture/index.ts'
-        ),
-        '@freestylejs/ani-react/next': join(
-            root,
-            'packages/react/src/next/index.ts'
-        ),
-        '@freestylejs/ani-react/next/layout': join(
-            root,
-            'packages/react/src/next/layout/index.ts'
-        ),
-        '@freestylejs/ani-vue/next': join(
-            root,
-            'packages/vue/src/next/index.ts'
-        ),
-        '@freestylejs/ani-solid/layout': join(
-            root,
-            'packages/solid/src/layout/index.ts'
-        ),
-        '@freestylejs/ani-solid/gesture': join(
-            root,
-            'packages/solid/src/gesture/index.ts'
-        ),
-        '@freestylejs/ani-svelte/next': join(
-            root,
-            'packages/svelte/src/next/index.ts'
-        ),
-        '@freestylejs/ani-vue': join(root, 'packages/vue/src/index.ts'),
-        '@freestylejs/ani-solid': join(root, 'packages/solid/src/index.ts'),
-        '@freestylejs/ani-svelte': join(root, 'packages/svelte/src/index.ts'),
+    // a merge-base from before the package roots took Ani 3 over has it on `next`
+    const src = (now: string, before = now): string => {
+        const old = join(root, 'packages', before)
+        return existsSync(old) ? old : join(root, 'packages', now)
     }
+    return {
+        '@freestylejs/ani-binding': src('binding/src/index.ts'),
+        '@freestylejs/ani-core/testing': src('core/src/testing/index.ts'),
+        '@freestylejs/ani-core/adapter': src('core/src/adapter.ts'),
+        '@freestylejs/ani-core/engine': src('core/src/engine/index.ts'),
+        '@freestylejs/ani-core/ani': src('core/src/motion/namespace.ts'),
+        '@freestylejs/ani-core': src('core/src/index.ts', 'core/src/next.ts'),
+        '@freestylejs/ani-layout/adapter': src('layout/src/adapter.ts'),
+        '@freestylejs/ani-layout': src(
+            'layout/src/index.ts',
+            'layout/src/next.ts'
+        ),
+        '@freestylejs/ani-gesture/testing': src('gesture/src/testing/index.ts'),
+        '@freestylejs/ani-gesture': src('gesture/src/index.ts'),
+        '@freestylejs/ani-react/layout': src(
+            'react/src/layout/index.ts',
+            'react/src/next/layout/index.ts'
+        ),
+        '@freestylejs/ani-react/gesture': src('react/src/gesture/index.ts'),
+        '@freestylejs/ani-react': src(
+            'react/src/index.ts',
+            'react/src/next/index.ts'
+        ),
+        '@freestylejs/ani-vue': src(
+            'vue/src/index.ts',
+            'vue/src/next/index.ts'
+        ),
+        '@freestylejs/ani-svelte': src(
+            'svelte/src/index.ts',
+            'svelte/src/next/index.ts'
+        ),
+        '@freestylejs/ani-solid/layout': src('solid/src/layout/index.ts'),
+        '@freestylejs/ani-solid/gesture': src('solid/src/gesture/index.ts'),
+        '@freestylejs/ani-solid': src('solid/src/index.ts'),
+    }
+}
+
+/**
+ * A merge-base from before the package roots took Ani 3 over: its own sources
+ * read the roots of then (the pages read `next`, as {@link aliases} says).
+ */
+function rootsOfThen(root: string): Plugin[] {
+    if (!existsSync(join(root, 'packages/core/src/next.ts'))) return []
+    return [
+        {
+            name: 'roots-of-then',
+            setup(builder) {
+                builder.onResolve(
+                    { filter: /^@freestylejs\/ani-(core|layout)(\/next)?$/ },
+                    ({ path, importer }) => {
+                        if (!importer.startsWith(join(root, 'packages')))
+                            return undefined
+                        const [, name, entry = 'index'] = path
+                            .replace('ani-', '')
+                            .split('/')
+                        return {
+                            path: join(
+                                root,
+                                `packages/${name}/src/${entry}.ts`
+                            ),
+                        }
+                    }
+                )
+            },
+        },
+    ]
 }
 
 export type BrowserBuildMode = 'development' | 'production'
@@ -218,7 +224,9 @@ async function bundle(
         loader: { '.css': 'text' },
         logLevel: 'silent',
         plugins: [
-            ...(consumer ? [packedPlugin(consumer)] : []),
+            ...(consumer
+                ? [packedPlugin(consumer)]
+                : rootsOfThen(variant.root ?? REPO_ROOT)),
             solidPages,
             ...(variant.compiler
                 ? [reactCompiler(variant.react18 === true)]

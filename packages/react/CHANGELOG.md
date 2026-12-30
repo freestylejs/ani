@@ -6,7 +6,7 @@
 
 - 6691fff: ANI 2.0. The 1.x surface is removed and replaced by one that batches DOM writes in a commit phase, drives lists through groups, behaves the same on the RAF and WAAPI engines, honors reduced motion by default and measures every duration in seconds.
 
-  **Upgrade:** run `npx @freestylejs/ani-codemod <dirs>` once on your 1.x code (commit before you do), read every warning it prints, then read the migration guide "Migrating from 1.x" on the documentation site. Removed names are gone, and 1.x call shapes throw a `TypeError` that names the 2.0 form. The changes that do not throw are listed under "Behavior changes"; the one to watch is `delay`, which is now in seconds.
+  **This version was never published:** 3.0.0 follows 1.x on npm. To upgrade, read [Migrating from 1.x](https://ani.freestylejs.dev/en/docs/guides/migration).
 
   ## @freestylejs/ani-core
 
@@ -46,10 +46,6 @@
   - **`useAni` / `createAni`** keep their `[value, controller]` tuple.
   - **New:** `useTimeline` / `createTimeline` own any object with `dispose()`; `useAniGroup` / `createAniGroup` animate a list with one `rafGroup`; `useFollow` / `createFollow` own a spring follower.
   - Bindings never dispose a timeline or group they are given, and dispose what they create.
-
-  ## @freestylejs/ani-codemod
-
-  Initial release, published together with ANI 2. `npx @freestylejs/ani-codemod [--dry] <file-or-dir>...` rewrites the 1.x call sites that have a safe 2.0 form (imports, timeline names, options objects, getters, `play` / `transitionTo` arguments, `delay` from milliseconds to seconds, `initialFrom`, `onTimelineChange`, the clock statics) in `.ts`, `.tsx`, `.js`, `.jsx`, `.vue`, `.svelte`, `.md` and `.mdx` files, and reports everything else with file, line and column. Run it once: a second run divides `delay` again.
 
 ### Minor Changes
 

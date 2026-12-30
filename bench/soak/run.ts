@@ -1,11 +1,10 @@
 import { randomInt } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import type { CoreModules } from './core_api.ts'
 import { FILL_FRAMES, generate, RAMP_FRAMES } from './generator.ts'
 import { OP_KINDS, type Op } from './ops.ts'
 import { createRng } from './rng.ts'
-import { World } from './world.ts'
+import { type CoreModules, World } from './world.ts'
 
 const DEFAULT_SECONDS = 30
 const DEFAULT_MAX = 300
@@ -122,7 +121,7 @@ async function loadCore(): Promise<CoreModules> {
         const index = await import(new URL('index.js', dist).href)
         const testing = await import(new URL('testing.js', dist).href)
         return {
-            a: index,
+            ani: index.ani,
             createManualClock: testing.createManualClock,
             frameWritten: testing.frameWritten,
         }

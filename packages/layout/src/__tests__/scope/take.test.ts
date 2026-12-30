@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import { flatTree } from '../../dom'
 import { DriveOutcome } from '../../drive_outcome'
 import * as feature from '../../feature'
@@ -641,7 +642,7 @@ describe('DriveTake (§5.10)', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_FOLLOWER_TAKE',
             f.p.element,
-            'take refused an exiting crossfade follower: it is inert and being removed.'
+            WARNINGS.ANI_DEV_DRIVE_FOLLOWER_TAKE()
         )
         expect(f.diagnostics.diagnose).toHaveBeenCalledExactlyOnceWith(
             'drive-rejected',
@@ -719,7 +720,7 @@ describe('DriveTake (§5.10)', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_TERMINAL_MOVE',
             handle,
-            'move() on an invalidated drive handle is a no-op.'
+            WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE('invalidated')
         )
         const completion = handle.release()
         expect(handle.cancel()).toBe(completion)
@@ -2408,7 +2409,7 @@ describe('DriveTake D-32 direct pins', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_TERMINAL_MOVE',
             next,
-            'move() on an invalidated drive handle is a no-op.'
+            WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE('invalidated')
         )
         expect(next.state).toBe('invalidated')
         expect(next.velocity).toEqual(zero)

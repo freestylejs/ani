@@ -1,4 +1,5 @@
-import type { LayoutGroup, LayoutReport } from '@freestylejs/ani-layout'
+import type { LayoutReport } from '@freestylejs/ani-layout'
+import type { EngineGroup } from '@freestylejs/ani-layout/adapter'
 
 /**
  * The phase of one adapter scope's capture/flush cycle (ARCHITECTURE §7.3).
@@ -16,11 +17,11 @@ export type ScopePhase = 'idle' | 'mount-pending' | 'flush-queued' | 'flushing'
 /** What the schedule reads from, and asks of, the scope it runs. */
 export interface ScheduledScope {
     /** The core group, if one exists. */
-    readonly group: LayoutGroup | null
+    readonly group: EngineGroup | null
     /** A render may capture: a participant is registered or the group exists. */
     readonly capturable: boolean
     /** The core group, created if needed. */
-    live(): LayoutGroup
+    live(): EngineGroup
 }
 
 /**
@@ -80,10 +81,17 @@ export class FlushSchedule {
         })
     }
 
-    /** A commit's layout effect: queues the scope's one flush. */
-    commit(): void {
+    /**
+     * A commit's layout effect: queues the scope's one flush. An adapter whose
+     * page changes in the task it is looked at in says `sameTask`: with no
+     * capture of this task there is none, as of elements that were made while
+     * they waited for data. The page as it is now is captured, so what changes
+     * next in this task moves from here.
+     */
+    commit(sameTask = false): void {
         this.#recapture = false
         if (this.#phase === 'flush-queued') return
+        if (sameTask && !this.#owesCapture) this.touch()
         this.#phase = 'flush-queued'
         const at = this.#generation
         queueMicrotask(() => this.#run(at))
@@ -96,6 +104,8 @@ export class FlushSchedule {
      */
     update(fn: () => void): Promise<LayoutReport> {
         this.#run(this.#generation)
+        // it captures by itself, before anything `fn` renders
+        this.#captured = true
         try {
             const report = this.scope.live().update(fn)
             this.#settle(false)

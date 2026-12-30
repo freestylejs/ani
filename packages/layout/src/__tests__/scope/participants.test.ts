@@ -29,7 +29,7 @@ describe('scope/participants', () => {
             expect.objectContaining({
                 code: 'ANI_INVALID_OPTIONS',
                 message:
-                    '[ANI_INVALID_OPTIONS] [ani-layout] the element is already registered in another layout group; one element belongs to at most one live scope.',
+                    '[ANI_INVALID_OPTIONS] [ani-layout] the element is already registered in another layout group; one element belongs to one live group at a time.',
             })
         )
         expect(b.document).toBeNull()
@@ -63,7 +63,7 @@ describe('scope/participants', () => {
             expect.objectContaining({
                 code: 'ANI_INVALID_OPTIONS',
                 message:
-                    '[ANI_INVALID_OPTIONS] [ani-layout] element belongs to another document (https://b.test/); this layout scope is bound to https://a.test/.',
+                    '[ANI_INVALID_OPTIONS] [ani-layout] element belongs to another document (https://b.test/); this layout group is bound to https://a.test/.',
             })
         )
         expect(a.document).toBe(first)

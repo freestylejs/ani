@@ -64,7 +64,7 @@ export function mockComputedStyle(): void {
         const width = html.offsetWidth || 100
         const height = html.offsetHeight || 40
         return new Proxy(raw, {
-            get(target, prop, receiver) {
+            get(target, prop) {
                 if (prop === 'translate') return html.style.translate || 'none'
                 if (prop === 'scale') return html.style.scale || 'none'
                 if (prop === 'rotate') return html.style.rotate || 'none'
@@ -80,10 +80,18 @@ export function mockComputedStyle(): void {
                         html.style.transformOrigin ||
                         `${width / 2}px ${height / 2}px`
                     )
+                // jsdom says `auto` and nothing where a browser says px
+                if (prop === 'width') return `${width}px`
+                if (prop === 'height') return `${height}px`
+                if (prop === 'boxSizing') return 'border-box'
+                if (prop === 'getPropertyValue')
+                    return (name: string) =>
+                        target.getPropertyValue(name) ||
+                        (name.endsWith('-radius') ? '0px' : '')
                 if (prop === 'transitionDuration') return '0s'
                 if (prop === 'transitionDelay') return '0s'
                 if (prop === 'transitionProperty') return 'none'
-                const value = Reflect.get(target, prop, receiver)
+                const value = Reflect.get(target, prop)
                 return typeof value === 'function' ? value.bind(target) : value
             },
         })
@@ -138,34 +146,62 @@ export function placeCardsByOrder(className = 'card'): void {
     }
 }
 
+const SQUARE: Box = { x: 20, y: 20, w: 80, h: 80 }
+
+/** The box of an element drawn through the inline `transform`, `scale` and `translate` of it and all around it. */
+function drawn(
+    element: HTMLElement,
+    boxOf: (element: HTMLElement) => Box
+): Box {
+    let { x, y, w, h } = boxOf(element)
+    for (
+        let node: HTMLElement | null = element;
+        node;
+        node = node.parentElement
+    ) {
+        const own = boxOf(node)
+        const { style } = node
+        const [ox = own.w / 2, oy = own.h / 2] = numbers(style.transformOrigin)
+        const [tx = 0, ty = 0] = numbers(style.translate)
+        const [ex, ey] = transformShift(style.transform)
+        const [sx = 1, sy = sx] = numbers(style.scale)
+        x = own.x + ox + tx + sx * (x + ex - own.x - ox)
+        y = own.y + oy + ty + sy * (y + ey - own.y - oy)
+        w *= sx
+        h *= sy
+    }
+    return { x, y, w, h }
+}
+
 /**
- * Gives every element a box (80 x 80 at 20, 20, shifted by its inline `translate` and `transform`), so a component a
- * page renders can be taken, measured and dragged. Restored by `vi.restoreAllMocks`.
+ * Gives every element the box `boxOf` says (80 x 80 at 20, 20), and the rect it is drawn at, so a component a page
+ * renders can be taken, measured and dragged. Restored by `vi.restoreAllMocks`.
  */
-export function placeEveryElement(): void {
-    const box: Box = { x: 20, y: 20, w: 80, h: 80 }
+export function placeEveryElement(
+    boxOf: (element: HTMLElement) => Box = () => SQUARE
+): void {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
         function (this: HTMLElement) {
-            const [tx = 0, ty = 0] = numbers(this.style.translate)
-            const [ex, ey] = transformShift(this.style.transform)
-            const x = box.x + tx + ex
-            const y = box.y + ty + ey
+            const { x, y, w, h } = drawn(this, boxOf)
             return {
                 x,
                 y,
                 left: x,
                 top: y,
-                right: x + box.w,
-                bottom: y + box.h,
-                width: box.w,
-                height: box.h,
+                right: x + w,
+                bottom: y + h,
+                width: w,
+                height: h,
                 toJSON: () => ({}),
             } as DOMRect
         }
     )
     for (const key of ['offsetWidth', 'offsetHeight'] as const)
-        vi.spyOn(HTMLElement.prototype, key, 'get').mockImplementation(() =>
-            key === 'offsetWidth' ? box.w : box.h
+        vi.spyOn(HTMLElement.prototype, key, 'get').mockImplementation(
+            function (this: HTMLElement) {
+                const box = boxOf(this)
+                return key === 'offsetWidth' ? box.w : box.h
+            }
         )
 }
 

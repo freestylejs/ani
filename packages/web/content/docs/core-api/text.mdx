@@ -8,7 +8,7 @@ A value moves numbers. `ani.color` and `ani.length` say that a key is written as
 ### Example
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const button = ani.value({
   backgroundColor: ani.color("#3355ff"),
@@ -24,7 +24,7 @@ button.to({ backgroundColor: "tomato", width: "100%" });
 `ani.color` and `ani.length` stand in the values a value or a list starts from. After that the key takes and gives plain text, in `to`, `set`, `value` and in every motion.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const blink = ani.sequence([{ color: "crimson" }, { color: "black" }]);
 
@@ -44,14 +44,14 @@ It reads hex, `rgb()`, `hsl()`, `oklab()`, `oklch()`, `transparent` and the name
 
 A length keeps the unit it starts with: `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. Every other text for that key has the same unit, or is `0`. Nothing is converted.
 
-Pixels need no `ani.length` where [the key is written in pixels anyway](/en/docs/core-api/value#drawing). A style that is not, like `letterSpacing`, does: `ani.length("2px")`.
+Pixels need no `ani.length`: [the number of a length is in pixels anyway](/en/docs/core-api/value#drawing). A style whose number has no unit does, like `lineHeight`: `ani.length("24px")`.
 
 ### Custom properties
 
 A color can be drawn on a custom property, for a whole subtree to use:
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const theme = ani.value({ "--accent": ani.color("#3355ff") });
 theme.bind(document.documentElement);

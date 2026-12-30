@@ -74,6 +74,28 @@ test('every Ani peer range is the caret of the peered package version', async ()
     }
 })
 
+// npm refuses a provenance statement whose repository is not the one that publishes
+test('every published manifest says its repository, its site and where to report', async () => {
+    for (const dir of [...DIRS, 'gesture']) {
+        const m = (await manifest(dir)) as Manifest & Record<string, unknown>
+        assert.deepEqual(
+            m.repository,
+            {
+                type: 'git',
+                url: 'git+https://github.com/freestylejs/ani.git',
+                directory: `packages/${dir}`,
+            },
+            m.name
+        )
+        assert.equal(m.homepage, 'https://ani.freestylejs.dev', m.name)
+        assert.equal(
+            m.bugs,
+            'https://github.com/freestylejs/ani/issues',
+            m.name
+        )
+    }
+})
+
 test('core is a peer dependency of layout and of every adapter, never a dependency', async () => {
     for (const dir of ['layout', 'react', 'vue', 'svelte', 'solid']) {
         const m = (await manifest(dir)) as Manifest & {

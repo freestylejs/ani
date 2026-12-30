@@ -1,4 +1,5 @@
 import type { Clock } from '@freestylejs/ani-core'
+import { WARNINGS } from '../../dev/warnings'
 import { ANCHOR_PROPERTY, RADIUS_PROPERTIES } from '../../dom'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
@@ -116,12 +117,12 @@ export class FrameStepper {
             'translate',
             `${format(pose.tx + pose.sx * a.tx)}px ${format(pose.ty + pose.sy * a.ty)}px`
         )
-        writes.writeValue(
-            element,
-            d,
-            'scale',
-            `${format(pose.sx * a.sx)} ${format(pose.sy * a.sy)}`
-        )
+        const sx = pose.sx * a.sx
+        const sy = pose.sy * a.sy
+        // most only change place
+        const scale =
+            sx === 1 && sy === 1 ? '1 1' : `${format(sx)} ${format(sy)}`
+        writes.writeValue(element, d, 'scale', scale)
         // only while it owns a fade: a lead gives its opacity back at the end
         if (solved.opacity !== null && d.fade !== null) {
             writes.writeValue(element, d, 'opacity', format(solved.opacity))
@@ -199,7 +200,7 @@ export class FrameStepper {
                     warn(
                         'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
                         element,
-                        'a held element cannot be drawn exactly any more (a map the engine does not own or a box resize); the hold ends and the element snaps to its layout.'
+                        WARNINGS.ANI_DEV_DRIVE_HOLD_UNSUPPORTED()
                     )
                 diagnostics.diagnose('unsupported-geometry', 'snap', {
                     element,

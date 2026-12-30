@@ -1,5 +1,9 @@
-import { type TimingFunction, timing } from '@freestylejs/ani-core'
-import { sharedSpring } from '@freestylejs/ani-core/adapter'
+import {
+    BezierTimingFunction,
+    sharedSpring,
+    type TimingFunction,
+    timing,
+} from '@freestylejs/ani-core/adapter'
 import { describe, expect, it } from 'vitest'
 import {
     aboutOrigin,
@@ -57,14 +61,14 @@ function timings(random: () => number): TimingFunction {
     if (pick === 0) return timing.linear()
     if (pick === 1) return timing.easeInOut()
     if (pick === 2) {
-        return timing.bezier({
+        return new BezierTimingFunction({
             p2: { x: random(), y: random() * 2 - 0.5 },
             p3: { x: random(), y: random() * 2 - 0.5 },
         })
     }
     // a back-out curve: starts at rest, overshoots, settles at 1 (a
     // built-in, so its start slope is exact)
-    return timing.bezier({
+    return new BezierTimingFunction({
         p2: { x: random() * 0.5, y: 0 },
         p3: { x: 0.3 + random() * 0.4, y: 1 + random() * 0.6 },
     })

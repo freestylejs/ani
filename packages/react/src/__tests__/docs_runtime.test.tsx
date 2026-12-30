@@ -10,22 +10,19 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
 import * as coreAdapter from '@freestylejs/ani-core/adapter'
-import * as coreNext from '@freestylejs/ani-core/next'
+import * as engine from '@freestylejs/ani-core/engine'
 import * as testing from '@freestylejs/ani-core/testing'
 import * as values from '@freestylejs/ani-core/values'
 import * as gesture from '@freestylejs/ani-gesture'
 import * as gestureTesting from '@freestylejs/ani-gesture/testing'
 import * as layout from '@freestylejs/ani-layout'
 import * as layoutAdapter from '@freestylejs/ani-layout/adapter'
-import * as layoutNext from '@freestylejs/ani-layout/next'
 import * as React from 'react'
 import { act } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { createRoot } from 'react-dom/client'
 import * as server from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-// the codemod is no dependency of this package: its source stands for the published entry
-import * as codemod from '../../../codemod/src/index'
 import { consumerOf } from '../../../core/src/__tests__/docs/consumers'
 import {
     mockComputedStyle,
@@ -52,8 +49,6 @@ import { installWaapiDomFake } from '../../../core/src/__tests__/docs/waapi_dom_
 import * as reactGesture from '../gesture/index'
 import * as reactAni from '../index'
 import * as reactLayout from '../layout/index'
-import * as reactNext from '../next/index'
-import * as reactNextLayout from '../next/layout/index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -63,19 +58,15 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 
 const MODULES = {
     '@freestylejs/ani-core': core,
-    '@freestylejs/ani-core/next': coreNext,
+    '@freestylejs/ani-core/engine': engine,
     '@freestylejs/ani-core/adapter': coreAdapter,
     '@freestylejs/ani-core/testing': testing,
     '@freestylejs/ani-core/values': values,
-    '@freestylejs/ani-codemod': codemod,
     '@freestylejs/ani-gesture': gesture,
     '@freestylejs/ani-gesture/testing': gestureTesting,
     '@freestylejs/ani-layout': layout,
-    '@freestylejs/ani-layout/next': layoutNext,
     '@freestylejs/ani-layout/adapter': layoutAdapter,
     '@freestylejs/ani-react': reactAni,
-    '@freestylejs/ani-react/next': reactNext,
-    '@freestylejs/ani-react/next/layout': reactNextLayout,
     '@freestylejs/ani-react/gesture': reactGesture,
     '@freestylejs/ani-react/layout': reactLayout,
     react: React,

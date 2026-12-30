@@ -1,8 +1,8 @@
 'use client'
 
 import type { Clock } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
-import { useAni } from '@freestylejs/ani-react/next'
+import { ani } from '@freestylejs/ani-core'
+import { useAni } from '@freestylejs/ani-react'
 import { useEffect, useRef, useState } from 'react'
 import { clockOf, useCommitEffect } from '../shared'
 

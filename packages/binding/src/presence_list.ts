@@ -120,7 +120,7 @@ export class PresenceList<T> {
                 devWarn(
                     'ANI_DEV_PRESENCE_NO_REGISTRANT',
                     DEV
-                        ? `AnimatePresence has no usePresence registrant for "${String(key)}"; releasing it now.`
+                        ? `Nothing in the child "${String(key)}" of an AnimatePresence calls usePresence, so there is no exit to wait for and it is removed at once. Call usePresence(motion) in the element that should exit.`
                         : '',
                     devKey(
                         registry,
@@ -153,6 +153,7 @@ export class PresenceList<T> {
     ): PresenceContextValue {
         const { registry, documents } = this
         return {
+            owner: registry,
             key: String(key),
             token,
             present,

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { timing } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import { describe, expect, it, vi } from 'vitest'
+import { WARNINGS } from '../../dev/warnings'
 import { DriveOutcome } from '../../drive_outcome'
 import { HeldSize } from '../../held_size'
 import { type Motion, resolveMotion } from '../../motion'
@@ -266,7 +267,7 @@ describe('drive handle (§5.10)', () => {
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_TERMINAL_MOVE',
             f.hold,
-            'move() on a terminal drive handle is a no-op.'
+            WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE(state)
         )
         expect([f.hold.hx, f.hold.hy]).toEqual([25, 55])
         expect(f.release).not.toHaveBeenCalled()
@@ -328,7 +329,7 @@ describe('drive handle (§5.10)', () => {
         expect(warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_TERMINAL_MOVE',
             handle,
-            'move() on an invalidated drive handle is a no-op.'
+            WARNINGS.ANI_DEV_DRIVE_TERMINAL_MOVE('invalidated')
         )
         const completion = handle.release({ x: Infinity, y: NaN })
         expect(handle.cancel()).toBe(completion)

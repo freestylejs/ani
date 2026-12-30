@@ -1,7 +1,7 @@
 import { presenceClock } from '@freestylejs/ani-binding'
 import { ExitWatchdog, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
-import { createEffect, createMemo, untrack, useContext } from 'solid-js'
-import { read, type Said } from '../reading'
+import { createEffect, untrack, useContext } from 'solid-js'
+import { follow, read, type Said } from '../reading'
 import { LayoutContext, PresenceContext } from './context'
 
 /** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
@@ -21,11 +21,9 @@ export interface PresenceControl {
 export function usePresenceControl(
     options: Said<{ readonly maxExit?: number | undefined }> = {}
 ): PresenceControl {
-    const limit = createMemo(
-        () =>
-            resolveMaxExit(read(options).maxExit, 'usePresenceControl') ??
-            CONTROL_MAX_EXIT
-    )
+    const limit = (): number =>
+        resolveMaxExit(read(options).maxExit, 'usePresenceControl') ??
+        CONTROL_MAX_EXIT
     const context = useContext(PresenceContext)
     const group = useContext(LayoutContext)
     let registration: number | null = null
@@ -53,7 +51,7 @@ export function usePresenceControl(
                 }
             }
         )
-        createEffect(
+        follow(
             () => ({ now: context(), maxExit: limit() }),
             ({ now: { present, token }, maxExit }) => {
                 if (present) {
@@ -76,7 +74,7 @@ export function usePresenceControl(
                 return () => watchdog.disarm()
             }
         )
-    }
+    } else follow(limit, () => undefined)
 
     return {
         get isPresent() {

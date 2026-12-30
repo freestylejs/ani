@@ -23,8 +23,8 @@ Select as little as you show: `useAniValue(count, (v) => Math.round(v.n))` rende
 A definition holds no state. Write it once, outside of the component, and every element can play it: what is read out of it is kept with it.
 
 ```tsx
-import { ani } from "@freestylejs/ani-core/next";
-import { useAniList } from "@freestylejs/ani-react/next";
+import { ani } from "@freestylejs/ani-core";
+import { useAniList } from "@freestylejs/ani-react";
 
 const hidden = { opacity: 0, translateY: 12 };
 const shown = { opacity: 1, translateY: 0 };
@@ -66,7 +66,7 @@ One list is lighter than one value per element: it is one subscription to the cl
 With `engine: ani.browser`, a motion is worked out in the frame after it starts and handed to the browser. After that it needs no JavaScript per frame, and it goes on while the page is busy.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const turn = ani.sequence([
   ani.set({ rotate: 0 }),
@@ -93,14 +93,22 @@ What a `render` function draws, colors, lengths and custom properties are sample
 | What you use | gzip |
 | :--- | :--- |
 | `ani.value` | 16 KB |
-| `ani.value` and `ani.browser` | 20 KB |
+| `ani.value` and `ani.browser` | 23.6 KB |
 | `useAni` of React, core included | 18.2 KB |
+
+esbuild on its own (also as `tsup` or a plain script uses it) keeps a name like `ani` whole. There, import the same names from the entry that has nothing else, and the rest of the code stays as it is: one `ani.value` with a spring goes from 33 KB to 18 KB.
+
+```ts
+import * as ani from "@freestylejs/ani-core/ani";
+```
+
+Rollup, and Vite with it, needs no such line.
 
 Every entry has a budget that CI checks. A budget goes down by itself, and up only with a stated reason.
 
 ### Development and production builds
 
-Every package ships two builds. Your bundler picks one by its mode: Vite, webpack 5 and Next.js load the development build in dev mode. It has the long error messages and the `ANI_DEV_*` warnings. The production build prints nothing, and its errors carry a [code and a link](/en/docs/errors).
+Every package ships two builds. Your bundler picks one by its mode: Vite, webpack 5 and Next.js load the development build in dev mode. It has the long error messages and the [`ANI_DEV_*` warnings](/en/docs/errors#development-warnings). The production build prints nothing, and its errors carry a [code and a link](/en/docs/errors).
 
 ### Dispose what you make
 

@@ -20,7 +20,7 @@ One definition moves 36 tiles. **FRAMES** draws them frame by frame, **BROWSER**
 `gather` says how a tile comes home, and when each one starts. `list.set` puts the tiles somewhere else, and `list.to` plays the motion from there. The engine is one option.
 
 ```ts
-import { ani } from "@freestylejs/ani-core/next";
+import { ani } from "@freestylejs/ani-core";
 
 const COLUMNS = 12;
 const tiles = Array.from({ length: 36 }, () => document.createElement("div"));

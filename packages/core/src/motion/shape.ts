@@ -234,8 +234,11 @@ export class Item {
     sleeper: Run | null = null
     /** Whether it changed since the last paint. */
     dirty = false
-    /** Whether its lanes went other ways since an engine last drew it. */
-    changed = false
+    /**
+     * Whether its lanes went other ways since an engine last drew it: 0 not,
+     * 1 somewhere, 2 last to where a value was put in place.
+     */
+    changed: 0 | 1 | 2 = 0
     /** What draws it, when an engine does. */
     drawn: Drawn[] | null = null
     /** Its values as an object, until one changes. */

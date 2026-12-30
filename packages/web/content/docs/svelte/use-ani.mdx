@@ -9,8 +9,8 @@ description: A value of a Svelte component that moves without rendering.
 
 ```svelte smoke
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const closed = { opacity: 0.4, translateY: 24 };
   const open = { opacity: 1, translateY: 0 };
@@ -31,7 +31,7 @@ description: A value of a Svelte component that moves without rendering.
 
 `to` is the goal of the component as it is now: values, or any [motion](/en/docs/core-api/motion). Give it as a function or a store. A function is asked again whenever the state it reads changes. When it says another goal, the value goes there from wherever it is, with the speed it has. The same goal said again does nothing.
 
-`to`, `render` and `parts` follow the state they read. `initial` and the other options are read once. For a goal with a way of its own, write it there: `to: () => (isOpen ? ani.to(open, slow) : closed)`.
+`to`, `transition`, `render` and `parts` follow the state they read: write `transition: () => (isOpen ? soft : quick)`, or give a store. A new `transition` moves nothing; the next goal goes by it. `initial`, `engine`, `clock`, `tolerance` and `reducedMotion` are read once. For a goal with a way of its own, write it there: `to: () => (isOpen ? ani.to(open, slow) : closed)`.
 
 Svelte 4 has no `$state` a function could be asked again for: give `to` a store there.
 
@@ -48,8 +48,8 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ```svelte
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const dot = useAni(
     { translateX: 0, translateY: 0 },
@@ -70,11 +70,11 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ### Several elements, one value
 
-`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS as a `style` takes it, with units written out. Both may read state: when it changes, they are drawn at once.
+`render` draws the element of `ref` from the values, in place of one style a key. `parts` draws other elements, each by its name. They return CSS, and a number means what it means [as a key](/en/docs/core-api/value#drawing): pixels for a length. A name CSS does not have does not compile, and neither does `ref` or `style` where a key is no style and there is no `render`. Both may read state: when it changes, they are drawn at once.
 
 ```svelte
 <script>
-  import { useAni } from '@freestylejs/ani-svelte/next';
+  import { useAni } from '@freestylejs/ani-svelte';
 
   const card = useAni(
     { lift: 0 },
@@ -102,8 +102,8 @@ Svelte 4 has no `$state` a function could be asked again for: give `to` a store 
 
 ```svelte
 <script>
-  import { ani } from '@freestylejs/ani-core/next';
-  import { useAni, useAniValue } from '@freestylejs/ani-svelte/next';
+  import { ani } from '@freestylejs/ani-core';
+  import { useAni, useAniValue } from '@freestylejs/ani-svelte';
 
   const count = useAni(
     { n: 0 },

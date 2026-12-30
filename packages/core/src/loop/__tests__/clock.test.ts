@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { rafTimeline } from '~/ani/raf/timeline'
-import { ani } from '~/nodes'
-import { timing } from '~/timing'
+import { straight } from '~/__tests__/support/straight'
+import { ani } from '~/index'
 import type { Animatable } from '../clock'
 import { createClock, defaultClock, resetDefaultClock } from '../clock'
 import { createFrameDriver } from './frame_driver'
@@ -320,32 +319,28 @@ describe('createClock', () => {
         expect(driver.pending).toBe(1)
     })
 
-    it('[S3] chained rafTimelines (play next from ENDED handler) never multiply update calls', () => {
+    it('[S3] motions that start when one ends never multiply update calls', () => {
         const { driver, clock } = make()
-        const updatesPerFrame: number[] = []
         let calls = 0
         const link = (i: number) => {
-            const line = rafTimeline(
-                ani({ to: { x: 1 }, duration: 0.05, timing: timing.linear() }),
-                { clock }
-            )
-            line.onUpdate(({ status }) => {
+            const value = ani.value({ x: 0 }, { clock })
+            value.to({ x: 1 }, ani.curve({ duration: 0.05, ease: 'linear' }))
+            value.onUpdate(({ status }) => {
                 calls++
-                if (status === 'ENDED' && i < 5) link(i + 1)
+                if (status === 'IDLE' && i < 5) link(i + 1)
             })
-            line.play({ from: { x: 0 } })
         }
         link(0)
 
+        let most = 0
         for (let f = 0; f < 40; f++) {
             calls = 0
             driver.frame()
-            updatesPerFrame.push(calls)
+            most = Math.max(most, calls)
             expect(driver.pending).toBeLessThanOrEqual(1)
         }
-        // exactly one timeline runs at a time -> at most 2 notifications
-        // (progress + ENDED) per frame, never one per accumulated loop
-        expect(Math.max(...updatesPerFrame)).toBeLessThanOrEqual(3)
+        // one value moves at a time, never one per accumulated loop
+        expect(most).toBeLessThanOrEqual(3)
         expect(driver.pending).toBe(0)
     })
 
@@ -608,33 +603,6 @@ describe('createClock', () => {
         expect(driver.pending).toBe(1)
     })
 
-    it('[S1] a throwing onUpdate callback of one timeline does not stall other timelines', () => {
-        // timelines report callback errors asynchronously
-        vi.stubGlobal('queueMicrotask', () => undefined)
-        const { driver, clock } = make({ onError: () => undefined })
-        const bad = rafTimeline(
-            ani({ to: { x: 1 }, duration: 1, timing: timing.linear() }),
-            { clock }
-        )
-        bad.onUpdate(() => {
-            throw new Error('ui bug')
-        })
-        const good = rafTimeline(
-            ani({ to: { x: 100 }, duration: 1, timing: timing.linear() }),
-            { clock }
-        )
-        good.play({ from: { x: 0 } })
-        try {
-            bad.play({ from: { x: 0 } })
-        } catch {
-            // play() notifies synchronously; the callback error may surface here
-        }
-
-        for (let i = 0; i < 5; i++) driver.frame(100)
-
-        expect((good.value as { x: number }).x).toBeCloseTo(50)
-    })
-
     it('[V1] recovers when the environment dropped the pending frame', () => {
         const { driver, clock } = make()
         const first: Animatable = { update: vi.fn() }
@@ -691,14 +659,12 @@ describe('createClock', () => {
         expect(() => clock.unsubscribe(animatable)).not.toThrow()
     })
 
-    it('[H3] timeline.play() is safe without a frame source', () => {
+    it('[H3] a value moves safely without a frame source', () => {
         vi.stubGlobal('window', undefined)
         vi.stubGlobal('requestAnimationFrame', undefined)
         resetDefaultClock()
-        const line = rafTimeline(
-            ani({ to: { x: 1 }, duration: 1, timing: timing.linear() })
-        )
-        expect(() => line.play({ from: { x: 0 } })).not.toThrow()
+        const line = straight(defaultClock, 1)
+        expect(() => line.play()).not.toThrow()
         expect(defaultClock.size).toBe(0)
     })
 

@@ -1,4 +1,5 @@
 import type { LayoutDevChecks } from '../../dev'
+import { WARNINGS } from '../../dev/warnings'
 import { readRadius, replacedOwned, viewRect } from '../../dom'
 import { DEV } from '../../env'
 import { hasDOM } from '../../feature'
@@ -354,7 +355,7 @@ export class CaptureController {
                 warn(
                     'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE',
                     this.#ports.diagnostics.subject,
-                    'capture() or update() ran while the clock runs a frame (a requestAnimationFrame callback), so its capture is aged and the change does not animate. Call it from an ordinary task: an event handler, a timer or a promise callback.'
+                    WARNINGS.ANI_DEV_LAYOUT_IN_FRAME_CAPTURE()
                 )
         } else if (arm) {
             this.#armMarker(

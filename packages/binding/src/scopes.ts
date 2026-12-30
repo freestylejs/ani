@@ -1,14 +1,11 @@
 import type { Clock } from '@freestylejs/ani-core'
+import type { LayoutDriveHandle, LayoutReport } from '@freestylejs/ani-layout'
 import {
-    createLayoutGroup,
-    type LayoutDriveHandle,
-    type LayoutGroup,
-    type LayoutGroupOptions,
+    createEngineGroup,
+    type EngineGroup,
+    type EngineGroupOptions,
+    type EngineOptions,
     type LayoutMotion,
-    type LayoutOptions,
-    type LayoutReport,
-} from '@freestylejs/ani-layout'
-import {
     mergeLayoutMotion,
     sameLayoutMotion,
     validateMotion,
@@ -42,9 +39,9 @@ export interface LayoutScope {
     /** Render of a participant, group or presence: the before-boxes. */
     touch(): void
     /** Layout effect: queues the commit's one flush. */
-    commit(): void
-    add(element: HTMLElement, options: LayoutOptions): () => void
-    set(element: HTMLElement, options: LayoutOptions): void
+    commit(sameTask?: boolean): void
+    add(element: HTMLElement, options: EngineOptions): () => void
+    set(element: HTMLElement, options: EngineOptions): void
     /** Package-internal: a post-render mount takes its current box as B. */
     captureAdded(element: HTMLElement): void
     /** `fn` changes the page before it returns. */
@@ -53,12 +50,12 @@ export interface LayoutScope {
     /** Package-internal: takes a participant on this scope (§5.10). */
     take(element: HTMLElement): LayoutDriveHandle
     /** Re-creates the core group with new options. */
-    recreate(options: LayoutGroupOptions): void
+    recreate(options: EngineGroupOptions): void
     dispose(): void
 }
 
 interface Member {
-    options: LayoutOptions
+    options: EngineOptions
     remove: () => void
     /** Removed, pending the end of the task. */
     leaving: boolean
@@ -68,7 +65,7 @@ interface Member {
  * Equal options keep a running track; a change retargets it (§5.5). Compared
  * by effect: an omitted option equals its default, a timing its parameters.
  */
-export function sameOptions(a: LayoutOptions, b: LayoutOptions): boolean {
+export function sameOptions(a: EngineOptions, b: EngineOptions): boolean {
     if (a === b) return true
     return (
         (a.layout ?? true) === (b.layout ?? true) &&
@@ -87,16 +84,16 @@ export function sameOptions(a: LayoutOptions, b: LayoutOptions): boolean {
 }
 
 export function createLayoutScope(
-    initial: LayoutGroupOptions,
+    initial: EngineGroupOptions,
     onEmpty?: () => void,
     doc: Document | undefined = hasDOM() ? document : undefined
 ): LayoutScope {
     let options = initial
-    let group: LayoutGroup | null = null
+    let group: EngineGroup | null = null
     const members = new Map<HTMLElement, Member>()
 
-    const live = (): LayoutGroup => {
-        group ??= createLayoutGroup(options)
+    const live = (): EngineGroup => {
+        group ??= createEngineGroup(options)
         return group
     }
 
@@ -126,8 +123,8 @@ export function createLayoutScope(
             schedule.touch()
         },
 
-        commit() {
-            schedule.commit()
+        commit(sameTask) {
+            schedule.commit(sameTask)
         },
 
         add(element, participant) {
@@ -198,7 +195,7 @@ export function createLayoutScope(
             options = next
             if (!group) return
             group.dispose()
-            group = createLayoutGroup(options)
+            group = createEngineGroup(options)
             for (const [element, member] of members) {
                 member.remove = group.add(element, member.options)
             }

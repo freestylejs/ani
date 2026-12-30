@@ -5,10 +5,16 @@ description: Elements of a Solid component move to where layout puts them.
 
 `@freestylejs/ani-solid/layout` has what `@freestylejs/ani-react` has for layout, on the engine of [`@freestylejs/ani-layout`](/en/docs/guides/layout). An element with `ref={useLayout()}` moves from where it was to where layout puts it.
 
+```sh
+pnpm add @freestylejs/ani-core @freestylejs/ani-layout @freestylejs/ani-solid
+```
+
+This page says how it is written in Solid. What it does is the same in every framework, and the [Layout guide](/en/docs/guides/layout) has all of it: the options, the engines, why an element jumps, and the limits.
+
 ### Example
 
-```tsx
-import { ani } from "@freestylejs/ani-core/next";
+```tsx smoke
+import { ani } from "@freestylejs/ani-core";
 import { LayoutGroup, useLayout } from "@freestylejs/ani-solid/layout";
 import { createSignal, For } from "solid-js";
 
@@ -33,6 +39,8 @@ export function List() {
 }
 ```
 
+`useLayout(options?)` gives a `ref`. To give the element to others too, say several: `ref={[own, useLayout()]}`.
+
 ### Tell it what moves elements
 
 Layout looks at the page before it changes and after. A group in React sees each render. In Solid nothing renders, so tell it which state moves elements, in one of these ways:
@@ -42,13 +50,146 @@ Layout looks at the page before it changes and after. A group in React sees each
 -   **Options that read it**: `useLayout(() => ({ layoutDependency: isOpen() }))`.
 -   **`useLayoutGroup().update(() => setItems(next))`** around one change, with a promise of its end.
 
-Elements with `useLayout` that come or go are seen without it, and so are the children of [`AnimatePresence`](/en/docs/solid/presence).
+Elements with `useLayout` that come or go are seen without it, and so are the children of [`AnimatePresence`](/en/docs/solid/presence). A change that nobody told of is there at once. Development builds notice it and say [`ANI_DEV_LAYOUT_UNCAPTURED`](/en/docs/errors#ani_dev_layout_uncaptured).
 
-### Drives
+```tsx
+import { useLayout, useLayoutTrigger } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
 
-`useLayoutDrive()` gives a finger an element of the group: `take(element)`, then `move`, `release` and `cancel`. See [a card dragged into place](/en/docs/recipes/solid).
+export function Details() {
+  const [isOpen, setOpen] = createSignal(false);
+  // the class below changes the size of the card: say so
+  useLayoutTrigger(() => isOpen());
+
+  return (
+    <div ref={useLayout({ radius: true })} class={isOpen() ? "card open" : "card"}>
+      <button
+        ref={useLayout({ layout: "position" })}
+        onClick={() => setOpen(!isOpen())}
+      >
+        Details
+      </button>
+    </div>
+  );
+}
+```
+
+A size is moved with `scale`, which would stretch the text inside. An element with `layout: "position"` is drawn at its own size all the way.
+
+### Options that change
+
+Options are an object, or a function that is asked again when what it reads changes. An element that already moves goes on by the new ones from where it is drawn. The props of `LayoutGroup` are followed as any prop is.
+
+```tsx
+import { ani } from "@freestylejs/ani-core";
+import { LayoutGroup, useLayout } from "@freestylejs/ani-solid/layout";
+import { type Accessor, For } from "solid-js";
+
+function Tile(props: { name: string; index: Accessor<number> }) {
+  // each tile a little later than the one before it, wherever it stands now
+  const tile = useLayout(() => ({ delay: props.index() * 0.03 }));
+  return <li ref={tile}>{props.name}</li>;
+}
+
+export function Board(props: { names: string[]; isCalm: boolean }) {
+  return (
+    <LayoutGroup
+      on={props.names}
+      transition={ani.spring({ duration: 0.5, bounce: props.isCalm ? 0 : 0.3 })}
+    >
+      <ul>
+        <For each={props.names}>
+          {(name, index) => <Tile name={name} index={index} />}
+        </For>
+      </ul>
+    </LayoutGroup>
+  );
+}
+```
+
+### Around one change
+
+`useLayoutGroup()` gives the controls of the nearest group. `update(fn)` looks at the page, runs `fn`, and has Solid show what it changed before it returns. Its promise tells how the motion ended. `finish()` takes everything that moves to its end.
+
+```tsx
+import { LayoutGroup, useLayout, useLayoutGroup } from "@freestylejs/ani-solid/layout";
+import { createSignal } from "solid-js";
+
+function Switch() {
+  const [isOn, setOn] = createSignal(false);
+  const [said, say] = createSignal("");
+  const group = useLayoutGroup();
+  const turn = async () => {
+    const report = await group.update(() => setOn(!isOn()));
+    say(report.status); // "ended", or "interrupted" by the next press
+  };
+
+  return (
+    <button onClick={turn} style={{ "text-align": isOn() ? "right" : "left" }}>
+      <i ref={useLayout()} style={{ display: "inline-block" }} title={said()} />
+    </button>
+  );
+}
+
+export function Settings() {
+  return (
+    <LayoutGroup>
+      <Switch />
+    </LayoutGroup>
+  );
+}
+```
+
+### Data that comes later
+
+What a group is told may wait for data. The group works in the meantime, and looks at the page as the data comes in.
+
+Elements inside a `<Loading>` are made before their data is there and put on the page once it is. Nothing tells the group when, so what they push aside is there at once. Read the data in `on` too, and it moves:
+
+```tsx
+import { LayoutGroup, useLayout } from "@freestylejs/ani-solid/layout";
+import { createMemo, Loading } from "solid-js";
+
+export function Feed(props: { load: () => Promise<string> }) {
+  const news = createMemo(() => props.load());
+
+  return (
+    <LayoutGroup on={news()}>
+      <Loading>
+        <p>{news()}</p>
+      </Loading>
+      <footer ref={useLayout({ layout: "position" })}>Older</footer>
+    </LayoutGroup>
+  );
+}
+```
+
+### Focus
+
+Layout never moves the focus. Two elements with one `layoutId` do not crossfade while the focus is inside the one that leaves, so move it as the new one opens. `onSettled` runs at the right time:
+
+```tsx
+import { useLayout } from "@freestylejs/ani-solid/layout";
+import { onSettled } from "solid-js";
+
+export function Detail() {
+  let close!: HTMLButtonElement;
+  onSettled(() => close.focus());
+
+  return (
+    <div ref={useLayout({ layoutId: "hero" })}>
+      <button ref={(element) => (close = element)}>Close</button>
+    </div>
+  );
+}
+```
+
+### What is wrong is thrown
+
+An option that cannot be, such as a spring of no length, throws an `AniError` where the component is made. One that becomes wrong later reaches the nearest `<Errored>`, as an error of your own does.
 
 ### Related
 
--   [Layout guide](/en/docs/guides/layout), [Shared elements](/en/docs/guides/layout-shared-elements).
+-   [Shared elements](/en/docs/solid/shared-elements), [Presence](/en/docs/solid/presence), [Direct manipulation](/en/docs/solid/direct-manipulation).
+-   [Layout guide](/en/docs/guides/layout) - Every option, and what layout does.
 -   [Reference](/en/docs/reference/solid-layout).

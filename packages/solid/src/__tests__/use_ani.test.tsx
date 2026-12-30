@@ -2,7 +2,7 @@
 
 // The tests of React's `useAni`, one by one: what a React component says
 // again as it renders, a Solid component says as a function.
-import { ani } from '@freestylejs/ani-core/next'
+import { ani } from '@freestylejs/ani-core'
 import { render } from '@solidjs/web'
 import {
     createSignal,
@@ -773,7 +773,7 @@ describe('useAniEngine', () => {
 })
 
 describe('elements of a list that come and go', () => {
-    it('are asked for in the flush they come in', () => {
+    it('are asked for in the flush they come in', async () => {
         const mc = createManualClock()
         const [count, setCount] = createSignal(2)
         let list!: { readonly status: string; readonly count: number }
@@ -800,6 +800,7 @@ describe('elements of a list that come and go', () => {
             1,
         ])
         dispose()
+        await act()
         expect(mc.clock.size).toBe(0)
     })
 })

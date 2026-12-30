@@ -6,7 +6,6 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as core from '@freestylejs/ani-core'
-import * as next from '@freestylejs/ani-core/next'
 import * as testing from '@freestylejs/ani-core/testing'
 import { Finger, stubPointerCapture } from '@freestylejs/ani-gesture/testing'
 import * as React from 'react'
@@ -22,7 +21,7 @@ import {
     runFence,
 } from '../../../core/src/__tests__/docs/fence_runner'
 import * as reactGesture from '../gesture/index'
-import * as ani from '../next/index'
+import * as ani from '../index'
 
 ;(
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -56,8 +55,8 @@ async function mount(page: string, name: string, other = false) {
     const { component } = runFence(
         fence,
         {
-            '@freestylejs/ani-core/next': next,
-            '@freestylejs/ani-react/next': ani,
+            '@freestylejs/ani-core': core,
+            '@freestylejs/ani-react': ani,
             '@freestylejs/ani-react/gesture': reactGesture,
             react: React,
             'react/jsx-runtime': jsxRuntime,

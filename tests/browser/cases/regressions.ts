@@ -3,8 +3,8 @@
 // retarget under a janky clock, and seeded fuzz invariants of the engine's
 // read/write discipline and ownership (ARCHITECTURE.md §4, §6, §11).
 
-import { defaultClock, timing } from '@freestylejs/ani-core'
-import { ani } from '@freestylejs/ani-core/next'
+import { ani, defaultClock } from '@freestylejs/ani-core'
+import { timing } from '@freestylejs/ani-core/adapter'
 import {
     createManualClock,
     type ManualClock,
@@ -13,8 +13,8 @@ import {
     createLayoutGroup,
     type LayoutOptions,
     type LayoutReport,
-} from '@freestylejs/ani-layout/next'
-import { LayoutGroup, useLayout } from '@freestylejs/ani-react/next/layout'
+} from '@freestylejs/ani-layout'
+import { LayoutGroup, useLayout } from '@freestylejs/ani-react/layout'
 import { createElement as h, type ReactNode } from 'react'
 import { type OBox, rng } from '../../../packages/layout/src/__tests__/oracle'
 import {
@@ -565,8 +565,7 @@ function checkOperation(
  * printed once per scope through the coded channel: an author's inline
  * write of an owned property mid-run leaves that node without a valid B.
  */
-const STALE_WARNING =
-    '[ANI_DEV_LAYOUT_STALE] no valid measurement of what was presented (capture-less or aged flush), so participants that moved appear at their new layout without motion. Call capture() (or update()) in the task that changes the DOM. https://ani.freestylejs.dev/docs/errors#ani_dev_layout_stale'
+const STALE_WARNING = '[ANI_DEV_LAYOUT_STALE] '
 
 /** Captures `console.warn` (the kit's `silenceWarnings` pattern). */
 function captureWarnings(): { readonly messages: string[]; restore(): void } {
@@ -768,7 +767,7 @@ export async function Fuzz(): Promise<string> {
             group.dispose()
             root.remove()
             for (const message of warnings.messages) {
-                if (message !== STALE_WARNING) {
+                if (!message.startsWith(STALE_WARNING)) {
                     throw new Error(
                         `seed ${seed}: an unexpected warning: ${message}`
                     )

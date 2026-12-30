@@ -8,7 +8,6 @@ import type { LayoutAnchor, LayoutMode, Motion } from './motion'
 import {
     type AnchorPath,
     type BoxVelocity,
-    channelsOf,
     createTrack,
     settleMs,
     type Track,
@@ -286,10 +285,12 @@ export function moved(
     parentFrom?: Box,
     parentTo?: Box
 ): number {
-    const b = channelsOf(from, node.fx, node.fy)
-    const a = channelsOf(to, node.fx, node.fy)
-    const origin = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))
-    const size = Math.max(Math.abs(b[2] - a[2]), Math.abs(b[3] - a[3]))
+    const { fx, fy } = node
+    const origin = Math.max(
+        Math.abs(from.x + fx * from.w - (to.x + fx * to.w)),
+        Math.abs(from.y + fy * from.h - (to.y + fy * to.h))
+    )
+    const size = Math.max(Math.abs(from.w - to.w), Math.abs(from.h - to.h))
     if (node.anchor && parentFrom && parentTo) {
         const ob = anchorOffsetOf(node.anchor, from, parentFrom)
         const oa = anchorOffsetOf(node.anchor, to, parentTo)
@@ -543,38 +544,17 @@ export function retargetEligible(nodes: readonly (PlanNode | null)[]): boolean {
  * the general `decide` branch it replaces.
  */
 function planRetarget(input: PlanInput): Plan {
-    const { nodes, threshold, viewport } = input
+    const { nodes } = input
     const notes: Notes = { snapped: [], warnings: [] }
     const actions: Action[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
-    const retarget = (node: PlanNode, i: number): Action => {
-        const b = node.before
-        if (
-            !node.moving &&
-            (b === null || !(moved(b, node.a, node) >= threshold))
-        )
-            return NONE
-        const from = b ?? node.a
-        const track = startTrack(node, i, from, node.velocity, null, notes)
-        if (track === null) return NONE
-        if (!visible(from, node.a, viewport)) {
-            notes.snapped.push({ index: i, reason: 'culled' })
-            return NONE
-        }
-        return {
-            kind: 'track',
-            track,
-            fadeLead: false,
-            handoffFrom: undefined,
-        }
-    }
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
         const p = node ? node.parent : -1
         const underMotion = p >= 0 && (animated[p]! || ancestorAnimated[p]!)
         ancestorAnimated.push(underMotion)
-        const own = node ? retarget(node, i) : NONE
+        const own = node ? plainAction(node, i, input, notes) : NONE
         animated.push(own !== NONE)
         actions.push(own === NONE && underMotion ? STATIC : own)
     }
@@ -585,6 +565,30 @@ function planRetarget(input: PlanInput): Plan {
         leads: new Map(),
         handoffs: new Map(),
     })
+}
+
+/**
+ * The action of a node that nothing but its own box moves: a track from its
+ * measured B, or from where it is when it runs already; `NONE` where it draws
+ * no movement of its own.
+ */
+function plainAction(
+    node: PlanNode,
+    index: number,
+    { threshold, viewport }: PlanInput,
+    notes: Notes
+): Action {
+    const b = node.before
+    if (!node.moving && (b === null || !(moved(b, node.a, node) >= threshold)))
+        return NONE
+    const from = b ?? node.a
+    const track = startTrack(node, index, from, node.velocity, null, notes)
+    if (track === null) return NONE
+    if (!visible(from, node.a, viewport)) {
+        notes.snapped.push({ index, reason: 'culled' })
+        return NONE
+    }
+    return { kind: 'track', track, fadeLead: false, handoffFrom: undefined }
 }
 
 /** What a plan notes as it decides each node. */
@@ -765,6 +769,20 @@ export function plan(input: PlanInput): Plan {
 
     /** The action of node `i`; `rest` when it draws no movement of its own. */
     function decide(node: PlanNode, i: number, rest: Action): Action {
+        // most nodes: at rest, on their own, and nothing is handed over
+        if (
+            leadList.length === 0 &&
+            !node.moving &&
+            node.measured &&
+            node.anchor === null &&
+            node.following < 0 &&
+            !unsupported[i] &&
+            !node.scrollActive &&
+            !node.skip
+        ) {
+            const own = plainAction(node, i, input, notes)
+            return own === NONE ? rest : own
+        }
         const b = beforeOf(i)
         const parentIndex = node.parent
         // an anchor needs a participant parent; without one it is ignored

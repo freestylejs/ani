@@ -2,14 +2,13 @@ import {
     physics,
     type Spring,
     TimingFunction,
-    type TimingFunctionContext,
-} from '@freestylejs/ani-core'
+} from '@freestylejs/ani-core/adapter'
 
 /** The envelope settle of a unit release: |x| ≤ 1e-3 of the amplitude. */
 const ENVELOPE = -Math.log(1e-3)
 
 /**
- * A stateless spring-shaped curve for rows that need a sampled, non-bezier
+ * A spring-shaped curve for rows that need a sampled, non-bezier
  * curve over a segment (`ani.curve({ ease })`, WAAPI `linear()` easing): the
  * physical spring `{ duration: 1, bounce }` released at rest, time-scaled so its
  * envelope settle (1e-3 of the amplitude, `−ln(1e-3)/(ζω₀)`; `/ω₀` when
@@ -26,25 +25,14 @@ export class SpringCurve extends TimingFunction {
         this.spring = physics.spring({ duration: 1, bounce: opt.bounce })
         const { omega, zeta } = this.spring
         this.settle = ENVELOPE / (zeta === 1 ? omega : zeta * omega)
+        // `ani.curve` is given the function alone
+        this.ease = this.ease.bind(this)
     }
 
-    /** The same curve as a function of the progress, for `ani.curve`. */
-    public readonly ease = (progress: number): number =>
-        progress < 1 ? 1 - this.spring.at(progress * this.settle, 1, 0) : 1
-
-    public step(
-        time: number,
-        context: TimingFunctionContext
-    ): { value: number; endOfAnimation: boolean } {
-        if (!(time < context.duration)) {
-            return { value: context.to, endOfAnimation: true }
-        }
-        const tau = (Math.max(time, 0) / context.duration) * this.settle
-        const left = this.spring.at(tau, 1, 0)
-        return {
-            value: context.to + (context.from - context.to) * left,
-            endOfAnimation: false,
-        }
+    public ease(progress: number): number {
+        return progress < 1
+            ? 1 - this.spring.at(progress * this.settle, 1, 0)
+            : 1
     }
 }
 

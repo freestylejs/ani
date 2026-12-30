@@ -21,7 +21,10 @@ function Item({ id }) {
 }
 
 function Row({ id }) {
-    const presence = usePresence({ present: { opacity: 1 } })
+    const presence = usePresence({
+        enter: { opacity: 1 },
+        exit: { opacity: 0 },
+    })
     return h('li', { ref: presence.ref, 'data-row': id })
 }
 
