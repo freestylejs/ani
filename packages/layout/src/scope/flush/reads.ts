@@ -105,14 +105,18 @@ export class FlushReads {
             { dpr, doc, snapsReference, styleOf, engine },
             this.#ports
         )
-        // every node with a driven node at or above it divides out poses
-        const chained = entry.scratch.chained
-        chained.length = 0
-        list.forEach((p, i) => {
-            const parent = parents[i]!
-            chained.push(p.drive !== null || (parent >= 0 && chained[parent]!))
-        })
-        if (anyDrive) measurement.measure(chained)
+        if (anyDrive) {
+            // every node with a driven node at or above it divides out poses
+            const chained = entry.scratch.chained
+            chained.length = 0
+            list.forEach((p, i) => {
+                const parent = parents[i]!
+                chained.push(
+                    p.drive !== null || (parent >= 0 && chained[parent]!)
+                )
+            })
+            measurement.measure(chained)
+        }
         // the support check (§4.2) on this flush's reads, and on the fresh
         // capture's: a map the engine does not own snaps its subtree. Every
         // active node's computed values read in this flush are its q; the

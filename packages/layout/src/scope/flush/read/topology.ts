@@ -42,7 +42,9 @@ export function readTopology(
     let anyHold = false
     let anyRide = false
     let anyDrive = false
-    list.forEach((p, i) => {
+    let stale = false
+    for (let i = 0; i < list.length; i++) {
+        const p = list[i]!
         if (isLiveHold(p.hold)) anyHold = true
         if (p.ride !== null) anyRide = true
         if (p.drive !== null) anyDrive = true
@@ -57,9 +59,9 @@ export function readTopology(
                   // by that enter; layout has no B and must not add a stale report
                   presenceOf(p.element) === undefined)
         unmeasured.push(un)
+        if (un) stale = true
         beforeRects.push(p.keyChanged || un ? null : b)
-    })
-    const stale = unmeasured.some(Boolean)
+    }
     if (stale) {
         // each node's A, geometry and participant parent at its previous
         // flush, before this one replaces them

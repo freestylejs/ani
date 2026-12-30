@@ -127,7 +127,9 @@ export class PlanInput {
         const { waapi } = config
         /** The scope has shared ids. */
         const shared = this.#ports.roots.sharedCount > 0
-        return list.map((p, i) => {
+        const nodes: (PlanNode | null)[] = []
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i]!
             const g = geometry[i]
             const { options } = p
             const parent = parents[i]!
@@ -162,7 +164,8 @@ export class PlanInput {
                 Math.abs(before.h - a.h) < config.threshold
             ) {
                 why[i] = null
-                return null
+                nodes.push(null)
+                continue
             }
             const moving = runs(d)
             const holding =
@@ -253,7 +256,8 @@ export class PlanInput {
             node.measured = !unmeasured[i]
             node.lateRegistered = lateRegisteredNow[i]!
             node.scrollActive = scrollActive[i]!
-            return node
-        })
+            nodes.push(node)
+        }
+        return nodes
     }
 }

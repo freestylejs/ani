@@ -293,6 +293,66 @@ export function settleMs({ settle }: TrackRefusalDetail): number | null {
     return settle === null ? null : settle * 1000
 }
 
+/** An anchor offset's velocity as a spring takes it, and as one that starts from rest does. */
+const carried = (_from: number, _to: number, velocity: number): number =>
+    velocity
+const dropped = (): number => 0
+
+/**
+ * When a spring track is settled: when every channel is (the anchor offset
+ * replaces the origin channels), and every visible edge: §5.3 and the oracle
+ * judge the edges too, since a composed edge can still be 0.1 px off its target
+ * when both of its channels are inside their own tolerances (a fractional
+ * transform origin). The edges start at the track's own size: a pinned
+ * channel starts at A's, not at B's.
+ */
+function settleOf(
+    spring: Spring,
+    start: Channels,
+    to: Channels,
+    v0: Channels,
+    fx: number,
+    fy: number,
+    anchor: AnchorPath | null,
+    carry: boolean
+): number {
+    QUERIES.clear()
+    QUERIES.add(start[0] - to[0], v0[0])
+    QUERIES.add(start[1] - to[1], v0[1])
+    QUERIES.add(start[2] - to[2], v0[2])
+    QUERIES.add(start[3] - to[3], v0[3])
+    addEdges(start[0], to[0], start[2], to[2], v0[0], v0[2], fx)
+    addEdges(start[1], to[1], start[3], to[3], v0[1], v0[3], fy)
+    if (anchor) {
+        const av = carry ? anchor.velocity : null
+        QUERIES.add(anchor.fromX - anchor.toX, av ? av.x : 0)
+        QUERIES.add(anchor.fromY - anchor.toY, av ? av.y : 0)
+    }
+    return QUERIES.latest(spring)
+}
+
+/** The two edges of an axis whose origin point goes from `at` to `to`, its size from `size` to `end`. */
+function addEdges(
+    at: number,
+    to: number,
+    size: number,
+    end: number,
+    v: number,
+    vw: number,
+    f: number
+): void {
+    const x = at - to
+    const low = at - f * size
+    const lowEnd = to - f * end
+    const near = low - lowEnd
+    const far = low + size - (lowEnd + end)
+    const nearV = v - f * vw
+    const farV = v + (1 - f) * vw
+    // an edge of an unchanged size is its origin channel, already asked
+    if (near !== x || nearV !== v) QUERIES.add(near, nearV)
+    if (far !== x || farV !== v) QUERIES.add(far, farV)
+}
+
 /**
  * A track from visual box `b` to visual box `a`, interpolating the point at
  * fractions `(fx, fy)` of the box (its transform origin) and the size. A node
@@ -347,72 +407,39 @@ export function createTrack(
             moving: velocity !== null,
         }
     }
-    const incoming: Channels = [
-        pinOrigin ? 0 : v[0],
-        pinOrigin ? 0 : v[1],
-        pinSize ? 0 : v[2],
-        pinSize ? 0 : v[3],
-    ]
-    // the spring settles when every channel does (the anchor offset replaces
-    // the origin channels), and every visible edge: §5.3 and the oracle judge
-    // the edges too, since a composed edge can still be 0.1 px off its target
-    // when both of its channels are inside their own tolerances (a fractional
-    // transform origin). The edges start at the track's own size: a pinned
-    // channel starts at A's, not at B's.
-    const settleOf = (s: Spring, carry: boolean): number => {
-        const v0 = carry ? incoming : NO_CHANNELS
-        QUERIES.clear()
-        for (let i = 0; i < 4; i++) QUERIES.add(start[i]! - to[i]!, v0[i]!)
-        for (let i = 0; i < 2; i++) {
-            const f = i === 0 ? fx : fy
-            const x = start[i]! - to[i]!
-            const v = v0[i]!
-            const vw = v0[i + 2]!
-            const low = start[i]! - f * start[i + 2]!
-            const lowEnd = to[i]! - f * to[i + 2]!
-            const near = low - lowEnd
-            const far = low + start[i + 2]! - (lowEnd + to[i + 2]!)
-            const nearV = v - f * vw
-            const farV = v + (1 - f) * vw
-            // an edge of an unchanged size is its origin channel, already asked
-            if (near !== x || nearV !== v) QUERIES.add(near, nearV)
-            if (far !== x || farV !== v) QUERIES.add(far, farV)
-        }
-        if (anchor) {
-            const av = carry ? anchor.velocity : null
-            QUERIES.add(anchor.fromX - anchor.toX, av ? av.x : 0)
-            QUERIES.add(anchor.fromY - anchor.toY, av ? av.y : 0)
-        }
-        return QUERIES.latest(s)
-    }
-    const build = (
-        duration: number,
-        delay: number,
-        carry: boolean,
-        settle: number,
-        spring: Spring
-    ): Track => ({
-        b: start,
-        a: to,
-        seed: carry ? incoming : NO_CHANNELS,
-        fx,
-        fy,
-        delay,
-        law: { kind: 'spring', duration, spring, settle },
-        anchor: anchor && anchorRule(anchor, (_, __, w) => (carry ? w : 0)),
-        // `moving` keeps its meaning (time continues from the last painted
-        // frame) even when reduced motion drops the carried velocity
-        moving: velocity !== null,
-    })
+    const incoming: Channels =
+        velocity === null
+            ? NO_CHANNELS
+            : [
+                  pinOrigin ? 0 : v[0],
+                  pinOrigin ? 0 : v[1],
+                  pinSize ? 0 : v[2],
+                  pinSize ? 0 : v[3],
+              ]
     const max = motion.maxDuration
     if (max === null) {
         const s = sharedSpring(motion.duration, motion.bounce)
-        const settle = settleOf(s, true)
+        const settle = settleOf(s, start, to, incoming, fx, fy, anchor, true)
         if (!(settle <= SPRING_SETTLE_CAP)) {
             if (refusal) refusal.settle = settle
             return 'spring-timeout'
         }
-        return build(motion.duration, motion.delay, true, settle, s)
+        return {
+            b: start,
+            a: to,
+            seed: incoming,
+            fx,
+            fy,
+            delay: motion.delay,
+            law: {
+                kind: 'spring',
+                duration: motion.duration,
+                spring: s,
+                settle,
+            },
+            anchor: anchor && anchorRule(anchor, carried),
+            moving: velocity !== null,
+        }
     }
     // reduced motion: no overshoot, then the largest grid factor that fits,
     // first carrying the velocity, then from rest; otherwise a jump
@@ -421,13 +448,35 @@ export function createTrack(
         for (const f of REDUCED_GRID) {
             const duration = motion.duration * f
             const s = sharedSpring(duration, bounce)
-            const settle = settleOf(s, carry)
+            const settle = settleOf(
+                s,
+                start,
+                to,
+                carry ? incoming : NO_CHANNELS,
+                fx,
+                fy,
+                anchor,
+                carry
+            )
             if (motion.delay * f + settle <= max) {
                 if (!(settle <= SPRING_SETTLE_CAP)) {
                     if (refusal) refusal.settle = settle
                     return 'spring-timeout'
                 }
-                return build(duration, motion.delay * f, carry, settle, s)
+                return {
+                    b: start,
+                    a: to,
+                    seed: carry ? incoming : NO_CHANNELS,
+                    fx,
+                    fy,
+                    delay: motion.delay * f,
+                    law: { kind: 'spring', duration, spring: s, settle },
+                    anchor:
+                        anchor && anchorRule(anchor, carry ? carried : dropped),
+                    // `moving` keeps its meaning (time continues from the last
+                    // painted frame) even when the carried velocity is dropped
+                    moving: velocity !== null,
+                }
             }
         }
     }

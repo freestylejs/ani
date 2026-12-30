@@ -45,17 +45,20 @@ export function recordPlan(
     const { list, parents } = view.topology
     const { geometry, rects } = view.scratch
     // bookkeeping that does not depend on the outcome
-    list.forEach((p, i) => {
-        p.parent = parents[i]! >= 0 ? list[parents[i]!]! : null
-        if (geometry[i]) p.geometry = geometry[i]
-        p.lastBox = geometry[i]?.a ?? rects[i]!
+    for (let i = 0; i < list.length; i++) {
+        const p = list[i]!
+        const parent = parents[i]!
+        const own = geometry[i]
+        p.parent = parent >= 0 ? list[parent]! : null
+        if (own) p.geometry = own
+        p.lastBox = own?.a ?? rects[i]!
         p.changed = false
         p.keyChanged = false
         p.dependency =
             'layoutDependency' in p.options
                 ? { value: p.options.layoutDependency }
                 : null
-    })
+    }
     for (const [id, lead] of result.leads)
         ports.history.setLead(id, list[lead]!)
     if (ports.roots.sharedCount > 0)
