@@ -1,45 +1,45 @@
 {
     "motion": {
         "measured": {
-            "gzip": 16464,
-            "brotli": 15027
+            "gzip": 17268,
+            "brotli": 15767
         },
         "budget": {
-            "gzip": 16958,
-            "brotli": 15478
+            "gzip": 17787,
+            "brotli": 16241
         },
-        "approvedBy": ".changeset/perf-arrivals.md"
+        "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-browser": {
         "measured": {
-            "gzip": 23616,
-            "brotli": 21401
+            "gzip": 26129,
+            "brotli": 23537
         },
         "budget": {
-            "gzip": 24325,
-            "brotli": 22044
+            "gzip": 26913,
+            "brotli": 24244
         },
         "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-react": {
         "measured": {
-            "gzip": 18769,
-            "brotli": 17089
+            "gzip": 19587,
+            "brotli": 17829
         },
         "budget": {
-            "gzip": 19333,
-            "brotli": 17602
+            "gzip": 20175,
+            "brotli": 18364
         },
-        "approvedBy": ".changeset/perf-arrivals.md"
+        "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-react-all": {
         "measured": {
-            "gzip": 34723,
-            "brotli": 30799
+            "gzip": 37385,
+            "brotli": 33025
         },
         "budget": {
-            "gzip": 35765,
-            "brotli": 31723
+            "gzip": 38507,
+            "brotli": 34016
         },
         "approvedBy": ".changeset/perf-first-frame.md"
     },
@@ -99,44 +99,45 @@
     },
     "motion-vue": {
         "measured": {
-            "gzip": 19218,
-            "brotli": 17529
+            "gzip": 20029,
+            "brotli": 18284
         },
         "budget": {
-            "gzip": 19795,
-            "brotli": 18055
+            "gzip": 20630,
+            "brotli": 18833
         },
-        "approvedBy": ".changeset/perf-arrivals.md"
+        "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-svelte": {
         "measured": {
-            "gzip": 19362,
-            "brotli": 17653
+            "gzip": 20182,
+            "brotli": 18394
         },
         "budget": {
-            "gzip": 19943,
-            "brotli": 18183
+            "gzip": 20788,
+            "brotli": 18946
         },
-        "approvedBy": ".changeset/perf-arrivals.md"
+        "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-solid": {
         "measured": {
-            "gzip": 19495,
-            "brotli": 17757
+            "gzip": 20307,
+            "brotli": 18534
         },
         "budget": {
-            "gzip": 20080,
-            "brotli": 18290
-        }
+            "gzip": 20917,
+            "brotli": 19091
+        },
+        "approvedBy": ".changeset/perf-first-frame.md"
     },
     "motion-solid-all": {
         "measured": {
-            "gzip": 35782,
-            "brotli": 31744
+            "gzip": 38434,
+            "brotli": 33988
         },
         "budget": {
-            "gzip": 36856,
-            "brotli": 32697
+            "gzip": 39588,
+            "brotli": 35008
         },
         "approvedBy": ".changeset/perf-first-frame.md"
     },
@@ -223,12 +224,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 91955,
-            "brotli": 80770
+            "gzip": 94606,
+            "brotli": 83096
         },
         "budget": {
-            "gzip": 94714,
-            "brotli": 83194
+            "gzip": 97445,
+            "brotli": 85589
         },
         "approvedBy": ".changeset/perf-first-frame.md"
     }

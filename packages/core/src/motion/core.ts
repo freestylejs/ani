@@ -1057,14 +1057,19 @@ export class Core {
         this.runs = NO_RUNS
         this.over = 0
         this.tick()
-        for (const item of this.items) {
-            for (const lane of item.lanes) {
-                if (lane.run !== null) lane.run.cut = true
-                lane.moving = false
+        const { items } = this
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i]!
+            const { lanes, painters } = item
+            for (let j = 0; j < lanes.length; j++) {
+                const lane = lanes[j]!
+                const { run } = lane
+                if (run !== null) run.cut = true
+                if (lane.moving) lane.moving = false
             }
             item.moving = 0
-            for (const painter of item.painters) painter.release()
-            item.painters = []
+            if (__ANI_DEV__) for (const painter of painters) painter.release()
+            item.painters = NO_PAINTERS
         }
         this.movers = NO_ITEMS
         this.touched = null

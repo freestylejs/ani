@@ -130,9 +130,14 @@ const passage = (
     templates: [],
 })
 
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
+}
+
 const sameState = (a: State, b: State): boolean =>
     a.numbers.length === b.numbers.length &&
-    a.numbers.every((x, i) => x === b.numbers[i]) &&
+    sameNumbers(a.numbers, b.numbers) &&
     a.facts.every(
         (x, i) =>
             x === b.facts[i] ||
@@ -284,10 +289,13 @@ const canCopy = (): boolean => {
  */
 function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
     if (/^Apple/.test(navigator.vendor)) return frames
-    const names = Object.keys(frames[0]!)
     const lists: Record<string, unknown[]> = {}
     // each of them has every style
-    for (const name of names) lists[name] = frames.map((frame) => frame[name])
+    for (const name in frames[0]!) {
+        const list: unknown[] = []
+        for (let i = 0; i < frames.length; i++) list.push(frames[i]![name])
+        lists[name] = list
+    }
     return lists as PropertyIndexedKeyframes
 }
 
@@ -365,6 +373,18 @@ function dressed(
 const layerOf = (name: string): number =>
     ACCELERATED.test(name) ? 0 : PAINTED.test(name) ? 1 : 2
 
+/** Whether one thread draws every style of the keyframes, each of which has all of them. */
+function alike(frames: Keyframe[]): boolean {
+    let kind = -1
+    for (const name in frames[0]!) {
+        if (name === 'offset' || name === 'easing') continue
+        const at = layerOf(name)
+        if (kind >= 0 && at !== kind) return false
+        kind = at
+    }
+    return true
+}
+
 /**
  * Keyframes apart by what draws them. A browser gives an animation to its
  * other thread only when it can move all of its styles there: one width among
@@ -378,6 +398,8 @@ function layersOf(
     worn: boolean,
     bare: readonly string[]
 ): Keyframe[][] {
+    // what one thread draws stays together
+    if (!worn && alike(frames)) return [frames]
     const names = new Set<string>()
     for (const frame of frames) for (const name in frame) names.add(name)
     names.delete('offset')

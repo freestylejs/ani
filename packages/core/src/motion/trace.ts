@@ -3,7 +3,16 @@
  * it, and elsewhere as few cubics as stay within `limitOf` of it. What cannot
  * be told from numbers (styles an application draws, a color) is sampled.
  */
-import { BASIS, BE1, BE2, BU, BW, type DampingRegime } from '~/physics/regime'
+import {
+    BASIS,
+    BE1,
+    BE2,
+    BU,
+    BW,
+    type DampingRegime,
+    EXP_SPLIT,
+    SERIES,
+} from '~/physics/regime'
 import { decimal } from '~/style/decimal'
 import { camel, cssOf } from '~/style/keys'
 import { AT, DUE, ENDS, EPSILON, type Lane, RATE, TO, V0, X0 } from './lane'
@@ -87,8 +96,395 @@ export function framesOf(
     turn: boolean,
     phase = 0
 ): Keyframe[] {
-    return new Trace(item, render, index, from, until, phase).walk(turn)
+    return (
+        (render === null && !turn && item.shape.fitted
+            ? alikeOf(item, from, until)
+            : null) ??
+        new Trace(item, render, index, from, until, phase).walk(turn)
+    )
 }
+
+/**
+ * The keyframes of an item whose lanes were all let go at rest on one spring:
+ * a launch. They are at one part of their way at any time, each at its size,
+ * so what `Trace` asks of each lane is told once for all of them, by the same
+ * steps. `null` where some lane is not so, or goes where the browser does not
+ * take it.
+ */
+function alikeOf(item: Item, from: number, until: number): Keyframe[] | null {
+    const { shape, lanes } = item
+    const count = lanes.length
+    if (bounds === null || bounds.shape !== shape) bounds = boundsOf(shape)
+    const { limits } = bounds
+    let one: Lane | null = null
+    let origin = 0
+    let pass = 1
+    let zero = 0
+    let speed = 1
+    let past = 0
+    /** Whether the browser takes every number on their way. */
+    let inside = true
+    let values: number[] = []
+    /** When each lane is in its place, from now. */
+    const ends: number[] = []
+    /** How far each goes, and how far in limits of its own. */
+    const ways: number[] = []
+    const sizes: number[] = []
+    const goals: number[] = []
+    const drifts: number[] = []
+    for (let i = 0; i < count; i++) {
+        const lane = lanes[i]!
+        const { how, plan, run, block, base } = lane
+        if (!lane.moving) {
+            const x = lane.value(timeOf(lane))
+            values.push(x)
+            goals.push(x)
+            ends.push(Number.NEGATIVE_INFINITY)
+            ways.push(0)
+            sizes.push(0)
+            drifts.push(0)
+            continue
+        }
+        if (plan !== null || how === null || how.spring === null) return null
+        if (one === null) {
+            const { alpha, beta, slowRate } = how.spring
+            // one that creeps in is the sum of two
+            if (slowRate !== alpha) return null
+            one = lane
+            origin = block[base + AT]!
+            pass = block[base + RATE]!
+            zero = run!.at
+            speed = run!.pace
+            past = beta === 0 ? 0 : Math.exp((-alpha * Math.PI) / beta)
+        } else if (
+            run !== one.run ||
+            how.spring !== one.how!.spring ||
+            block[base + AT] !== origin ||
+            block[base + RATE] !== pass
+        )
+            return null
+        const x0 = block[base + X0]!
+        const to = block[base + TO]!
+        const size = Math.abs(x0) / limits[i]!
+        if (
+            x0 === 0 ||
+            block[base + V0] !== 0 ||
+            // past that a rounding shows in what is told of a limit
+            !(size + Math.abs(to) / limits[i]! < 1e6)
+        )
+            return null
+        if (
+            !freeOf(bounds, i) &&
+            (outsideOf(bounds, to + x0 * (1 - 1e-12), i) ||
+                outsideOf(bounds, to - x0 * past, i))
+        )
+            inside = false
+        values.push(lane.read(zero + from * speed))
+        goals.push(to)
+        const end = (lane.settles() - zero) / speed
+        const apart = (4 * EPSILON) / Math.min(1, speed)
+        // which of two comes first is a matter of rounding
+        for (let n = 0; n < i; n++)
+            if (ends[n] !== end && Math.abs(ends[n]! - end) < apart) return null
+        ends.push(end)
+        ways.push(x0)
+        sizes.push(size)
+        drifts.push(how.spring.alpha * x0)
+    }
+    if (one === null) return null
+    const spring = one.how!.spring!
+    const { alpha, beta } = spring
+    const clock = new Clock(zero, speed, origin, pass)
+    const frames: Keyframe[] = []
+    const length = until - from
+    let next = values.slice()
+    /** The lanes on their way. */
+    let live: number[] = []
+    let t = from
+    while (t < until - EPSILON) {
+        live = []
+        // when the first of them is there
+        let last = until
+        let widest = 0
+        let largest = 0
+        let second = 0
+        let foremost = -1
+        let loose = 0
+        let bulk = 1
+        for (let i = 0; i < count; i++) {
+            const end = ends[i]!
+            if (!(end > t + EPSILON)) continue
+            live.push(i)
+            if (end < last) last = end
+            const size = sizes[i]!
+            const way = Math.abs(ways[i]!)
+            loose = Math.max(loose, lanes[i]!.rest.position / way)
+            bulk = Math.max(bulk, 1 + Math.abs(goals[i]!) / way)
+            if (size > widest && freeOf(bounds, i)) widest = size
+            if (size > largest) {
+                second = largest
+                largest = size
+                foremost = i
+            } else if (size > second) second = size
+        }
+        // nothing moves up to the end
+        if (foremost < 0) {
+            frames.push(frameOf(shape, (t - from) / length, 'linear', values))
+            break
+        }
+        if (!(second < largest * (1 - DOUBT))) foremost = -1
+        let step = last - t
+        let since = t
+        while (t < last - EPSILON) {
+            step = Math.min(step, last - t)
+            let to = t
+            let easing: string | null = null
+            for (;;) {
+                step = strideOf(
+                    spring,
+                    clock,
+                    t,
+                    since,
+                    step,
+                    last,
+                    widest,
+                    largest,
+                    loose,
+                    bulk
+                )
+                // one that is near enough is said below 0
+                let sure = step < 0
+                if (sure) step = -step
+                to = t + step
+                const lands = to >= last - EPSILON
+                if (lands) to = last
+                const at = clock.of(to)
+                let u = swayedU
+                let w = swayedW
+                let e = swayedE
+                if (
+                    swayedAt !== at ||
+                    swayed !== spring ||
+                    !(beta * at >= SERIES && alpha * at <= EXP_SPLIT)
+                ) {
+                    spring.position(at, 0, 0)
+                    u = BASIS[BU]!
+                    w = BASIS[BW]!
+                    // the two parts of it, one after the other
+                    e = BASIS[BE1]!
+                    if (BASIS[BE2] !== 1) return null
+                }
+                const now = zero + to * speed + EPSILON
+                for (let n = 0; n < live.length; n++) {
+                    const i = live[n]!
+                    const goal = goals[i]!
+                    next[i] =
+                        lands && now >= lanes[i]!.block[lanes[i]!.base + ENDS]!
+                            ? goal
+                            : goal + (ways[i]! * u + drifts[i]! * w) * e
+                }
+                const taken =
+                    inside ||
+                    !(
+                        anyOutside(bounds, live, values) ||
+                        anyOutside(bounds, live, next)
+                    )
+                sure = sure && taken
+                if (sure && !Number.isNaN(easeIn)) {
+                    easing = cubic(easeIn, easeOut)
+                    break
+                }
+                // the lane that goes furthest tells how
+                let lead = sure ? foremost : -1
+                if (lead < 0) {
+                    let reach = 0
+                    for (let n = 0; n < live.length; n++) {
+                        const i = live[n]!
+                        const far =
+                            Math.abs(
+                                clampOf(bounds, next[i]!, i) -
+                                    clampOf(bounds, values[i]!, i)
+                            ) / limits[i]!
+                        if (far > reach) {
+                            reach = far
+                            lead = i
+                        }
+                    }
+                    if (lead < 0) return null
+                }
+                const x0 = ways[lead]!
+                const span = to - t
+                const go = next[lead]! - values[lead]!
+                const early = clock.of(since)
+                const y1 =
+                    ((early > 0 ? spring.velocity(early, x0, 0) * pass : 0) *
+                        speed *
+                        span) /
+                    (3 * go)
+                const y2 =
+                    1 -
+                    (spring.velocity(clock.of(to - BEFORE), x0, 0) *
+                        pass *
+                        speed *
+                        span) /
+                        (3 * go)
+                if (
+                    Math.abs(y1) < 50 &&
+                    Math.abs(y2) < 50 &&
+                    (sure ||
+                        holds(
+                            lanes,
+                            live,
+                            bounds,
+                            ways,
+                            goals,
+                            values,
+                            next,
+                            spring,
+                            clock,
+                            t,
+                            span,
+                            y1,
+                            y2,
+                            taken
+                        ))
+                ) {
+                    easing = cubic(y1, y2)
+                    break
+                }
+                if (step <= SHORTEST) break
+                step = Math.max(SHORTEST, step * SHRINK)
+            }
+            frames.push(
+                frameOf(shape, (t - from) / length, easing ?? 'linear', values)
+            )
+            // the speed it ends with
+            since = to - BEFORE
+            t = Math.min(last, t + step)
+            const shown = values
+            values = next
+            next = shown
+            step *= 1.6
+        }
+        t = last
+        for (let n = 0; n < live.length; n++) next[live[n]!] = values[live[n]!]!
+    }
+    frames.push(frameOf(shape, (until - from) / length, 'linear', values))
+    return frames
+}
+
+/**
+ * How near a cubic over `span` from `t` keeps to lanes that are alike: `values`
+ * at its start and `next` at its end, `y1` and `y2` its inner progresses. It is
+ * told of all of them at once; where a rounding decides, each tells for itself.
+ */
+function holds(
+    lanes: readonly Lane[],
+    live: readonly number[],
+    limits: Bounds,
+    ways: readonly number[],
+    goals: readonly number[],
+    values: readonly number[],
+    next: readonly number[],
+    spring: DampingRegime,
+    clock: Clock,
+    t: number,
+    span: number,
+    y1: number,
+    y2: number,
+    /** Whether the browser takes the numbers at both ends. */
+    taken: boolean
+): boolean {
+    const s = clock.of(t)
+    const length = span * clock.rate
+    const x = swayAt(spring, s)
+    const go = swayAt(spring, s + length) - x
+    // those that are in their place by then go there, the others with the spring
+    let wide = 0
+    let large = 0
+    let landing = 0
+    let landed = 0
+    for (let n = 0; n < live.length; n++) {
+        const i = live[n]!
+        const size = Math.abs(ways[i]!) / limits.limits[i]!
+        const free = freeOf(limits, i)
+        if (next[i] === goals[i]) {
+            if (size > landed) landed = size
+            if (free && size > landing) landing = size
+        } else {
+            if (size > large) large = size
+            if (free && size > wide) wide = size
+        }
+    }
+    const probes = probesOver(span)
+    for (let k = 0; k < probes; k++) {
+        const u = probeAt(k, probes)
+        const p = progressAt(u, y1, y2)
+        const real = swayAt(spring, s + u * length)
+        if (taken) {
+            const off = Math.abs(x + go * p - real)
+            const far = Math.abs(x - x * p - real)
+            if (off * wide > 1 + DOUBT || far * landing > 1 + DOUBT)
+                return false
+            if (off * large < 1 - DOUBT && far * landed < 1 - DOUBT) continue
+        }
+        const time = clock.zero + (t + u * span) * clock.speed
+        for (let n = 0; n < live.length; n++) {
+            const i = live[n]!
+            const start = clampOf(limits, values[i]!, i)
+            const drawn = start + (clampOf(limits, next[i]!, i) - start) * p
+            const at = lanes[i]!.read(time)
+            const miss = clampOf(limits, drawn, i) - clampOf(limits, at, i)
+            if (!(Math.abs(miss) <= limits.limits[i]!)) return false
+        }
+    }
+    return true
+}
+
+/** Whether the browser takes any number a lane may have. */
+const freeOf = ({ least }: Bounds, i: number): boolean =>
+    least === null || least[i] === Number.NEGATIVE_INFINITY
+
+const outsideOf = (limits: Bounds, x: number, i: number): boolean =>
+    clampOf(limits, x, i) !== x
+
+function anyOutside(
+    limits: Bounds,
+    live: readonly number[],
+    values: readonly number[]
+): boolean {
+    for (let n = 0; n < live.length; n++)
+        if (outsideOf(limits, values[live[n]!]!, live[n]!)) return true
+    return false
+}
+
+/** A keyframe that shows `values`. */
+function frameOf(
+    shape: Shape,
+    offset: number,
+    easing: string,
+    values: readonly number[]
+): Keyframe {
+    const { declarations } = shape
+    const near = values.slice()
+    if (bounds!.least !== null)
+        for (let i = 0; i < near.length; i++)
+            near[i] = clampOf(bounds!, near[i]!, i)
+    const frame: Keyframe = {
+        offset: Math.min(1, Math.max(0, offset)),
+        easing,
+    }
+    const texts = textsOf(declarations, near, near)
+    for (let i = 0; i < texts.length; i++)
+        frame[declarations[i]!.name] = texts[i]!
+    return frame
+}
+
+/** A number as the browser takes it: an opacity ends at 1, a width at 0. */
+const clampOf = ({ least, most }: Bounds, x: number, i: number): number =>
+    least === null || least[i] === Number.NEGATIVE_INFINITY
+        ? x
+        : Math.min(most[i]!, Math.max(least[i]!, x))
 
 const none = (count: number): number[] => {
     const out: number[] = []
@@ -546,6 +942,7 @@ class Trace {
         let since = t
         this.legs(t)
         const { live, spring, widest, largest } = this
+        const clock = new Clock(this.zero, this.speed, this.origin, this.pass)
         while (t < last - EPSILON) {
             step = Math.min(step, last - t)
             let next: number
@@ -555,11 +952,11 @@ class Trace {
                 if (widest > 0) {
                     step = strideOf(
                         spring!,
-                        this.jointly(t),
-                        (t - since) * this.speed * this.pass,
-                        this.speed * this.pass,
+                        clock,
+                        t,
+                        since,
                         step,
-                        last - EPSILON - t,
+                        last,
                         widest,
                         largest,
                         this.loose,
@@ -756,40 +1153,30 @@ let easeOut = 0
  */
 function strideOf(
     spring: DampingRegime,
-    s: number,
-    ago: number,
-    rate: number,
+    clock: Clock,
+    t: number,
+    since: number,
     step: number,
-    left: number,
+    last: number,
     widest: number,
     largest: number,
     loose: number,
     bulk: number
 ): number {
     const { alpha, beta, omega2 } = spring
-    const still = Math.exp(-alpha * s)
-    const swung = beta === 0 ? s : Math.sin(beta * s) / beta
-    const x = still * ((beta === 0 ? 1 : Math.cos(beta * s)) + alpha * swung)
-    const v = later(alpha, omega2, x, -still * omega2 * swung, ago)
+    const { rate } = clock
+    const s = clock.of(t)
+    // it mostly sets off where the last one ended
+    if (swayed !== spring || swayedAt !== s) swayTo(spring, s)
+    const x = swayedX
+    const v = later(alpha, omega2, x, swayedV, (t - since) * rate)
     const no = (1 + DOUBT) / widest
     const yes = (1 - DOUBT) / largest
-    // no derivative of it is further from the one before it than this
-    const omega = Math.sqrt(omega2)
-    const reach = beta === 0 ? Number.POSITIVE_INFINITY : (still * omega) / beta
     while (step > SHORTEST) {
         const length = step * rate
-        const e = s + length
-        const fade = Math.exp(-alpha * e)
-        const turned = beta === 0 ? e : Math.sin(beta * e) / beta
-        const y =
-            fade * ((beta === 0 ? 1 : Math.cos(beta * e)) + alpha * turned)
-        const w = later(
-            alpha,
-            omega2,
-            y,
-            -fade * omega2 * turned,
-            BEFORE * rate
-        )
+        swayTo(spring, clock.of(t + step))
+        const y = swayedX
+        const w = later(alpha, omega2, y, swayedV, BEFORE * rate)
         const go = y - x
         const c1 = (v * length) / 3
         const back = (w * length) / 3
@@ -800,14 +1187,9 @@ function strideOf(
         const probes = probesOver(step)
         const u = ((probes >> 1) + 0.5) / probes
         const r = 1 - u
-        const m = s + u * length
-        const thin = Math.exp(-alpha * m)
-        const swing = beta === 0 ? m : Math.sin(beta * m) / beta
-        const mid =
-            thin * ((beta === 0 ? 1 : Math.cos(beta * m)) + alpha * swing)
-        const now = 3 * u * r * (r * c1 + u * (go - back)) + u * u * u * go
-        const off = Math.abs(x + now - mid)
-        if (step >= left) {
+        const now = u * (3 * r * (r * c1 + u * (go - back)) + u * u * go)
+        const off = Math.abs(x + now - swayAt(spring, s + u * length))
+        if (step >= last - EPSILON - t) {
             // a lane that is over then is at its place instead
             const slip = (loose * (Math.abs(c1) + Math.abs(back))) / (go * go)
             if (
@@ -816,30 +1198,19 @@ function strideOf(
             )
                 return step
         } else if (!(off > no)) {
-            // between its ends it is off by its fourth derivative at some time
-            const d1 = -thin * omega2 * swing
-            const d2 = -omega2 * mid - 2 * alpha * d1
-            const d3 = -omega2 * d1 - 2 * alpha * d2
-            const d4 = Math.abs(omega2 * d2 + 2 * alpha * d3)
-            const wave = length * omega
-            const most =
-                (length * length * length * length * d4) / 384 +
-                (reach * wave * wave * wave * wave * wave) / 384
-            const far =
-                most < 0.999 * yes
-                    ? -1
-                    : strays(
-                          spring,
-                          s,
-                          length,
-                          probes,
-                          x,
-                          go,
-                          c1,
-                          go - back,
-                          yes,
-                          no
-                      )
+            const far = strays(
+                spring,
+                s,
+                length,
+                probes,
+                x,
+                go,
+                c1,
+                go - back,
+                yes,
+                no,
+                off < yes
+            )
             if (far === 0) return step
             if (far < 0) {
                 easeIn = c1 / go
@@ -859,6 +1230,54 @@ function strideOf(
         step = Math.max(SHORTEST, step * SHRINK)
     }
     return step
+}
+
+/** What time it is for a spring when it is `t` from now. */
+class Clock {
+    /** Its seconds in a second of now. */
+    readonly rate: number
+    constructor(
+        readonly zero: number,
+        readonly speed: number,
+        readonly origin: number,
+        readonly pass: number
+    ) {
+        this.rate = speed * pass
+    }
+
+    of(t: number): number {
+        return (this.zero + t * this.speed - this.origin) * this.pass
+    }
+}
+
+/** The spring `swayTo` was asked of last, when, and what it said. */
+let swayed: DampingRegime | null = null
+let swayedAt = 0
+let swayedX = 0
+let swayedV = 0
+/** The parts of that: a cosine, a sine over how fast it swings, and what they fade by. */
+let swayedU = 0
+let swayedW = 0
+let swayedE = 0
+
+/** Where a spring let go at rest is, `s` seconds later, and how fast. */
+function swayTo(spring: DampingRegime, s: number): void {
+    const { alpha, beta } = spring
+    const e = Math.exp(-alpha * s)
+    let u = 1
+    let w = s
+    if (beta !== 0) {
+        const turn = beta * s
+        u = Math.cos(turn)
+        w = Math.sin(turn) / beta
+    }
+    swayedU = u
+    swayedW = w
+    swayedE = e
+    swayedX = e * (u + alpha * w)
+    swayedV = -e * spring.omega2 * w
+    swayedAt = s
+    swayed = spring
 }
 
 /** The speed `v` of a spring at `x`, as it was `ago`, an instant before. */
@@ -895,13 +1314,14 @@ function strays(
     c1: number,
     c2: number,
     yes: number,
-    no: number
+    no: number,
+    /** Whether it is within `yes` in the middle, where it is no further than `no`. */
+    middle: boolean
 ): number {
     const { alpha, beta } = spring
-    let told = -1
-    // the middle first: it is most often wrong there
-    let k = probes >> 1
-    for (let left = probes; left > 0; left--) {
+    let told = middle ? -1 : 0
+    let k = (probes >> 1) + 1
+    for (let left = probes; left > 1; left--) {
         const u = (k + 0.5) / probes
         const r = 1 - u
         const at = s + u * length

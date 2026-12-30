@@ -154,6 +154,11 @@ from a module-wide `Float64Array` written by `Spring.settleTime`, its intermedia
 typed scratch used by one query at a time, and no internal call takes or returns a computed number, so the engine
 boxes at most the one result.
 
+An underdamped query is first solved by the same steps on local numbers. That is a third of the work for code a page has
+just loaded. It answers only where nothing about it is near a rounding (one clear last peak, a decay that needs no
+split, a time past the basis' series); everywhere else the search above starts over, so the answer is its to the bit.
+It still allocates no object, and boxes the few numbers its three calls hand over.
+
 `settledAt(t)` tells whether a query is settled at `t` without solving its exit, where the reading at `t` is enough: not
 while the speed is past its tolerance, and for an underdamped spring once its envelope is inside the position tolerance,
 by the next crest of its speed, the highest still to come. It answers what `t >= settleTime` answers, or `null`, where only
@@ -418,7 +423,9 @@ velocity and a status are the frame engine's to 1e-7.
   0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. A number the browser does not take (an opacity
   above 1, a width below 0) is drawn as the nearest it does. Lanes that all set off from rest on one spring draw one
   curve, each at its size, so a try is told near enough or not from the lane that shows most; what that cannot tell
-  within a rounding is held against every lane, so the curves are the same to the digit. What `render` draws, colors, lengths and custom
+  within a rounding is held against every lane, so the curves are the same to the digit. A launch, an item whose lanes
+  were all let go at rest together, is fitted in one walk for all of them; one that has a lane of another kind, or two
+  that end within a rounding of each other, takes the general walk. What `render` draws, colors, lengths and custom
   properties are sampled at 1/120 s. A jump is two keyframes at one offset.
 - An endless loop becomes one animation with `iterations: Infinity` once its keys repeat with one period, however long
   it waits. Loops of different periods on one element, and movements longer than 60 s (10 s where sampled), are drawn
