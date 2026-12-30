@@ -49,8 +49,6 @@ export class FlushSchedule {
      * renders share it without asking the group again.
      */
     #captured = false
-    /** The change of an `update` runs, which has captured by itself. */
-    #updating = false
 
     constructor(private readonly scope: ScheduledScope) {}
 
@@ -93,7 +91,7 @@ export class FlushSchedule {
     commit(sameTask = false): void {
         this.#recapture = false
         if (this.#phase === 'flush-queued') return
-        if (sameTask && !this.#owesCapture && !this.#updating) this.touch()
+        if (sameTask && !this.#owesCapture) this.touch()
         this.#phase = 'flush-queued'
         const at = this.#generation
         queueMicrotask(() => this.#run(at))
@@ -106,7 +104,8 @@ export class FlushSchedule {
      */
     update(fn: () => void): Promise<LayoutReport> {
         this.#run(this.#generation)
-        this.#updating = true
+        // it captures by itself, before anything `fn` renders
+        this.#captured = true
         try {
             const report = this.scope.live().update(fn)
             this.#settle(false)
@@ -114,7 +113,6 @@ export class FlushSchedule {
         } finally {
             // a throwing update dropped its capture
             this.#captured = false
-            this.#updating = false
         }
     }
 
