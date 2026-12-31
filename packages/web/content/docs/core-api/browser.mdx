@@ -74,7 +74,7 @@ Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api
 -   **It draws elements only.** `bind` throws for a target with no `animate`.
 -   **A clock of your own does not drive it.** The browser's time does, so a `timeScale` or a manual clock has no effect. The clock still says whether motion is reduced.
 -   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values. A style it gives only on the way, like a `clipPath`, starts from and ends at what your page's CSS gives the element.
--   **`follow` starts a browser animation on each call**, since the browser cannot aim one that runs. For a pointer or a drag, leave the engine to be chosen: a value that follows is moved by the clock, and given back to the browser when it rests.
+-   **A value that `follow` aims again and again is drawn frame by frame meanwhile**, as a hand that drags it with `set` is, since the browser cannot aim an animation that runs. It starts no animation a call: once the calls stop for 50 ms, the browser has what is left of the motion, from where it is, at the speed it has.
 -   **A value your code sets again and again is drawn frame by frame meanwhile.** That is a hand that drags it with `set`. What else moves of it goes on, and the browser has it all back as soon as the hand rests or lets go with `to`.
 
 When a motion ends, the last styles are written on the element and the animation is taken away. None stays behind.

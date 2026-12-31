@@ -171,6 +171,40 @@ describe('ani.browser', () => {
         is(e.style.transform, 'translate(100px) scale(1)')
     })
 
+    it('follows with no animation a call: a hand draws it while it is aimed, the browser the rest', () => {
+        const h = host(),
+            e = box(),
+            m = ani.value({ translateX: 0 }, { engine: h.engine })
+        m.bind(e)
+        const way = ani.spring({ duration: 0.3, bounce: 0 })
+        m.follow({ translateX: 10 }, way)
+        h.pass(8)
+        is(live(e), 1)
+        // a pointer that moves every frame
+        for (let i = 2; i <= 60; i++) {
+            m.follow({ translateX: i * 10 }, way)
+            h.pass(8)
+        }
+        // the first two at most were the browser's; the rest the hand drew
+        expect(e.runs.length).toBeLessThanOrEqual(2)
+        is(live(e), 0)
+        near(
+            Number(/translateX\(([-\d.e]+)px\)/.exec(e.style.transform)![1]),
+            m.value.translateX,
+            1e-3
+        )
+        // left alone, the browser has what is left, from where it is, at its speed
+        const given = e.runs.length
+        for (let i = 0; i < 9; i++) h.pass(8)
+        is(live(e), 1)
+        is(e.runs.length, given + 1)
+        near(drawn(e, 'transform')[0]!, m.value.translateX, 0.5)
+        h.pass(5000)
+        is(m.status, 'IDLE')
+        is(e.style.transform, 'translateX(600px)')
+        is(live(e), 0)
+    })
+
     it('samples a drawing for the frames to come, whatever turns come between', () => {
         const h = host(),
             e = box(),

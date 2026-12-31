@@ -536,8 +536,18 @@ export class Core {
         this.launch(run, true)
     }
 
-    /** Aims the lanes of the timeline it follows with anew, where that one still has every key of `goal`. */
+    /**
+     * Aims the lanes of the timeline it follows with anew, where that one still
+     * has every key of `goal`. On `ani.browser` the browser has the item back
+     * from the clock's hand (as for `set`) while it is aimed again and again,
+     * and is given what is left once it rests: no animation a call.
+     */
     private aimed(item: Item, goal: Values, way: How, only: number): boolean {
+        // a chosen engine gives a value that follows to the clock; a fixed one keeps it
+        if (this.stage !== null) {
+            if (this.chooser !== null) return false
+            this.sync()
+        }
         const run = item.chase
         if (
             run === null ||
@@ -545,8 +555,7 @@ export class Core {
             run.state !== 'PLAYING' ||
             run.place !== LISTED ||
             run.drive !== null ||
-            run.only !== only ||
-            this.stage !== null
+            run.only !== only
         )
             return false
         // one that copies another, or is copied, keeps its own course
@@ -587,7 +596,11 @@ export class Core {
             }
         }
         if (woke) this.stale = true
-        this.tick()
+        if (this.stage !== null) {
+            // as a hand's: drawn as the clock would until it is left alone
+            item.changed = 2
+            this.draw()
+        } else this.tick()
         return true
     }
 
