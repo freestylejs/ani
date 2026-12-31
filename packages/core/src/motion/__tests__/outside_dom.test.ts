@@ -456,3 +456,22 @@ describe('retargeting one item of a long list', () => {
         expect(list.status).toBe('IDLE')
     })
 })
+
+describe('the onUpdate frame as data', () => {
+    it('is no plain object: JSON works, a copy takes frame.value', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        let frame: { readonly value: unknown; readonly status: string } | null =
+            null
+        v.onUpdate((f) => {
+            frame ??= f
+        })
+        v.set({ x: 3 })
+        expect(JSON.parse(JSON.stringify(frame))).toEqual({
+            value: { x: 3 },
+            status: 'IDLE',
+        })
+        expect(structuredClone(frame)).toEqual({})
+        expect(structuredClone(frame!.value)).toEqual({ x: 3 })
+    })
+})

@@ -163,7 +163,7 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | `status` | `'PLAYING'` while anything moves, otherwise `'IDLE'`. |
 | `bind(element, render?)` | Draws an element. Returns what undoes it. `render` is needed where a key is no style. |
 | `redraw()` | Draws once more. |
-| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. `value` is made when it is read: read it during the call. |
+| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. `value` is made when it is read: read it during the call. The frame is not a plain object: a spread, `structuredClone` or `postMessage` of it is empty, so copy or send `frame.value`. `JSON.stringify(frame)` works. |
 | `dispose()`, `disposed` | Stops for good and lets go of elements and listeners. |
 
 ### Errors and lifetime

@@ -194,7 +194,7 @@ class Frame {
         this.#open = false
     }
 
-    /** A plain copy: what JSON, a spread of `frame.value` or postMessage need. */
+    /** A plain copy for `JSON.stringify`. A spread, `structuredClone` or `postMessage` of the frame is empty: they take `frame.value`. */
     toJSON(): { value: unknown; status: 'PLAYING' | 'IDLE' } {
         return { value: this.value, status: this.#status }
     }

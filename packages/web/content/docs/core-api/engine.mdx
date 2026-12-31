@@ -33,7 +33,7 @@ ball.readInto(out, 0, "velocity"); // their speeds a second
 -   `readInto(buffer, offset)` returns the offset after what it wrote, so values pack one after another into one buffer.
 -   A list writes item after item, `count * layout.stride` numbers: one buffer for an instanced draw.
 -   A color moves in OKLab and is written in sRGB. A length is written in its own unit (`layout` names it).
--   `onUpdate` makes its `value` only when it is read, so a listener that only redraws costs nothing more. Read `frame.value` during the call ([`ANI_DEV_LATE_FRAME_READ`](/en/docs/errors#ani_dev_late_frame_read)).
+-   `onUpdate` makes its `value` only when it is read, so a listener that only redraws costs nothing more. Read `frame.value` during the call ([`ANI_DEV_LATE_FRAME_READ`](/en/docs/errors#ani_dev_late_frame_read)). The frame is not a plain object: to send it from a worker, `postMessage(frame.value)`, since `postMessage(frame)` and `{ ...frame }` are empty.
 
 ### A canvas
 
