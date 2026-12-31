@@ -480,7 +480,8 @@ lost. `ani.frames` and `ani.browser` are asked nothing.
 - **Who watches.** No `onUpdate`, no `scrub`, and a clock that is `onDocumentTimeline`. The clock lends its time
   (`lend`) and takes it back (`reclaim`) when `timeScale`, `configure`, `pause` or `dispose` make it another.
 - **How long.** One sent again within 50 ms after it was drawn follows a hand. It is the clock's until it is left alone.
-- **How many.** 100 elements a frame. The one after that takes all of that frame's back before anything was baked, so
+- **How many.** 30 elements a frame, about 5 ms of work on a desktop: starting more would hold up the frame they start
+  in. The one after that takes all of that frame's back before anything was baked, so
   what starts together is drawn by one engine.
 - **What the page says.** An element with a CSS `transition` of the same style would play the landing again. Its value is
   the clock's for good. This is read in the frame, before anything is written, so no call computes a style.

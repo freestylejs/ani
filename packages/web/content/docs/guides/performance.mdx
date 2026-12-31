@@ -63,7 +63,7 @@ One list is lighter than one value per element: it is one subscription to the cl
 
 ### Let the browser draw
 
-A motion the browser draws is worked out in the frame after it starts and handed over. After that it needs no JavaScript per frame, and it goes on while the page is busy. Transforms, opacities and filters of elements [go there by themselves](/en/docs/core-api/browser#what-is-chosen), up to 100 elements a frame. `engine: ani.browser` sends everything of a value there:
+A motion the browser draws is worked out in the frame after it starts and handed over. After that it needs no JavaScript per frame, and it goes on while the page is busy. Transforms, opacities and filters of elements [go there by themselves](/en/docs/core-api/browser#what-is-chosen), up to 30 elements that start together. `engine: ani.browser` sends everything of a value there:
 
 ```ts
 import { ani } from "@freestylejs/ani-core";

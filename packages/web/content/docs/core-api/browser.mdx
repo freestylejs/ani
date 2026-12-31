@@ -23,7 +23,7 @@ A value that names no engine is given to the browser when a motion starts, where
 -   its clock runs on the page's own time: no `timeScale`, no `maxDeltaTime`, not paused, not turned by hand;
 -   the page's CSS has no `transition` of the same style on the element;
 -   it does not follow something: a value sent somewhere else again within 50 ms goes on by frames until it is left alone;
--   no more than 100 elements start in one frame. Starting more costs the page longer than their first frames do, so all of them stay with the clock.
+-   no more than 30 elements start in one frame. Starting an animation of the browser is work for the page, and more of them at once would hold up their own first frame, so all of them stay with the clock.
 
 Everything else is drawn by frames. The two hand over to each other from where the value is, at the speed it has: call `onUpdate`, `set`, `scrub` or slow the clock down on the way, and the clock has the motion from there.
 

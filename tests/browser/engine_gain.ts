@@ -19,8 +19,9 @@ import { bundleForBrowser } from './bundle.ts'
 import type { EngineName, Runs } from './engine_gain_page.ts'
 
 const ENGINES: readonly EngineName[] = ['frames', 'auto', 'browser']
-const STARTS = [1, 10, 30, 100, 300, 1000]
-const WHOLES = [1, 10, 100, 1000]
+const STARTS = [1, 10, 30, 60, 100, 1000]
+const ROWS = [10, 30, 100]
+const WHOLES = [1, 10, 30, 100]
 
 interface TraceEvent {
     readonly name: string
@@ -145,13 +146,16 @@ async function measureStarts(browser: Browser, label: string): Promise<void> {
     for (let turn = 0; turn < rounds; turn++)
         for (const engine of inTurn(turn)) {
             const page = await open(browser)
-            for (const n of STARTS) {
+            for (const [n, asRows] of [
+                ...STARTS.map((n) => [n, false] as const),
+                ...ROWS.map((n) => [n, true] as const),
+            ]) {
                 // the first is the page's own warming up
                 for (let i = 0; i < (n === 1 ? 4 : 1); i++)
-                    await run(page, 'start', engine, n)
+                    await run(page, 'start', engine, n, asRows)
                 for (let i = 0; i < 3; i++) {
-                    const now = await run(page, 'start', engine, n)
-                    keep(`${label} start ${n}`, engine, {
+                    const now = await run(page, 'start', engine, n, asRows)
+                    keep(`${label} ${asRows ? 'rows' : 'start'} ${n}`, engine, {
                         ...now,
                         total: now.call + now.first,
                     })

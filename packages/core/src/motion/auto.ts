@@ -15,10 +15,12 @@ import { ACCELERATED, BrowserStage, beforeFrame } from './native'
 import type { Shape } from './shape'
 
 /**
- * The most elements the browser is given in one frame: starting its animations
- * costs more than a few frames of so many do (`pnpm bench:engine`).
+ * The most elements the browser is given in one frame. An animation of the
+ * browser costs the page some 0.17 ms to start, a tenth of that by the clock:
+ * a hundred at once would take the whole frame they start in, and be seen
+ * (`pnpm bench:engine`).
  */
-export const CROWD = 100
+export const CROWD = 30
 /** One sent again sooner than this after it was drawn, in ms, follows a hand: each of its ways lives a frame or two. */
 const CHASE = 50
 

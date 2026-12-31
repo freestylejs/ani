@@ -78,12 +78,42 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
     }
 }
 
+/** The same elements as rows of one list, each a little after the one before. */
+async function rows(name: EngineName, n: number): Promise<Scene> {
+    const root = document.createElement('div')
+    const boxes = Array.from({ length: n }, () => {
+        const box = document.createElement('div')
+        box.style.cssText = 'width:200px;height:4px;background:#36f'
+        root.append(box)
+        return box
+    })
+    document.body.append(root)
+    const list = ani.list({ opacity: 0, translateY: 24 }, engineOf(name))
+    list.bind(boxes)
+    await nextFrame()
+    await nextFrame()
+    const shown = ani.stagger({ opacity: 1, translateY: 0 }, 0.005)
+    return {
+        go() {
+            list.to(shown, spring)
+        },
+        get over() {
+            return list.status === 'IDLE'
+        },
+        end() {
+            list.dispose()
+            root.remove()
+        },
+    }
+}
+
 /** What a start costs: the calls, the frame that draws it first, and the three after; then a frame on the way. In ms. */
 async function start(
     name: EngineName,
-    n: number
+    n: number,
+    asRows: boolean
 ): Promise<{ call: number; first: number; next: number; steady: number }> {
-    const page = await scene(name, n)
+    const page = await (asRows ? rows : scene)(name, n)
     const first = frameWork()
     const at = performance.now()
     page.go(0)
