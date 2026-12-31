@@ -201,6 +201,8 @@ class AnimationClock implements Clock {
     /** What runs after every frame (`onFrame`). */
     #after: Set<() => void> | null = null
     #afterRunning: (() => void)[] = []
+    /** Frames in a row an `onFrame` hook threw; touched only on errors. */
+    #afterStrikes: Map<() => void, number> | null = null
     /** A frame was asked for a change between frames (once until it runs). */
     #asked = false
     /** The `onFrame` hooks are running: a change now asks for the next frame. */
@@ -433,6 +435,7 @@ class AnimationClock implements Clock {
         this.#strikes.clear()
         this.#isPaused = false
         this.#after = null
+        this.#afterStrikes = null
         // in place: a tick that disposes the clock is running through one
         this.#readQueue.fill(undefined)
         this.#readRunning.fill(undefined)
@@ -448,6 +451,34 @@ class AnimationClock implements Clock {
     /** Tells one that the clock let go of it. */
     #drop(subscriber: Animatable): void {
         this.#run(() => subscriber.dropped?.())
+    }
+
+    /** Runs an `onFrame` hook; three frames in a row that throw take it off, as a subscriber. */
+    #draw(after: Set<() => void>, fn: () => void): void {
+        try {
+            fn()
+            if (this.#afterStrikes?.size) this.#afterStrikes.delete(fn)
+        } catch (error) {
+            this.#report(error)
+            this.#afterStrikes ??= new Map()
+            const failed = (this.#afterStrikes.get(fn) ?? 0) + 1
+            if (failed < QUARANTINE_AFTER) {
+                this.#afterStrikes.set(fn, failed)
+                return
+            }
+            this.#afterStrikes.delete(fn)
+            after.delete(fn)
+            const quarantined = createAniError(
+                Error,
+                'ANI_SUBSCRIBER_QUARANTINED',
+                __ANI_DEV__
+                    ? `An onFrame hook threw in ${QUARANTINE_AFTER} consecutive frames and was removed.`
+                    : '',
+                { cause: error }
+            )
+            quarantined.name = 'AniError'
+            this.#report(quarantined)
+        }
     }
 
     /** Runs `fn`, and reports what it throws. */
@@ -489,6 +520,7 @@ class AnimationClock implements Clock {
         this.#reclaim()
         return () => {
             this.#after?.delete(own)
+            this.#afterStrikes?.delete(own)
         }
     }
 
@@ -779,7 +811,8 @@ class AnimationClock implements Clock {
                     const fn = running[i]!
                     running[i] = undefined as unknown as () => void
                     // one removed by an earlier hook, or by dispose(), draws no more
-                    if (this.#after === after && after.has(fn)) this.#run(fn)
+                    if (this.#after === after && after.has(fn))
+                        this.#draw(after, fn)
                 }
                 this.#drawing = false
             }

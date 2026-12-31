@@ -61,6 +61,8 @@ For a renderer that sleeps when nothing moves, start from a [`FrameEngine`](/en/
 
 `clock.onFrame(fn)` runs `fn` once a frame, after every value on the clock moved and drew. Draw a canvas or a scene there. It never keeps the loop running by itself, and while one is given, a change made between frames (`set()`, a `to()` that jumps) asks for one frame, so it is drawn. Returns what removes it.
 
+A hook that throws is reported, as a subscriber's error, and taken off after three frames in a row that throw.
+
 A clock with an `onFrame` keeps its values to itself: they are not handed to the browser to draw, which would move them where `fn` cannot see.
 
 ### Frames from elsewhere

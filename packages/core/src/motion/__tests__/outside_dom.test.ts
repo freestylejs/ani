@@ -224,6 +224,16 @@ describe('onFrame', () => {
         clock.frame(16)
         expect(errors).toHaveLength(2)
         expect(draws).toBe(2)
+        // a third frame in a row that throws takes it off, as a subscriber
+        v.to({ x: 0 }, line(0.1))
+        clock.frame(32)
+        expect(errors).toHaveLength(4)
+        expect((errors[3] as { code: string }).code).toBe(
+            'ANI_SUBSCRIBER_QUARANTINED'
+        )
+        clock.frame(48)
+        expect(errors).toHaveLength(4)
+        expect(draws).toBe(4)
         clock.dispose()
         v.set({ x: 0 })
         expect(clock.frame(32)).toBe(false)
