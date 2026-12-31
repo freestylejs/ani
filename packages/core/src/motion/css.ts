@@ -5,7 +5,7 @@
  * browser's engine can be given it as it is.
  */
 import { decimal } from '~/style/decimal'
-import { stepsOf } from '~/style/keys'
+import { camel, formOf, stepsOf } from '~/style/keys'
 import { fail, shown } from './fault'
 import type { Declaration, Part } from './look'
 import { compile } from './look'
@@ -172,11 +172,30 @@ export function styled(shape: Shape, look: AniStyle): Shape {
     const rest = shape.keys.filter(
         (key) =>
             !used.has(key.name) &&
-            (draws === undefined || draws.includes(key.name))
+            (draws === undefined
+                ? isStyleName(key.name)
+                : draws.includes(key.name))
     )
     const own = shape.drawnAs([...compile(rest), ...declarations])
     shapes.set(signature, own)
     return own
+}
+
+/**
+ * Whether a key no text names is a style a look writes by its name: a
+ * transform function, a custom property, or a name the page's style knows.
+ * Without a page (a server, a test) every name is. One that is not (a
+ * `progress` the application reads) is left undrawn, as a render function
+ * would leave it.
+ */
+function isStyleName(name: string): boolean {
+    if (name.startsWith('--') || formOf(name).transform) return true
+    const style = (
+        globalThis as {
+            document?: { documentElement?: { style?: object } }
+        }
+    ).document?.documentElement?.style
+    return style === undefined || camel(name) in style
 }
 
 /** The lanes a part writes already, and the next seat for one that writes a lane twice. */

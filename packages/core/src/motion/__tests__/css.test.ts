@@ -93,6 +93,33 @@ describe('ani.css and ani.style', () => {
         is(e.style.opacity, '1')
     })
 
+    it('leaves undrawn a key no text names that the page has no style for', () => {
+        const page = globalThis as { document?: unknown }
+        const had = 'document' in page
+        const before = page.document
+        page.document = {
+            documentElement: { style: { opacity: '', transform: '' } },
+        }
+        try {
+            const b = bench(),
+                e = box()
+            const v = ani.value(
+                { x: 0, opacity: 0, progress: 0 },
+                { transition: line(1), clock: b.clock, engine: ani.frames }
+            )
+            v.bind(e, ani.style({ transform: ani.css`translateX(${'x'}px)` }))
+            v.to({ x: 10, opacity: 1, progress: 1 })
+            b.run(2)
+            is(e.style.transform, 'translateX(10px)')
+            is(e.style.opacity, '1')
+            expect('progress' in e.style).toBe(false)
+            expect(v.value.progress).toBe(1)
+        } finally {
+            if (had) page.document = before
+            else delete page.document
+        }
+    })
+
     it('writes one number with nothing around it as a number', () => {
         const b = bench(),
             e = box()

@@ -244,3 +244,39 @@ describe('follow keeps to its own timelines', () => {
         near(v.value.x, 10, 1e-3)
     })
 })
+
+describe('follow: what the judgement left open', () => {
+    it('aims a color in place, as it aims a number', () => {
+        const b = bench()
+        const v = ani.value(
+            { fill: ani.color('#000000') },
+            { transition: soft, clock: b.clock }
+        )
+        const runs = () => (v as unknown as { runs: unknown[] }).runs.length
+        for (let f = 0; f < 10; f++) {
+            v.follow({ fill: f % 2 === 0 ? '#ff0000' : '#ffffff' })
+            b.run(0.016, 16)
+            expect(runs()).toBe(1)
+        }
+        b.run(3)
+        expect(v.status).toBe('IDLE')
+    })
+
+    it('reads the speed of the hand while ani.instant holds it, and none at rest', () => {
+        const b = bench()
+        const v = ani.value({ x: 0 }, { transition: soft, clock: b.clock })
+        for (let i = 0; i < 5; i++) {
+            if (i > 0) b.wait(16)
+            v.follow({ x: i * 10 }, ani.instant)
+        }
+        near(v.velocity.x, 625, 1e-6)
+        const out = [0]
+        v.readInto(out, 0, 'velocity')
+        near(out[0]!, 625, 1e-6)
+        v.set({ x: 3 })
+        expect(v.velocity.x).toBe(0)
+        v.to({ x: 10 }, ani.curve({ duration: 0.1 }))
+        b.run(1)
+        expect(v.velocity.x).toBe(0)
+    })
+})

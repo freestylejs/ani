@@ -555,7 +555,12 @@ export class Core {
         for (const name in goal) {
             const key = byName.get(name)
             const to = goal[name]
-            if (key === undefined || !isNumbers(to, key.size)) return false
+            if (key === undefined) return false
+            // a text (a color) is its numbers: decoded once, kept by the key
+            if (typeof to === 'string') {
+                if (key.text === null) return false
+                item.numbers(key, to, 'follow(goal)')
+            } else if (!isNumbers(to, key.size)) return false
             for (let part = 0; part < key.size; part++)
                 if (item.lanes[key.first + part]!.run !== run) return false
         }
@@ -563,9 +568,14 @@ export class Core {
         let woke = false
         for (const name in goal) {
             const key = byName.get(name)!
+            const goalOf = goal[name]
+            const numbers =
+                typeof goalOf === 'string'
+                    ? item.numbers(key, goalOf, 'follow(goal)')
+                    : goalOf
             for (let part = 0; part < key.size; part++) {
                 const lane = item.lanes[key.first + part]!
-                const to = numberOf(goal[name], part)
+                const to = numberOf(numbers, part)
                 if (lane.moving && lane.to === to && lane.how === way) continue
                 const speed = lane.moving ? lane.velocity(at) : 0
                 lane.aim(to, way, at, item.block[lane.slot]!, speed)
@@ -1430,8 +1440,11 @@ export class Core {
             return item.record((slot) => {
                 const lane = lanes[slot]!
                 const speed = speedOf(lane)
-                // one that waits stands still, whatever it leaves with
-                return lane.how === null && !lane.run?.drive ? 0 : speed
+                // one that waits stands still, whatever it leaves with; one a
+                // hand holds has the speed of the hand, which `to()` leaves with
+                return lane.how === null && lane.run !== null && !lane.run.drive
+                    ? 0
+                    : speed
             }, true)
         }, index)
     }
@@ -1514,7 +1527,9 @@ export class Core {
                 for (let slot = 0; slot < stride; slot++) {
                     const lane = lanes[slot]!
                     out[at + slot] =
-                        lane.how === null && !lane.run?.drive
+                        lane.how === null &&
+                        lane.run !== null &&
+                        !lane.run.drive
                             ? 0
                             : speedOf(lane)
                 }
