@@ -1,7 +1,8 @@
 // What it gains that a value which names no engine is given to the browser
 // where it can be (packages/core/src/motion/auto.ts): the same motions by
 // `ani.frames`, by the choice, and by `ani.browser`, interleaved, in fresh
-// pages of a production build.
+// pages of a production build; and by Motion (the version the site uses),
+// side by side, for reference.
 //
 // - start: what a call and its first frames cost the page, in ms (wall clock).
 // - whole, loop, chase: CPU time of the main thread, from a Chromium trace.
@@ -18,7 +19,7 @@ import { type Browser, chromium, type Page, webkit } from 'playwright'
 import { bundleForBrowser } from './bundle.ts'
 import type { EngineName, Runs } from './engine_gain_page.ts'
 
-const ENGINES: readonly EngineName[] = ['frames', 'auto', 'browser']
+const ENGINES: readonly EngineName[] = ['frames', 'auto', 'browser', 'motion']
 const STARTS = [1, 10, 30, 60, 100, 1000]
 const ROWS = [10, 30, 100]
 const WHOLES = [1, 10, 30, 100]
