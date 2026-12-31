@@ -38,9 +38,12 @@ const TRANSFORMS: readonly [string, number, string][] = [
     ['skewX', 0, 'deg'],
     ['skewY', 0, 'deg'],
 ]
-const TRANSFORM = new Map(
-    TRANSFORMS.map(([name, at, unit]) => [name, { at, unit }])
-)
+let transforms: Map<string, { at: number; unit: string }> | null = null
+/** Made at the first call, so that importing the module keeps nothing. */
+const transformOf = (key: string) =>
+    (transforms ??= new Map(
+        TRANSFORMS.map(([name, at, unit]) => [name, { at, unit }])
+    )).get(key)
 
 /** The transform functions `ani.animate` writes into one transform. */
 type TransformKey =
@@ -141,7 +144,7 @@ function make(element: Target, keys: readonly string[], from: Starts): Value {
 function startOf(element: Target, key: string, from: Starts): number {
     const given = from?.[key]
     if (typeof given === 'number') return given
-    const transform = TRANSFORM.get(key)
+    const transform = transformOf(key)
     if (transform !== undefined) return transform.at
     // a style the element writes itself, or the page gives it; a transform's would be a matrix
     const written = styleOf(element.style, key)
@@ -176,7 +179,7 @@ function lookOf(touched: ReadonlySet<string>): AniStyle {
         keys.push(name)
         strings.push(`${unit})`)
     }
-    for (const key of touched) if (!TRANSFORM.has(key)) draws.push(key)
+    for (const key of touched) if (transformOf(key) === undefined) draws.push(key)
     const look = lookWith(
         keys.length > 0 ? { transform: textWith(strings, keys) } : {},
         draws

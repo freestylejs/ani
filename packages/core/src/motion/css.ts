@@ -15,8 +15,8 @@ import type { CustomName, StyleName } from './styles'
 
 declare const __ANI_DEV__: boolean
 
-const CSS = Symbol('ani.css')
-const STYLE = Symbol('ani.style')
+const CSS = /*@__PURE__*/ Symbol('ani.css')
+const STYLE = /*@__PURE__*/ Symbol('ani.style')
 
 /** Text with keys in it: `` ani.css`translateX(${'x'}px)` ``. */
 export interface Css<K extends string = string> {

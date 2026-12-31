@@ -153,7 +153,7 @@ export const REST: Rest = { position: 1e-3, speed: 1e-3 }
 
 const NO_COLORS: readonly number[] = []
 
-const UNREAD = Symbol()
+const UNREAD = /*@__PURE__*/ Symbol()
 /** The key of the one warning that a frame was read after its call. */
 const LATE_READ = {}
 
