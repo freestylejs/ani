@@ -1041,10 +1041,11 @@ class Trace {
             const next = this.turnOf(t)
             const easing = this.ownOf(t, next)
             if (!fitted) this.samples(t, next, easing === '')
-            else if (easing !== null) {
+            else if (easing === null) this.curves(t, next)
+            else {
                 this.key(t, easing || 'linear')
                 this.ends(next, a)
-            } else this.curves(t, next)
+            }
             t = next
             if (turn && t >= until - EPSILON) break
             // a step at this very instant is drawn as the jump it is

@@ -338,9 +338,9 @@ export class Item {
         let snapshot = from.snapshot
         if (snapshot === null) {
             snapshot =
-                from.shape.template !== null
-                    ? from.plainValue(from.shape.template)
-                    : from.record((slot) => from.block[slot]!)
+                from.shape.template === null
+                    ? from.record((slot) => from.block[slot]!)
+                    : from.plainValue(from.shape.template)
             from.snapshot = snapshot
         }
         return snapshot

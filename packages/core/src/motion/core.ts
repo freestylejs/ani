@@ -17,6 +17,7 @@ import {
 } from '~/loop'
 import { Aims, firstOf } from './aims'
 import { auto } from './auto'
+import { type AniStyle, isStyle, styled } from './css'
 import { fail, report, SET } from './fault'
 import { DEFAULT, type How, INSTANT, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
@@ -25,7 +26,6 @@ import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { type AniStyle, isStyle, styled } from './css'
 import { Item, itemOf, type Shape, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -414,7 +414,7 @@ export class Core {
 
     /** An instant `follow`: values put in place, with the speed a hand moved them at. */
     private hand(goal: Values, only: number): void {
-        const now = this.timed !== null ? this.timed.now() : performance.now()
+        const now = this.timed === null ? performance.now() : this.timed.now()
         const took = (now - this.handAt) / 1000
         const fresh = took > 0 && took <= HAND
         const item = this.items[only < 0 ? 0 : only]!
@@ -440,7 +440,7 @@ export class Core {
     /** Lanes a hand left: the speed they keep is the hand's only while it moved a moment ago. */
     private letGo(): void {
         const { timed } = this
-        const now = timed !== null ? timed.now() : performance.now()
+        const now = timed === null ? performance.now() : timed.now()
         const stale = (now - this.handAt) / 1000 > HAND
         this.handAt = Number.NEGATIVE_INFINITY
         if (!stale) return

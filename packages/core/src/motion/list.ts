@@ -1,6 +1,6 @@
 import { Core, type CoreOptions, unstyledError } from './core'
-import { fail, report, shown } from './fault'
 import type { AniStyle } from './css'
+import { fail, report, shown } from './fault'
 import { STRAIGHT } from './how'
 import { alike } from './lane'
 import type { Painter, Render, Target } from './look'
