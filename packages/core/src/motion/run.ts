@@ -222,6 +222,11 @@ export class Run {
         this.state = state
     }
 
+    /** Its lanes were aimed again on the way (`follow`): its length is worked out anew. */
+    remeasure(): void {
+        this.length = null
+    }
+
     /** It starts from the state its keys have now, at 0. */
     restart(written: number, pace: number): void {
         this.begin('PLAYING')

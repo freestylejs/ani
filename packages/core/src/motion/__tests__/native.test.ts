@@ -185,8 +185,8 @@ describe('ani.browser', () => {
             m.follow({ translateX: i * 10 }, way)
             h.pass(8)
         }
-        // the first two at most were the browser's; the rest the hand drew
-        expect(e.runs.length).toBeLessThanOrEqual(2)
+        // the first was the browser's; the rest the hand drew
+        is(e.runs.length, 1)
         is(live(e), 0)
         near(
             Number(/translateX\(([-\d.e]+)px\)/.exec(e.style.transform)![1]),

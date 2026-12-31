@@ -534,6 +534,9 @@ export class Core {
         if (item.chase === null) this.chasers++
         item.chase = run
         this.launch(run, true)
+        // on `ani.browser`, a call within 50 ms has it drawn by frames at once, not given a second animation
+        if (this.stage !== null && this.chooser === null && item.moving > 0)
+            item.changed = 2
     }
 
     /**
@@ -596,6 +599,8 @@ export class Core {
             }
         }
         if (woke) this.stale = true
+        // a goal further away is a longer motion: what is left of it is measured anew
+        run.remeasure()
         if (this.stage !== null) {
             // as a hand's: drawn as the clock would until it is left alone
             item.changed = 2
