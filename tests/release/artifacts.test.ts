@@ -232,7 +232,9 @@ test('esbuild keeps only what is used of `import * as ani` from the entry of its
     const used = await sizeOf(
         "import * as ani from '@freestylejs/ani-core/ani'"
     )
-    assert.ok(used < 0.7 * whole, `${used} of ${whole} bytes`)
+    // a value holds both engines, since it chooses between them; the list, the
+    // grammar, texts and keyframes are what is left out
+    assert.ok(used < 0.8 * whole, `${used} of ${whole} bytes`)
 })
 
 for (const pkg of PACKAGES) {

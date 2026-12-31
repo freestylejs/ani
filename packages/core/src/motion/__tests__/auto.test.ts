@@ -508,71 +508,134 @@ describe('by the clock or by the browser', () => {
         return seed / 2 ** 32
     }
 
-    it.each(Array.from({ length: 40 }, (_, i) => i))(
-        'a value is where it is by frames, whatever is asked of it: %i',
-        (seed) => {
-            const h = page()
-            const next = random(seed * 7919 + 1)
-            const pick = <T>(of: readonly T[]): T =>
-                of[Math.floor(next() * of.length)]!
-            const initial = { translateX: 0, scale: 1, opacity: 1 }
-            const elements = [part(), part()]
-            const both = [
-                ani.value(initial),
-                ani.value(initial, { engine: ani.frames }),
-            ] as const
-            both.forEach((value, i) => value.bind(elements[i]!))
-            let runs: readonly any[] = []
-            const undo: (() => void)[] = []
-            let given = 0
-            const same = (when: string) => {
-                const [a, b] = both.map(({ value }) => value) as [any, any]
-                for (const key in initial)
-                    near(a[key], b[key], 1e-6 * Math.max(1, Math.abs(b[key])))
-                expect(both[0].status, `${seed} ${when}`).toBe(both[1].status)
-                // and so is its picture
-                const [p, q] = elements.map((element) => [
-                    ...drawn(element, 'transform'),
-                    ...drawn(element, 'opacity'),
-                ]) as [number[], number[]]
-                p.forEach((n, i) => near(n, q[i]!, i === 0 ? 0.25 : 0.005))
-            }
-            for (let step = 0; step < 40; step++) {
-                const way = pick([line(0.3), soft, springOf({ duration: 0.2 })])
-                const goal: Partial<typeof initial> = pick([
-                    { translateX: Math.round(next() * 200) },
-                    { scale: 1 + next() },
-                    { opacity: next(), translateX: Math.round(next() * 99) },
-                ])
-                const what = next()
-                if (what < 0.45) runs = both.map((value) => value.to(goal, way))
-                else if (what < 0.55)
-                    runs = both.map((value) =>
-                        value.to(
-                            ani.sequence([
-                                goal as { translateX: number },
-                                ani.delay(0.05),
-                                initial,
-                            ])
-                        )
-                    )
-                else if (what < 0.62) for (const one of both) one.set(goal)
-                else if (what < 0.7) for (const run of runs) run.pause()
-                else if (what < 0.78) for (const run of runs) run.play()
-                else if (what < 0.83) for (const run of runs) run.seek(0.1)
-                else if (what < 0.86) for (const value of both) value.stop()
-                else if (what < 0.92)
-                    undo.push(...both.map((v) => v.onUpdate(() => undefined)))
-                else for (const one of undo.splice(0)) one()
-                same(`asked at ${step}`)
-                h.run(pick([10, 30, 60, 200, 500]))
-                same(`after ${step}`)
-                given = elements[0]!.runs.length
-            }
-            expect(given).toBeGreaterThan(0)
-            is(elements[1]!.runs.length, 0)
-            for (const value of both) value.dispose()
-            is(elements[0]!.style, elements[1]!.style)
+    it.each(
+        Array.from({ length: 40 }, (_, i) => i)
+    )('a value is where it is by frames, whatever is asked of it: %i', (seed) => {
+        const h = page()
+        const next = random(seed * 7919 + 1)
+        const pick = <T>(of: readonly T[]): T =>
+            of[Math.floor(next() * of.length)]!
+        const initial = { translateX: 0, scale: 1, opacity: 1 }
+        const elements = [part(), part()]
+        const both = [
+            ani.value(initial),
+            ani.value(initial, { engine: ani.frames }),
+        ] as const
+        both.forEach((value, i) => value.bind(elements[i]!))
+        let runs: readonly any[] = []
+        const undo: (() => void)[] = []
+        let given = 0
+        const same = (when: string) => {
+            const [a, b] = both.map(({ value }) => value) as [any, any]
+            for (const key in initial)
+                near(a[key], b[key], 1e-6 * Math.max(1, Math.abs(b[key])))
+            expect(both[0].status, `${seed} ${when}`).toBe(both[1].status)
+            // and so is its picture
+            const [p, q] = elements.map((element) => [
+                ...drawn(element, 'transform'),
+                ...drawn(element, 'opacity'),
+            ]) as [number[], number[]]
+            p.forEach((n, i) => near(n, q[i]!, i === 0 ? 0.25 : 0.005))
         }
-    )
+        for (let step = 0; step < 40; step++) {
+            const way = pick([line(0.3), soft, springOf({ duration: 0.2 })])
+            const goal: Partial<typeof initial> = pick([
+                { translateX: Math.round(next() * 200) },
+                { scale: 1 + next() },
+                { opacity: next(), translateX: Math.round(next() * 99) },
+            ])
+            const what = next()
+            if (what < 0.45) runs = both.map((value) => value.to(goal, way))
+            else if (what < 0.55)
+                runs = both.map((value) =>
+                    value.to(
+                        ani.sequence([
+                            goal as { translateX: number },
+                            ani.delay(0.05),
+                            initial,
+                        ])
+                    )
+                )
+            else if (what < 0.62) for (const one of both) one.set(goal)
+            else if (what < 0.7) for (const run of runs) run.pause()
+            else if (what < 0.78) for (const run of runs) run.play()
+            else if (what < 0.83) for (const run of runs) run.seek(0.1)
+            else if (what < 0.86) for (const value of both) value.stop()
+            else if (what < 0.92)
+                undo.push(...both.map((v) => v.onUpdate(() => undefined)))
+            else for (const one of undo.splice(0)) one()
+            same(`asked at ${step}`)
+            h.run(pick([10, 30, 60, 200, 500]))
+            same(`after ${step}`)
+            given = elements[0]!.runs.length
+        }
+        expect(given).toBeGreaterThan(0)
+        is(elements[1]!.runs.length, 0)
+        for (const value of both) value.dispose()
+        is(elements[0]!.style, elements[1]!.style)
+    })
+
+    it.each(
+        Array.from({ length: 20 }, (_, i) => i)
+    )('so is every item of a list: %i', (seed) => {
+        const h = page()
+        const next = random(seed * 104729 + 7)
+        const pick = <T>(of: readonly T[]): T =>
+            of[Math.floor(next() * of.length)]!
+        const initial = { translateX: 0, opacity: 1 }
+        const rows = [0, 1].map(() => Array.from({ length: 5 }, () => part()))
+        const both = [
+            ani.list(initial),
+            ani.list(initial, { engine: ani.frames }),
+        ] as const
+        both.forEach((list, i) => list.bind(rows[i]!))
+        let runs: readonly any[] = []
+        const same = () => {
+            const [a, b] = both.map((list) => list.value) as [any[], any[]]
+            expect(a.length).toBe(b.length)
+            a.forEach((item, i) => {
+                near(item.translateX, b[i].translateX, 1e-4)
+                near(item.opacity, b[i].opacity, 1e-6)
+                const shown = rows.map((of) => x(of[i]!)) as [number, number]
+                near(shown[0], shown[1], 0.25)
+            })
+            is(both[0].status, both[1].status)
+        }
+        for (let step = 0; step < 40; step++) {
+            const way = pick([line(0.3), soft])
+            const at = Math.floor(next() * both[0].count)
+            const to = Math.round(next() * 200)
+            const what = next()
+            if (what < 0.3)
+                runs = both.map((list) => list.to({ translateX: to }, way))
+            else if (what < 0.5)
+                runs = both.map((list) =>
+                    list.to(
+                        ani.stagger({ translateX: to, opacity: 0.5 }, 0.05),
+                        way
+                    )
+                )
+            else if (what < 0.65)
+                runs = both.map((list) =>
+                    list.at(at).to({ translateX: to }, way)
+                )
+            else if (what < 0.72)
+                for (const list of both) list.at(at).set({ opacity: 1 })
+            else if (what < 0.8) for (const run of runs) run.pause()
+            else if (what < 0.88) for (const run of runs) run.play()
+            else if (what < 0.94)
+                for (const list of both) list.resize(3 + (to % 3))
+            else for (const list of both) list.redraw()
+            same()
+            h.run(pick([10, 60, 200, 400]))
+            same()
+        }
+        expect(rows[0]!.some((row) => row.runs.length > 0)).toBe(true)
+        is(rows[1]!.filter((row) => row.runs.length > 0).length, 0)
+        for (const list of both) list.dispose()
+        is(
+            rows[0]!.map(({ style }) => style),
+            rows[1]!.map(({ style }) => style)
+        )
+    })
 })

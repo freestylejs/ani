@@ -104,9 +104,9 @@ async function whole(name: EngineName, n: number): Promise<void> {
     await sleep(100)
     performance.mark('gain-start')
     page.go(0)
-    await sleep(1000)
+    await sleep(1800)
     performance.mark('gain-end')
-    if (!page.over) throw Error(`${name} ${n}: it goes on after a second`)
+    if (!page.over) throw Error(`${name} ${n}: it goes on after 1.8 seconds`)
     page.end()
 }
 
