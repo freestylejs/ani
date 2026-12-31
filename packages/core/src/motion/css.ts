@@ -29,6 +29,8 @@ export interface Css<K extends string = string> {
 export interface AniStyle<K extends string = string> {
     readonly [STYLE]: true
     readonly styles: { readonly [name: string]: Css<K> }
+    /** Where set, only these of the keys no text names are written, as the styles of their names; the rest are not. */
+    readonly draws?: readonly string[] | undefined
 }
 
 /** `` ani.css`...` ``: a style's text, with the keys whose numbers go in it. */
@@ -48,6 +50,30 @@ export function css<const K extends string>(
         [CSS]: true as const,
         strings: Object.freeze([...strings]),
         keys: Object.freeze([...keys]),
+    })
+}
+
+/** A text with keys in it, made from its pieces (`ani.animate`). */
+export function textWith(
+    strings: readonly string[],
+    keys: readonly string[]
+): Css {
+    return Object.freeze({
+        [CSS]: true as const,
+        strings: Object.freeze([...strings]),
+        keys: Object.freeze([...keys]),
+    })
+}
+
+/** A style that writes `draws` as the styles of their names, and no key that it does not name. */
+export function lookWith(
+    styles: Readonly<Record<string, Css>>,
+    draws: readonly string[]
+): AniStyle {
+    return Object.freeze({
+        [STYLE]: true as const,
+        styles: Object.freeze({ ...styles }),
+        draws: Object.freeze([...draws]),
     })
 }
 
@@ -121,6 +147,7 @@ function signatureOf(look: AniStyle): string {
         const { strings, keys } = look.styles[name]!
         known += `${name}\u0001${strings.join('\u0002')}\u0001${keys.join('\u0002')}\u0003`
     }
+    if (look.draws !== undefined) known += `\u0004${look.draws.join('\u0002')}`
     signatures.set(look, known)
     return known
 }
@@ -141,7 +168,12 @@ export function styled(shape: Shape, look: AniStyle): Shape {
     for (const name in look.styles)
         declarations.push(declare(shape, name, look.styles[name]!, used, seats))
     // the keys no text names are written as the styles of their names
-    const rest = shape.keys.filter((key) => !used.has(key.name))
+    const { draws } = look
+    const rest = shape.keys.filter(
+        (key) =>
+            !used.has(key.name) &&
+            (draws === undefined || draws.includes(key.name))
+    )
     const own = shape.drawnAs([...compile(rest), ...declarations])
     shapes.set(signature, own)
     return own
