@@ -295,6 +295,12 @@ export async function runScript(
         await microtasks()
         loop.frame(16)
     }
+    // what the browser draws ends by a timer, and the timers of this page are real
+    for (let i = 0; i < 400 && !finished; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        await microtasks()
+        loop.frame(16)
+    }
     await microtasks()
     if (failure !== undefined) throw failure
     // a reader's own test file (the testing guide): its tests run now, with its hooks, in order
@@ -304,7 +310,7 @@ export async function runScript(
     })
     if (!finished)
         throw new Error(
-            `${fence.filePath}:${fence.codeLine}: the script did not finish in 600 frames`
+            `${fence.filePath}:${fence.codeLine}: the script did not finish in 1000 frames`
         )
 }
 

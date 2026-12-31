@@ -220,6 +220,10 @@ writeFileSync(
     `${JSON.stringify({ cpu: cpus()[0]?.model, rounds, rows, samples }, null, 1)}\n`
 )
 for (const row of rows) console.log(JSON.stringify(row))
+// how far the rounds are apart
+for (const [row, engines] of Object.entries(samples))
+    for (const [engine, { cpu }] of Object.entries(engines))
+        if (cpu) console.log(`${row} ${engine} cpu ${cpu.map(round).join(' ')}`)
 console.log(`wrote ${out}`)
 if (failures.length > 0) {
     console.error(`the browser did not draw on: ${failures.join('; ')}`)

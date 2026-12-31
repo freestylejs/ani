@@ -85,7 +85,12 @@ export class FakeAnimation {
 
     get currentTime(): number | null {
         const now = this.timeline?.currentTime
-        if (this.#start !== null && now != null)
+        // one that finished keeps its start, and stands at its end
+        if (
+            this.#start !== null &&
+            now != null &&
+            this.playState !== 'finished'
+        )
             return (now - this.#start) * this.playbackRate
         return this.#hold
     }
@@ -96,7 +101,8 @@ export class FakeAnimation {
             this.#start !== null &&
             now != null &&
             value !== null &&
-            this.playbackRate !== 0
+            this.playbackRate !== 0 &&
+            this.playState !== 'finished'
         )
             this.#start = now - value / this.playbackRate
         else {
@@ -146,7 +152,9 @@ export class FakeAnimation {
 
     finish(): void {
         this.#hold = this.playbackRate < 0 ? 0 : this.endTime
-        this.#start = null
+        const now = this.timeline?.currentTime
+        if (now != null && this.playbackRate !== 0)
+            this.#start ??= now - this.#hold / this.playbackRate
         this.#pending = false
         this.#ready.resolve(this)
         this.playState = 'finished'

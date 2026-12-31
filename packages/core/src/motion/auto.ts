@@ -163,9 +163,11 @@ const chooser: Chooser = {
         const clock = core.clock as Partial<Lender>
         if (clock.onDocumentTimeline !== true || clock.lend === undefined)
             return false
+        // one that follows a hand is asked again and again: this first
+        if (sent && !isCalm(core)) return false
         if (!hasBrowser()) return false
         const count = elementsOf(core)
-        return count > 0 && (!sent || (isCalm(core) && joins(core, count)))
+        return count > 0 && (!sent || joins(core, count))
     },
     stage(core): Stage {
         return new AutoStage(core)
