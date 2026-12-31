@@ -57,8 +57,8 @@ export interface Staging {
 
 /** Chooses who draws a value that names no engine. */
 export interface Chooser {
-    /** Whether the browser may draw what moves now. `sent`: it goes somewhere else since just now. */
-    takes(core: Core, sent: boolean): boolean
+    /** Whether the browser may draw what moves now. `sent`: it goes somewhere else since just now; `again`: it waited for room. */
+    takes(core: Core, sent: boolean, again?: boolean): boolean
     stage(core: Core): Stage
     /** The browser's time is the clock's from now on, or the core is told to `reclaim`. Returns when the clock last drew, in ms of the page. */
     lend(core: Core): number
@@ -1036,14 +1036,37 @@ export class Core {
      * timeline was just sent somewhere; else one the clock has stays with it.
      */
     private choose(sent: boolean): void {
-        const { chooser, stage, items } = this
+        const { chooser, stage } = this
         if (chooser === null || (stage === null && !sent)) return
         if (!this.busy || !chooser.takes(this, sent)) return this.quit()
         if (stage !== null) return
-        this.own ??= chooser.stage(this)
+        this.toStage()
+    }
+
+    /** What the clock has of a motion goes to the browser, which had no room for it when it started. */
+    offer(): void {
+        const { chooser } = this
+        if (
+            chooser === null ||
+            this.stage !== null ||
+            this.disposed ||
+            !this.busy ||
+            !chooser.takes(this, false, true)
+        )
+            return
+        this.open()
+        this.toStage()
+        this.tick()
+        this.draw()
+        this.paint()
+    }
+
+    private toStage(): void {
+        const { chooser, items } = this
+        this.own ??= chooser!.stage(this)
         this.stage = this.own
         for (const item of items) item.changed = item.moving > 0 ? 1 : 0
-        const last = chooser.lend(this)
+        const last = chooser!.lend(this)
         // it goes on from the frame that drew it last
         if (this.ticking && this.drew && this.runs.some((run) => run.at > 0))
             this.origin ??= last

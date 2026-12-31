@@ -381,7 +381,7 @@ describe('a value that names no engine', () => {
         is([live(element), clocked()], [0, false])
     })
 
-    it('gives the browser no more than it starts in time, and keeps together what starts together', () => {
+    it('gives the browser no more than it starts in time, and the rest in the frames after', () => {
         const h = page()
         const start = (count: number) =>
             Array.from({ length: count }, () => {
@@ -396,12 +396,20 @@ describe('a value that names no engine', () => {
         is(clocked(), false)
         h.run(10)
         const many = start(CROWD + 50)
-        expect(many.every((element) => live(element) === 0)).toBe(true)
-        is(ani.clock.size, CROWD + 50)
+        // the first that fit are the browser's, the others start with the clock
+        is(ani.clock.size, 50)
+        const asked = () => many.filter((element) => element.runs.length > 0)
+        h.frame()
+        expect(asked().length).toBeLessThanOrEqual(2 * CROWD)
+        // and are given to it in the frames after, as many a frame, from where they are
+        h.run(20)
+        is(many.filter((element) => live(element) === 1).length, CROWD + 50)
+        is(clocked(), false)
         h.run(100)
-        near(x(many[0]!), 10, 1)
-        near(x(many[CROWD + 49]!), x(many[0]!), 1e-9)
-        // the next frame has room again
+        near(x(many[0]!), 12, 1.5)
+        near(x(many[CROWD + 49]!), x(many[0]!), 1.5)
+        // a frame with room takes one at once
+        h.run(20)
         const next = start(1)
         is(live(next[0]!), 1)
 

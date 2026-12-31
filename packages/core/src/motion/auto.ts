@@ -18,7 +18,10 @@ import type { Shape } from './shape'
  * The most elements the browser is given in one frame. An animation of the
  * browser costs the page some 0.17 ms to start, a tenth of that by the clock:
  * a hundred at once would take the whole frame they start in, and be seen
- * (`pnpm bench:engine`).
+ * (`pnpm bench:engine`). What does not fit starts with the clock, and is given
+ * to the browser in the frames after, as many a frame, from where it is: a
+ * motion the browser draws costs the page less in all, and a busy page does
+ * not hold it up.
  */
 export const CROWD = 30
 /** One sent again sooner than this after it was drawn, in ms, follows a hand: each of its ways lives a frame or two. */
@@ -36,27 +39,41 @@ type Lender = Clock & {
 /** What was given to the browser since the last frame, and how many elements that is. */
 const crowd = new Set<Core>()
 let crowded = 0
-/** It was too much: until the next frame the clock has everything. */
+/** It was too much: until the next frame what is sent starts with the clock. */
 let full = false
+/** What started with the clock for want of room, in the order it came: offered again at the next frame. */
+let later: Set<Core> | null = null
 
 function uncrowd(): void {
     crowd.clear()
     crowded = 0
     full = false
+    const waiting = later
+    later = null
+    // the first to wait are the first to go, as many as there is room for
+    if (waiting !== null) for (const core of waiting) core.offer()
 }
 
-/** Whether there is room for `count` more elements in this frame. When there is none, all of them stay together. */
+/** Whether there is room for `count` more elements in this frame. One with none waits for the next. */
 function joins(core: Core, count: number): boolean {
     if (crowd.has(core)) return true
-    if (crowd.size === 0) beforeFrame(uncrowd)
-    crowd.add(core)
-    crowded += count
-    if (crowded <= CROWD) return true
+    if (crowd.size === 0 && later === null) beforeFrame(uncrowd)
+    if (crowded + count <= CROWD) {
+        crowd.add(core)
+        crowded += count
+        return true
+    }
     full = true
-    const others = [...crowd]
-    crowd.clear()
-    for (const one of others) if (one !== core) one.reclaim()
+    wait(core)
     return false
+}
+
+function wait(core: Core): void {
+    if (later === null) {
+        later = new Set()
+        if (crowd.size === 0) beforeFrame(uncrowd)
+    }
+    later.add(core)
 }
 
 /** Whether the browser's time is there, and has what it takes to be given a motion. */
@@ -167,13 +184,12 @@ class AutoStage extends BrowserStage {
 }
 
 const chooser: Chooser = {
-    takes(core, sent) {
-        if (
-            full ||
-            core.pinned ||
-            core.listeners.length > 0 ||
-            core.read !== undefined
-        )
+    takes(core, sent, again = false) {
+        if (full && (sent || again)) {
+            if (elementsOf(core) > 0) wait(core)
+            return false
+        }
+        if (core.pinned || core.listeners.length > 0 || core.read !== undefined)
             return false
         const clock = core.clock as Partial<Lender>
         if (clock.onDocumentTimeline !== true || clock.lend === undefined)
@@ -184,7 +200,7 @@ const chooser: Chooser = {
         if (sent && !isCalm(core)) return false
         if (!hasBrowser()) return false
         const count = elementsOf(core)
-        return count > 0 && (!sent || joins(core, count))
+        return count > 0 && ((!sent && !again) || joins(core, count))
     },
     stage(core): Stage {
         return new AutoStage(core)

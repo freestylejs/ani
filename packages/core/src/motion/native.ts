@@ -467,8 +467,10 @@ let before: (() => void) | null = null
 function frame(time: number): void {
     const stages = waiting!
     waiting = null
-    before?.()
+    // taken first: what runs may ask for the frame after this one
+    const run = before
     before = null
+    run?.()
     // what the page says is read before anything is written
     const unfit = stages.filter(
         (stage) => stage.core.stage === stage && !stage.fits()
