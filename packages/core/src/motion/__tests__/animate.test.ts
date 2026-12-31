@@ -5,8 +5,11 @@ import { type Box, box, code, drawn, host, is, line, live, near } from './kit'
 
 const XHTML = 'http://www.w3.org/1999/xhtml'
 /** An element of the page. */
-const part = (): Box =>
-    Object.assign(box(), { ownerDocument: document, namespaceURI: XHTML })
+const part = (): Box & Element =>
+    Object.assign(box(), {
+        ownerDocument: document,
+        namespaceURI: XHTML,
+    }) as unknown as Box & Element
 
 /** A page whose frames the clock and the browser both keep. */
 function page() {
@@ -230,8 +233,8 @@ describe('ani.animate, called again on an element', () => {
 
 describe('ani.animate keys', () => {
     it('turns away x and y, which are no styles, naming the ones that are', () => {
+        // the types let x by: it is the style of an SVG shape's place
         const message = code(
-            // @ts-expect-error x is no style
             () => ani.animate(box() as unknown as Element, { x: 100 }),
             'ANI_INVALID_OPTIONS'
         )

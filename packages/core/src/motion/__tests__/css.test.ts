@@ -149,15 +149,11 @@ describe('ani.css and ani.style', () => {
 
     it('turns away a key the value does not have, a key of several numbers, and a style that is not one', () => {
         const v = ani.value({ x: 0, p: [0, 0] })
-        code(
-            () =>
-                // @ts-expect-error z is no key of this value
-                v.bind(
-                    box(),
-                    ani.style({ transform: ani.css`translateX(${'z'}px)` })
-                ),
-            'ANI_INVALID_OPTIONS'
-        )
+        const other = ani.style({ transform: ani.css`translateX(${'z'}px)` })
+        code(() => {
+            // @ts-expect-error z is no key of this value
+            v.bind(box(), other)
+        }, 'ANI_INVALID_OPTIONS')
         code(
             () =>
                 v.bind(
@@ -166,13 +162,15 @@ describe('ani.css and ani.style', () => {
                 ),
             'ANI_INVALID_OPTIONS'
         )
-        code(
+        // a name that is no style is the types' to turn away
+        const typed = () =>
             // @ts-expect-error not a style
-            () =>
-                ani.style({ notAStyle: ani.css`${'x'}` }) &&
-                ani.style({ left: 'x' }),
-            'ANI_INVALID_OPTIONS'
-        )
+            ani.style({ notAStyle: ani.css`${'x'}` })
+        expect(typeof typed).toBe('function')
+        code(() => {
+            // @ts-expect-error a style is written from ani.css, not from text
+            ani.style({ left: 'x' })
+        }, 'ANI_INVALID_OPTIONS')
     })
 
     it('draws every item of a list, items that start alike sharing their texts', () => {

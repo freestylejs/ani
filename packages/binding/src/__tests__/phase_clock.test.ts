@@ -45,6 +45,7 @@ function fakeClock(options?: {
             return options?.startDelta ?? 0
         },
         configure: () => undefined,
+        onFrame: () => () => undefined,
         pause: () => undefined,
         resume: () => undefined,
         dispose: () => undefined,
