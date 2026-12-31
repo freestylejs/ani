@@ -188,6 +188,12 @@ export type Clock = AnimationClockInterface & {
     dispose(): void
 }
 
+/** @private Internal: what draws by the document's time while a clock's is the same. */
+export interface Guest {
+    /** The clock's time is another from now on: it has to draw again. */
+    reclaim(): void
+}
+
 /**
  * A clock that measures time: what a time origin needs (`now()` to stamp it,
  * `startDelta()` for its first update). Every Ani clock is one; a bare

@@ -141,7 +141,7 @@ export function GroupShowcase() {
 
         const list = ani.list(REST, {
             count: tiles.length,
-            ...(engine === 'waapi' && { engine: ani.browser }),
+            engine: engine === 'waapi' ? ani.browser : ani.frames,
         })
         list.bind(tiles)
         let run: Playback | undefined

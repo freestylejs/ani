@@ -16,6 +16,7 @@ import {
     type TimedClock,
 } from '~/loop'
 import { Aims, firstOf } from './aims'
+import { auto } from './auto'
 import { fail, report, SET } from './fault'
 import { DEFAULT, type How, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
@@ -32,15 +33,27 @@ export type Status = 'IDLE' | 'PLAYING'
 export type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number }
 
 declare const ENGINE: unique symbol
-/** Who draws: `ani.browser`. A value, so an app that never names one ships none. */
+/** Who draws: `ani.browser` or `ani.frames`. Without one, it is chosen for each motion. */
 export interface Engine {
     readonly [ENGINE]: true
 }
 
 /** What an `Engine` is. */
 export interface Staging {
-    /** Draws `core` from now on. */
+    /** Draws `core` from now on; `null`: the clock does. */
+    stage(core: Core): Stage | null
+    /** Who chooses between the clock and the browser, motion by motion; `null`: nobody. */
+    readonly chooser: Chooser | null
+}
+
+/** Chooses who draws a value that names no engine. */
+export interface Chooser {
+    /** Whether the browser may draw what moves now. `sent`: it goes somewhere else since just now. */
+    takes(core: Core, sent: boolean): boolean
     stage(core: Core): Stage
+    /** The browser's time is the clock's from now on, or the core is told to `reclaim`. Returns when the clock last drew, in ms of the page. */
+    lend(core: Core): number
+    unlend(core: Core): void
 }
 
 /** An engine at work on one value: it draws the items that move, the core those that do not. */
@@ -121,7 +134,16 @@ export class Core {
     /** Whether the clock runs it. */
     private ticking = false
     /** The engine at work, when it is not the clock. */
-    readonly stage: Stage | null
+    stage: Stage | null
+    /** Chooses the engine, where the application named none. */
+    readonly chooser: Chooser | null
+    /** The browser's engine, once it was chosen. */
+    private own: Stage | null = null
+    /** When it was last sent somewhere, in whole ms of the page, and whether it was drawn since. */
+    sent = 0
+    shown = false
+    /** The clock draws it for good. */
+    pinned = false
 
     /** The clock, when it measures time. */
     private readonly timed: TimedClock | null
@@ -147,7 +169,7 @@ export class Core {
     private arrived: Run[] = NO_RUNS
     /** Timelines someone waits for. */
     private awaited: Set<Run> | null = null
-    protected listeners: readonly Listener[] = []
+    listeners: readonly Listener[] = []
     /** Told when anything was sent another way, or put in place. */
     heard: (() => void) | null = null
     private telling = false
@@ -167,7 +189,9 @@ export class Core {
         this.reducedMotion = reducedMotion ?? 'jump'
         this.tolerance = tolerance as typeof this.tolerance
         assertOptions(options, this.reducedMotion)
-        this.stage = (engine as Staging | undefined)?.stage(this) ?? null
+        const { chooser, stage } = (engine ?? auto) as unknown as Staging
+        this.chooser = chooser
+        this.stage = stage(this)
         this.grow(count)
     }
 
@@ -546,6 +570,8 @@ export class Core {
                     item.numbers(item.key(name, SET), own[name], SET)
         }
         this.open()
+        // a hand puts it there: it is as quick as the clock
+        if (this.chooser !== null) this.quit()
         let lost = this.stage !== null
         for (let i = from; i < until; i++) {
             const own = (each === null ? values : each[i - from]) as Values
@@ -604,6 +630,64 @@ export class Core {
         if (this.arrived.length === 0 && !this.stale) return
         this.tell()
         this.paint(!this.busy)
+        if (this.chooser !== null && !this.busy) this.leaveStage()
+    }
+
+    /* ───────────── who draws ───────────── */
+
+    /**
+     * Chooses between the clock and the browser for what moves now. `sent`: a
+     * timeline was just sent somewhere; else one the clock has stays with it.
+     */
+    private choose(sent: boolean): void {
+        const { chooser, stage, items } = this
+        if (chooser === null || (stage === null && !sent)) return
+        if (!this.busy || !chooser.takes(this, sent)) return this.quit()
+        if (stage !== null) return
+        this.own ??= chooser.stage(this)
+        this.stage = this.own
+        for (const item of items) item.changed = item.moving > 0 ? 1 : 0
+        const last = chooser.lend(this)
+        // it goes on from the frame that drew it last
+        if (this.ticking && this.runs.some((run) => run.at > 0))
+            this.origin ??= last
+    }
+
+    /** The browser, chosen for the last motion, has nothing of it any more. */
+    private leaveStage(): void {
+        this.stage = null
+        this.chooser!.unlend(this)
+    }
+
+    /** The clock has back what the browser was given, as it is now. */
+    private quit(): void {
+        const { stage } = this
+        if (stage === null) return
+        for (const item of this.items) {
+            if (item.lead !== null) continue
+            stage.land(item)
+            this.touch(item)
+        }
+        stage.rest()
+        this.leaveStage()
+        this.tick()
+    }
+
+    /** The same at any time, and drawn at once. */
+    reclaim(): void {
+        if (this.chooser === null || this.stage === null) return
+        this.open()
+        this.quit()
+        this.paint(false)
+    }
+
+    /** What is drawn, or by what, changed under a motion on its way. */
+    private review(sent: boolean): void {
+        const { chooser, stage } = this
+        if (chooser === null || !this.busy) return
+        this.choose(sent)
+        this.tick()
+        if (stage !== null && this.stage === null) this.paint(false)
     }
 
     /** Before lanes go other ways: every item has its own numbers, as they are now. */
@@ -633,6 +717,7 @@ export class Core {
             this.over * 2 > this.runs.length
         )
             this.prune()
+        this.choose(run !== undefined)
         this.tick()
         this.draw()
         this.paint()
@@ -698,6 +783,7 @@ export class Core {
     update(seconds: number): void {
         const { origin } = this
         this.origin = null
+        this.shown = true
         this.advance(origin === null ? seconds : this.timed!.startDelta(origin))
         this.tick()
     }
@@ -899,6 +985,8 @@ export class Core {
         // a registration of its own: the same function may be given twice
         const own: Listener = (frame) => listener(frame)
         this.listeners = [...this.listeners, own]
+        // it is told every frame
+        this.reclaim()
         return () => {
             this.listeners = this.listeners.filter((one) => one !== own)
         }
@@ -972,7 +1060,11 @@ export class Core {
         const item = this.items[index]
         const unstyled = render === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
-        if (this.stage !== null && !('animate' in target))
+        if (
+            this.stage !== null &&
+            this.chooser === null &&
+            !('animate' in target)
+        )
             fail(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
@@ -992,9 +1084,12 @@ export class Core {
         item.painters =
             painters.length === 0 ? [painter] : [...painters, painter]
         this.show(item.lead ?? item)
-        if (this.stage === null) return
-        item.changed = 1
-        this.draw()
+        // one that came while it moves; a list finds out when it is sent somewhere next
+        if (this.stage !== null || this.one) this.review(this.stage === null)
+        if (this.stage !== null) {
+            item.changed = 1
+            this.draw()
+        }
     }
 
     unbind(painter: Painter): void {
@@ -1004,13 +1099,15 @@ export class Core {
         if (this.stage !== null) {
             this.sync()
             this.show(item.lead ?? item)
-            this.stage.land(item.lead ?? item)
+            this.stage?.land(item.lead ?? item)
             item.changed = 1
         }
         item.painters =
             item.painters.length === 1
                 ? NO_PAINTERS
                 : item.painters.filter((one) => one !== painter)
+        // nobody may see it any more
+        this.review(false)
         this.draw()
         painter.release()
     }
@@ -1034,6 +1131,8 @@ export class Core {
             // no value changed: whoever compares them by identity finds the same
             from.snapshot = snapshot
         }
+        // it may be drawn by a function now
+        this.review(false)
         this.draw()
         this.paint(false)
     }
@@ -1049,6 +1148,7 @@ export class Core {
                     stage.land(item)
                 }
         stage?.rest()
+        if (this.chooser !== null && stage !== null) this.leaveStage()
         this.tell()
         this.disposed = true
         for (const run of this.runs) run.end('disposed')

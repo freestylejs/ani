@@ -140,7 +140,7 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `transition` | `Transition` | `ani.spring()` | How it moves where a motion does not say. |
-| `engine` | `Engine` | every frame of the clock | `ani.browser` lets [the browser draw](/en/docs/core-api/browser). |
+| `engine` | `Engine` | chosen for each motion | `ani.browser` lets [the browser draw](/en/docs/core-api/browser), `ani.frames` every frame of the clock. |
 | `reducedMotion` | `'jump' \| 'ignore' \| { maxDuration }` | `'jump'` | What a motion does while the user [prefers reduced motion](/en/docs/guides/reduced-motion). |
 | `tolerance` | `{ position?, speed? }`, or one a key | `0.001` each | When a spring counts as settled, in the key's units. |
 | `clock` | `Clock` | `ani.clock` | What moves time on. See [clock](/en/docs/core-api/clock). |

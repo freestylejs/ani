@@ -13,8 +13,9 @@ Units, everywhere in Ani: **durations, delays and intervals are seconds; timesta
 Core computes numbers over time and draws them on the elements it is given. It knows nothing about layout boxes or
 pointers. The only DOM it touches is the style of a bound element and the reduced-motion and visibility sources it is
 given.
-- There are two engines: the frame clock, and the document timeline (`ani.browser`, §6.5). The caller chooses; core
-  never hands a motion from one to the other. Both read the same lanes, so a program does not change with its engine.
+- There are two engines: the frame clock (`ani.frames`), and the document timeline (`ani.browser`, §6.5). The caller
+  names one, or core chooses, motion by motion (§6.8). Both read the same lanes, so a program does not change with its
+  engine.
 - Developer warnings are measured facts (§9). A guess is never printed.
 
 ### 1.2 Entries (C-1.2)
@@ -44,7 +45,7 @@ on the clock, the closed forms and settling of §3 and the grids of §7, and not
 Importing a module runs nothing a bundler must keep. A module-level binding is a literal, numeric arithmetic, or a
 construction or call annotated `/*@__PURE__*/` (a typed scratch array, the shared registry and clock, a frozen
 default, a table built by a function); there is no module-level loop, static class initializer or property read. So
-a consumer bundles only what it reaches: `ani.value` alone carries no engine of the browser and no list. The annotations change no runtime value. Gate: `bench/size/size.test.ts` bundles a bare
+a consumer bundles only what it reaches: `ani.value` alone carries no list. It carries both engines, since it chooses between them (§6.8). The annotations change no runtime value. Gate: `bench/size/size.test.ts` bundles a bare
 import of every production entry of core, gesture and the framework bindings with every module taken as having side
 effects, and fails on anything beyond numeric constants; the size entries `adapter-*` and `gesture-kinematics` hold
 the resulting bundles.
@@ -468,6 +469,28 @@ when to say it, and how an element arrives and leaves.
 and timelines of version 2 drew (`recorded.json`, values to 1e-9), a list with its items as values of their own, and the
 browser's drawing with the frame clock's. `tests/browser/cases/motion.ts` holds and compares real pictures, and
 `motion_bindings.ts` does with every binding and both engines. `bench/size` measures the `motion*` entries.
+
+### 6.8 The choice between the engines (C-6.8, experimental)
+A value that names no engine is offered to the browser each time a timeline is sent, moved or played (`motion/auto.ts`).
+The rule is one: the browser has what it draws at least as well as the clock, and nothing the application can ask for is
+lost. `ani.frames` and `ani.browser` are asked nothing.
+- **What moves.** Every lane that moves belongs to a declaration of `ACCELERATED`: `transform`, `opacity`, `filter`,
+  `backdropFilter`. One width among them and the clock has all of the value, so its keys stay on one time.
+- **What it moves.** HTML elements of this document, shown by their keys. A `render` may read what no engine sees.
+- **Who watches.** No `onUpdate`, no `scrub`, and a clock that is `onDocumentTimeline`. The clock lends its time
+  (`lend`) and takes it back (`reclaim`) when `timeScale`, `configure`, `pause` or `dispose` make it another.
+- **How long.** One sent again within 50 ms after it was drawn follows a hand. It is the clock's until it is left alone.
+- **How many.** 100 elements a frame. The one after that takes all of that frame's back before anything was baked, so
+  what starts together is drawn by one engine.
+- **What the page says.** An element with a CSS `transition` of the same style would play the landing again. Its value is
+  the clock's for good. This is read in the frame, before anything is written, so no call computes a style.
+
+The stage is `BrowserStage` with one difference: its elements wear what does not move, so only what moves is animated.
+Handing over is `sync`, then the other engine from there: to the browser at the last frame's instant, to the clock with
+the numbers written inline in the same task as the animations are taken away. At rest a value has no stage, so `set` on
+one costs what it did. Evidence: `motion/__tests__/auto.test.ts` asks a value and its twin on `ani.frames` the same
+random things and holds them to 1e-6 at every step; `cases/motion.ts` M7 looks at the pictures; `pnpm bench:engine`
+measures what is gained.
 
 ## 7. The grids of what is written (C-7.1)
 A number is rounded to its kind's grid before it is compared with the last one written, so a value that moves less than

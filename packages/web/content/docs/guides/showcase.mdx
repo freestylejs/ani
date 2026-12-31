@@ -43,14 +43,14 @@ const somewhere = () => ({
   rotate: Math.random() * 80 - 40,
 });
 
-function play(engine?: typeof ani.browser) {
+function play(engine: typeof ani.browser) {
   const list = ani.list(HOME, { engine });
   list.bind(tiles);
   list.set(somewhere);
   return { list, timeline: list.to(gather) };
 }
 
-const byFrames = play();
+const byFrames = play(ani.frames);
 byFrames.timeline.pause(); // and .play() to go on
 byFrames.list.dispose();
 

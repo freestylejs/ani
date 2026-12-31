@@ -1,4 +1,5 @@
 import type { AnimationClockInterface } from '~/loop'
+import type { ClockEngine } from './auto'
 import type { Engine, ReducedMotion, Status } from './core'
 import type { EachMotion, Motion } from './grammar'
 import type { Transition } from './how'
@@ -45,13 +46,18 @@ export interface Tolerance {
     readonly speed?: number
 }
 
-/** What draws: an engine, or `undefined` for the clock. It decides whether a value can be scrubbed. */
+/** What draws: an engine, or `undefined` where nobody says. It decides whether a value can be scrubbed. */
 export type On = Engine | undefined
 
 export interface Options<G, E extends On = On> {
     /** How it moves where a motion does not say. */
     readonly transition?: Transition | undefined
-    /** `ani.browser`: the browser draws. Without it, every frame of the clock does. */
+    /**
+     * What draws it: `ani.browser`, or `ani.frames` for every frame of the
+     * clock. Without one, the browser draws each motion of elements that is
+     * only transforms, opacities and filters, where nothing asks for its
+     * frames, and the clock draws the rest.
+     */
     readonly engine?: E | undefined
     /** What happens to a playing under `prefers-reduced-motion`. @default 'jump' */
     readonly reducedMotion?: ReducedMotion | undefined
@@ -199,11 +205,11 @@ export interface AniList<G> extends AniBrowserList<G, Timeline> {
 }
 
 /** The value an engine draws: one the browser does has no `scrub`. */
-export type ValueOn<E, G> = [E] extends [undefined]
+export type ValueOn<E, G> = [E] extends [ClockEngine | undefined]
     ? AniValue<G>
     : AniBrowserValue<G>
 /** The list an engine draws: one the browser does has no `scrub`. */
-export type ListOn<E, G> = [E] extends [undefined]
+export type ListOn<E, G> = [E] extends [ClockEngine | undefined]
     ? AniList<G>
     : AniBrowserList<G>
 

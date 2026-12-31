@@ -69,6 +69,8 @@ export class Shape {
     readonly fitted: boolean
     /** A key no style is written from, unless a function says how. */
     readonly unstyled: Key | undefined
+    /** For each of its numbers, whether it moves only what the browser has a thread for, once it was asked. */
+    light: readonly boolean[] | null = null
     private last: Look | null = null
     /** The numbers of an item whose lanes rest, once there was one. */
     resting: readonly number[] | null = null

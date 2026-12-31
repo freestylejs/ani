@@ -38,7 +38,7 @@ const shuttle = (track: number) =>
     )
 
 // 1. Every frame, by JavaScript (main thread)
-const frames = useAni(START)
+const frames = useAni(START, { engine: ani.frames })
 // 2. The same definition, by the browser (compositor thread)
 const native = useAni(START, { engine: ani.browser })
 
@@ -59,7 +59,7 @@ export function PerformanceDemo() {
     const track = useRef<HTMLDivElement>(null)
 
     // 1. Every frame, by JavaScript (main thread)
-    const frames = useAni(START)
+    const frames = useAni(START, { engine: ani.frames })
     // 2. The same definition, by the browser (compositor thread)
     const native = useAni(START, { engine: ani.browser })
 

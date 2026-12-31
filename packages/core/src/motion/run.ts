@@ -178,11 +178,11 @@ export class Run {
     /** Its time follows a progress from 0 to 1 in place of the clock, until `pause()` or `play()`. */
     scrub(progress: () => number): this {
         const { core } = this
-        if (core.stage !== null)
+        if (core.stage !== null && core.chooser === null)
             fail(
                 'ANI_INVALID_OPTIONS',
                 __ANI_DEV__
-                    ? '`scrub` follows an input every frame: it needs the frame engine.'
+                    ? '`scrub` follows an input every frame: it needs the frames of the clock.'
                     : ''
             )
         if (this.duration === Number.POSITIVE_INFINITY)

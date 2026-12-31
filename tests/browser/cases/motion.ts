@@ -7,8 +7,10 @@ import { ani, type Engine, type Playback } from '@freestylejs/ani-core'
 import { createContainer, expectClose, expectEqual, frames } from './assert'
 
 const ENGINES: [string, { engine?: Engine }][] = [
-    ['frame', {}],
+    ['frame', { engine: ani.frames }],
     ['browser', { engine: ani.browser }],
+    // whichever fits: here the browser
+    ['auto', {}],
 ]
 const linear = ani.curve({ duration: 0.6, ease: 'linear' })
 const soft = ani.spring({ duration: 0.4, bounce: 0.3 })
@@ -138,7 +140,7 @@ export async function M2(): Promise<string> {
         expectEqual(took > 560 && took < 1500, true, `${name} took ${took} ms`)
         value.dispose()
     }
-    return 'both engines'
+    return 'every engine'
 }
 
 /** Loops, one that waits its turn, and a staggered list: held anywhere, the picture is the value. */
@@ -175,7 +177,7 @@ export async function M3(): Promise<string> {
             one.play()
             all.play()
         }
-        if (options.engine) {
+        if (options.engine !== ani.frames) {
             await frames(3)
             for (const item of [element, ...boxes]) {
                 const endless = item
@@ -199,8 +201,13 @@ export async function M3(): Promise<string> {
 
 /** The page is busy for 300 ms: the browser's animation is not, and the value knows. */
 export async function M4(): Promise<string> {
+    const moved = [await busy({ engine: ani.browser }), await busy({})]
+    return `${moved.join(', ')} ms`
+}
+
+async function busy(options: { engine?: Engine }): Promise<string> {
     const element = box()
-    const value = ani.value({ translateX: 0 }, { engine: ani.browser })
+    const value = ani.value({ translateX: 0 }, options)
     value.bind(element)
     const line = value.to({ translateX: 100 }, linear)
     await sleep(80)
@@ -213,7 +220,7 @@ export async function M4(): Promise<string> {
     expectEqual(moved > 290, true, `the animation moved ${moved} ms`)
     await heldSame(line, value, element, 'after the block')
     value.dispose()
-    return `${moved.toFixed(0)} ms`
+    return moved.toFixed(0)
 }
 
 /** Scrubbed by a number of the page, then let go. */
@@ -300,4 +307,106 @@ export async function M6(): Promise<string> {
         listwise += performance.now() - between
     }
     return `7 holds of 6 rows; 24 keyframes are read in ${(rowwise / 2).toFixed(0)} µs one by one, ${(listwise / 2).toFixed(0)} µs a list a style`
+}
+
+const playing = (element: Element): number =>
+    element
+        .getAnimations()
+        .filter(
+            (one) =>
+                !(one instanceof CSSTransition) && one.playState === 'running'
+        ).length
+
+/** A value that names no engine: the browser has it where it can, and the clock as soon as it cannot. */
+export async function M7(): Promise<string> {
+    const long = ani.curve({ duration: 1.2, ease: 'linear' })
+    const jumps: string[] = []
+    /** Asks for something on its way, and holds the picture against the one before. */
+    const handed = async (
+        name: string,
+        ask: (value: any, element: HTMLElement) => (() => void) | void,
+        back = 0
+    ) => {
+        const element = box()
+        const value = ani.value({ translateX: 0, opacity: 1, width: 40 })
+        value.bind(element)
+        const line = value.to({ translateX: 240 }, long)
+        await sleep(200)
+        expectEqual(playing(element), 1, `${name}: the browser has it`)
+        expectEqual(ani.clock.size, 0, `${name}: no frame is asked for`)
+        const before = seen(element).translateX
+        const undo = ask(value, element)
+        const after = seen(element).translateX
+        // it goes on from the picture the browser showed: 0.2 px in a millisecond
+        expectClose(after, before, 8, `${name}: no jump`)
+        jumps.push(`${name} ${(after - before).toFixed(1)}`)
+        await frames(2)
+        expectEqual(playing(element), back, `${name}: who has it now`)
+        await sleep(100)
+        const at = seen(element).translateX
+        expectEqual(at > after + 5, true, `${name}: it goes on, ${at}`)
+        undo?.()
+        expectEqual(await line.finished, 'ended', name)
+        await frames(2)
+        same({ translateX: 240 }, element, `${name}: the end`)
+        expectEqual(element.getAnimations().length, 0, `${name}: left behind`)
+        value.dispose()
+    }
+    await handed('onUpdate', (value) => value.onUpdate(() => undefined))
+    await handed('set', (value) => value.set({ opacity: 0.5 }))
+    await handed('timeScale', () => {
+        ani.clock.timeScale = 2
+        return () => {
+            ani.clock.timeScale = 1
+        }
+    })
+    await handed('width', (value) => void value.to({ width: 90 }, long))
+    await handed('opacity', (value) => void value.to({ opacity: 0 }, long), 1)
+
+    // a page that moves the same style by itself would play the end again
+    const slow = box()
+    slow.style.transition = 'all 0.2s'
+    const value = ani.value({ translateX: 0 })
+    value.bind(slow)
+    const line = value.to({ translateX: 100 }, soft)
+    await sleep(100)
+    expectEqual(playing(slow), 0, 'left to the clock')
+    await line.finished
+    await sleep(300)
+    expectEqual(seen(slow).translateX, 100, 'and there')
+    value.dispose()
+
+    // under a pointer it is the clock's, and the browser has the last of it
+    const chased = box()
+    const follows = ani.value({ translateX: 0 })
+    follows.bind(chased)
+    for (let i = 1; i <= 12; i++) {
+        follows.to({ translateX: i * 20 }, soft)
+        await frames(1)
+    }
+    expectEqual(playing(chased), 0, 'it follows by frames')
+    await sleep(80)
+    const speed = follows.velocity.translateX
+    follows.to({ translateX: 0 }, soft)
+    expectClose(follows.velocity.translateX, speed, 400, 'as fast as it was')
+    await frames(2)
+    expectEqual(playing(chased), 1, 'and then the browser has it')
+    follows.dispose()
+
+    // more than it starts in time, all of them by the clock
+    const many = Array.from({ length: 140 }, () => {
+        const element = box()
+        const one = ani.value({ translateX: 0 })
+        one.bind(element)
+        one.to({ translateX: 50 }, soft)
+        return { element, one }
+    })
+    await frames(2)
+    expectEqual(
+        many.filter(({ element }) => playing(element) > 0).length,
+        0,
+        'a crowd stays together'
+    )
+    for (const { one } of many) one.dispose()
+    return jumps.join(', ')
 }

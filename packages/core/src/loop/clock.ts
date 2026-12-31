@@ -19,6 +19,7 @@ import type {
     Clock,
     ClockTimingOptions,
     CreateClockOptions,
+    Guest,
     ReducedMotionSource,
     TimedClock,
 } from './types'
@@ -30,6 +31,7 @@ export type {
     Clock,
     ClockTimingOptions,
     CreateClockOptions,
+    Guest,
     ReducedMotionSource,
     TimedClock,
     VisibilitySource,
@@ -86,6 +88,8 @@ class AnimationClock implements Clock {
     // Never reset, so a re-entrant tick only ever makes it differ.
     #removals = 0
 
+    // Who draws by the document's time in place of this clock's.
+    #guests: Set<Guest> | null = null
     #isPaused = false
     readonly #time: TimeBase
     readonly #options: CreateClockOptions
@@ -124,6 +128,7 @@ class AnimationClock implements Clock {
      */
     public configure(timing: ClockTimingOptions): void {
         this.#time.configure(timing)
+        this.#reclaim()
     }
 
     /**
@@ -158,6 +163,7 @@ class AnimationClock implements Clock {
 
     public set timeScale(value: number) {
         this.#time.scale = value
+        this.#reclaim()
     }
 
     public get paused(): boolean {
@@ -177,11 +183,34 @@ class AnimationClock implements Clock {
     public pause(): void {
         if (this.#isPaused) return
         this.#isPaused = true
+        this.#reclaim()
         // A running tick holds no pending frame and skips re-arming itself.
         if (this.#ticking) return
         this.#cancelPending()
         this.#armed = false
         this.#visibility.detach()
+    }
+
+    /** @private Internal: `guest` draws by the document's time, until it is told that this clock's is another. */
+    lend(guest: Guest): void {
+        this.#guests ??= new Set()
+        this.#guests.add(guest)
+    }
+
+    unlend(guest: Guest): void {
+        this.#guests?.delete(guest)
+    }
+
+    /** @private Internal: the timestamp of the last frame. */
+    get lastFrame(): number {
+        return this.#time.frame
+    }
+
+    #reclaim(always = false): void {
+        const guests = this.#guests
+        if (guests === null || guests.size === 0) return
+        if (!always && this.onDocumentTimeline) return
+        for (const guest of [...guests]) this.#run(() => guest.reclaim())
     }
 
     public resume(): void {
@@ -269,6 +298,8 @@ class AnimationClock implements Clock {
      * Stops the frame loop and drops every subscriber and queued read.
      */
     public dispose(): void {
+        // it lets go of them too, where they are now
+        this.#reclaim(true)
         const dropped = [...this.#subscribers]
         this.#subscribers.clear()
         this.#removals++

@@ -185,8 +185,12 @@ const until = async (done: () => boolean, name: string): Promise<void> => {
 /** Each framework opens a card with each engine, is stopped on the way, and closes it. */
 export async function MB1(): Promise<string> {
     for (const [framework, make] of Object.entries(FRAMEWORKS))
-        for (const engine of [undefined, ani.browser]) {
-            const name = `${framework}, ${engine ? 'browser' : 'frame'}`
+        for (const [by, engine] of [
+            ['auto', undefined],
+            ['frame', ani.frames],
+            ['browser', ani.browser],
+        ] as const) {
+            const name = `${framework}, ${by}`
             const page = make(engine === undefined ? {} : { engine })
             const { card, element } = page
             await frames(2)
@@ -224,7 +228,7 @@ function page() {
 
 /** Rows that come later take the way of the others, in either engine. */
 export async function MB2(): Promise<string> {
-    for (const engine of [undefined, ani.browser]) {
+    for (const engine of [undefined, ani.frames, ani.browser]) {
         const view = page()
         let list!: AniBrowserList<typeof closed>
         function Rows({ count }: { count: number }) {

@@ -63,7 +63,7 @@ One list is lighter than one value per element: it is one subscription to the cl
 
 ### Let the browser draw
 
-With `engine: ani.browser`, a motion is worked out in the frame after it starts and handed to the browser. After that it needs no JavaScript per frame, and it goes on while the page is busy.
+A motion the browser draws is worked out in the frame after it starts and handed over. After that it needs no JavaScript per frame, and it goes on while the page is busy. Transforms, opacities and filters of elements [go there by themselves](/en/docs/core-api/browser#what-is-chosen), up to 100 elements a frame. `engine: ani.browser` sends everything of a value there:
 
 ```ts
 import { ani } from "@freestylejs/ani-core";
@@ -78,7 +78,7 @@ spinner.bind(document.createElement("div"));
 spinner.to(ani.loop(turn));
 ```
 
-| Good for `ani.browser` | Better by frames |
+| Good for the browser | Better by frames |
 | :--- | :--- |
 | Entrances, hovers, endless loops | Values that follow a finger or a scroll |
 | Motion while a page loads or renders | Values sent somewhere else many times a second |
@@ -92,11 +92,10 @@ What a `render` function draws, colors, lengths and custom properties are sample
 
 | What you use | gzip |
 | :--- | :--- |
-| `ani.value` | 16 KB |
-| `ani.value` and `ani.browser` | 23.6 KB |
-| `useAni` of React, core included | 18.2 KB |
+| `ani.value`, with both engines | 26.2 KB |
+| `useAni` of React, core included | 28.6 KB |
 
-esbuild on its own (also as `tsup` or a plain script uses it) keeps a name like `ani` whole. There, import the same names from the entry that has nothing else, and the rest of the code stays as it is: one `ani.value` with a spring goes from 33 KB to 18 KB.
+esbuild on its own (also as `tsup` or a plain script uses it) keeps a name like `ani` whole. There, import the same names from the entry that has nothing else, and the rest of the code stays as it is: one `ani.value` with a spring goes from 37 KB to 29 KB.
 
 ```ts
 import * as ani from "@freestylejs/ani-core/ani";
