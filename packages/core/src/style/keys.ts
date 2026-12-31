@@ -90,12 +90,22 @@ export const stepsOf = (key: string): number =>
 const GRIDS = /*@__PURE__*/ new Map<string, number>()
 
 /** What a render function gave, as CSS has it: the number of a length is in px. */
+// the last key asked and its grid: a render gives the same few names every frame
+let lastKey = ''
+let lastSteps = 0
+
 export function cssOf(key: string, value: string | number): string | number {
     if (typeof value !== 'number') return value
-    let steps = GRIDS.get(key)
-    if (steps === undefined) {
-        steps = gridOf(camel(key))
-        GRIDS.set(key, steps)
+    let steps: number | undefined
+    if (key === lastKey) steps = lastSteps
+    else {
+        steps = GRIDS.get(key)
+        if (steps === undefined) {
+            steps = gridOf(camel(key))
+            GRIDS.set(key, steps)
+        }
+        lastKey = key
+        lastSteps = steps
     }
     if (steps === STEPS_PX) return `${value}px`
     return steps === 1 ? Math.round(value) : value

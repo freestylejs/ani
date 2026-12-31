@@ -72,6 +72,8 @@ export class Shape {
     /** For each of its numbers, whether it moves only what the browser has a thread for, once it was asked. */
     light: readonly boolean[] | null = null
     private last: Look | null = null
+    /** Every key at 0, in order: a plain value's snapshot is a copy of it (one hidden class), then its numbers. */
+    readonly template: Record<string, number> | null
     /** The numbers of an item whose lanes rest, once there was one. */
     resting: readonly number[] | null = null
 
@@ -104,6 +106,12 @@ export class Shape {
         this.byName = new Map(this.keys.map((key) => [key.name, key]))
         this.count = count
         this.plain = plain
+        let template: Record<string, number> | null = null
+        if (plain) {
+            template = {}
+            for (const key of this.keys) template[key.name] = 0
+        }
+        this.template = template
         this.declarations = compile(this.keys)
         this.unstyled = this.keys.find(
             (key) => !key.single && key.text === null
@@ -292,8 +300,27 @@ export class Item {
     /** Its values, as they are now. */
     get value(): Values {
         const from = this.lead ?? this
-        from.snapshot ??= from.record((slot) => from.block[slot]!)
-        return from.snapshot
+        let snapshot = from.snapshot
+        if (snapshot === null) {
+            snapshot =
+                from.shape.template !== null
+                    ? from.plainValue(from.shape.template)
+                    : from.record((slot) => from.block[slot]!)
+            from.snapshot = snapshot
+        }
+        return snapshot
+    }
+
+    /** `record` of its values for a shape whose every key is one number, without a function per slot. */
+    private plainValue(template: Record<string, number>): Values {
+        const out: Record<string, number> = { ...template }
+        const { keys } = this.shape
+        const { block } = this
+        for (let k = 0; k < keys.length; k++) {
+            const key = keys[k]!
+            out[key.name] = block[key.first]!
+        }
+        return Object.freeze(out) as unknown as Values
     }
 
     key(name: string, what: string): Key {
