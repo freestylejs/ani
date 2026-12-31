@@ -261,6 +261,77 @@ describe('ani.browser', () => {
         )
     })
 
+    it('a hand on one row leaves the others as they would be, and starts them itself when it must', () => {
+        const way = ani.spring({ duration: 0.3, bounce: 0 })
+        const x = (e: ReturnType<typeof box>) =>
+            Number(/translateX\(([-\d.e]+)px\)/.exec(e.style.transform)?.[1])
+        const h = host()
+        const rows = () => {
+            const els = [box(), box()],
+                l = ani.list({ translateX: 0 }, { count: 2, engine: h.engine })
+            l.bind(els)
+            return { els, l }
+        }
+        // a row over within the first frame's lag is not brought back by it
+        {
+            const { els, l } = rows()
+            l.at(0).follow({ translateX: 100 }, way)
+            l.at(1).to({ translateX: 100 }, curve({ duration: 0.01 }))
+            h.step(1000 / 60)
+            h.pass(100)
+            l.at(1).to({ translateX: 0 }, curve({ duration: 0.01 }))
+            h.pass(5000)
+            is(
+                els.map((e) => e.style.transform),
+                ['translateX(100px)', 'translateX(0px)']
+            )
+            is(els.map(live), [0, 0])
+        }
+        // a stage that rests before its first frame keeps what a hand took
+        {
+            const { els, l } = rows()
+            l.at(1).to({ translateX: 50 }, way)
+            h.pass(100)
+            l.at(0).follow({ translateX: 100 }, way)
+            l.at(1).to({ translateX: 0 }, way)
+            for (let i = 0; i < 3; i++) h.step(1000 / 60)
+            is(els[0]!.runs.length, 0)
+            h.pass(5000)
+        }
+        // a motion sent right after a follow is the browser's at once
+        {
+            const e = box(),
+                m = ani.value({ translateX: 0 }, { engine: h.engine })
+            m.bind(e)
+            m.follow({ translateX: 100 }, way)
+            m.to({ translateX: 50 }, way)
+            h.step(1000 / 60)
+            is(live(e), 1)
+            h.pass(5000)
+        }
+        // a follow that starts while another row waits for the browser is drawn at once
+        {
+            const { els, l } = rows()
+            l.at(1).to({ translateX: 100 }, way)
+            h.step(1000 / 60)
+            const seen: number[] = []
+            for (let i = 1; i <= 3; i++) {
+                l.at(0).follow({ translateX: 100 * i }, way)
+                h.step(1000 / 60)
+                seen.push(x(els[0]!))
+            }
+            expect(seen[0]!).toBeGreaterThan(0)
+            for (let i = 1; i < 3; i++)
+                expect(seen[i]!).toBeGreaterThan(seen[i - 1]!)
+            near(seen[2]!, l.at(0).value.translateX, 1e-3)
+            h.pass(5000)
+            is(
+                els.map((e) => e.style.transform),
+                ['translateX(300px)', 'translateX(100px)']
+            )
+        }
+    })
+
     it('samples a drawing for the frames to come, whatever turns come between', () => {
         const h = host(),
             e = box(),

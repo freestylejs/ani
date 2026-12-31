@@ -514,6 +514,8 @@ export class BrowserStage implements Stage {
     private seen = 0
     /** Its time in its first frame, until the browser says when that was. */
     private held = 0
+    /** When its first frame was, in ms of the page, while the browser has not said. */
+    private played = 0
     /** The animations of its first frame, which the browser gives one start. */
     private timers: Animation[] | null = null
     /** When the motion that waits for its first frame was asked for. */
@@ -526,6 +528,8 @@ export class BrowserStage implements Stage {
     private readonly hands = new Map<Item, number>()
     /** Items a hand took (`follow`) that no frame has drawn yet: the next one draws them by hand. */
     private readonly taken = new Set<Item>()
+    /** Animations it cancelled, which nothing may start again. */
+    private readonly dropped = new WeakSet<Animation>()
 
     constructor(core: Core) {
         this.core = core
@@ -608,8 +612,11 @@ export class BrowserStage implements Stage {
         core.sync()
         if (core.runs.length === 0) return
         const fresh = this.zero === null && this.timers === null
-        // the browser has not said yet when the others started
-        if (this.zero === null && !fresh) return this.queue()
+        // the browser has not said yet when the others started: a hand does not wait for it
+        if (this.zero === null && !fresh) {
+            if (!this.startNow()) return this.queue()
+            core.sync()
+        }
         core.sort()
         core.shown = true
         // work after a call does not eat its motion: a first frame advances by one at most
@@ -686,7 +693,7 @@ export class BrowserStage implements Stage {
             this.held = held / 1000
             if (held > 0) core.sync()
             this.begin(started, ends, held, time)
-        } else if (fresh) this.play(started, ends, held)
+        } else if (fresh) this.play(started, ends, held, time)
         else
             for (const animation of started)
                 animation.startTime = this.zero! + this.seen * 1000
@@ -703,7 +710,7 @@ export class BrowserStage implements Stage {
     private inHand(item: Item, time: number): boolean {
         const { hands } = this
         // taken: by hand from its first frame, however late that comes
-        if (this.taken.delete(item) && item.moving > 0) {
+        if (this.taken.delete(item) && item.changed === 2 && item.moving > 0) {
             hands.set(item, time)
             this.leave(item)
             item.changed = 0
@@ -737,6 +744,28 @@ export class BrowserStage implements Stage {
         this.taken.add(item)
     }
 
+    /**
+     * Where a hand has an item while the browser has not said when the first
+     * frame's animations started: they start when that frame was, said now.
+     */
+    private startNow(): boolean {
+        const { core, timers } = this
+        if (
+            timers === null ||
+            (this.taken.size === 0 &&
+                this.hands.size === 0 &&
+                !core.items.some(
+                    (item) => item.changed === 2 && item.moving > 0
+                ))
+        )
+            return false
+        this.zero = this.played - this.held * 1000
+        for (const animation of timers)
+            if (animation.playState !== 'idle') animation.startTime = this.zero
+        this.timers = null
+        return true
+    }
+
     /** The first frame, where a hand draws: what was baked starts at `time - held`, said at once. */
     private begin(
         started: readonly Animation[],
@@ -749,6 +778,8 @@ export class BrowserStage implements Stage {
         this.zero = time - held
         for (let i = 0; i < started.length; i++) {
             const animation = started[i]!
+            // one landed meanwhile (it ended within `held`) stays cancelled
+            if (this.dropped.has(animation)) continue
             // one that is over by now would start again
             if (held >= ends[i]!) {
                 animation.currentTime = held
@@ -761,8 +792,10 @@ export class BrowserStage implements Stage {
     private play(
         started: readonly Animation[],
         ends: readonly number[],
-        held: number
+        held: number,
+        time: number
     ): void {
+        this.played = time
         this.asked = null
         const timers: Animation[] = []
         for (let i = 0; i < started.length; i++) {
@@ -819,7 +852,10 @@ export class BrowserStage implements Stage {
         const { drawn } = item
         if (drawn === null) return
         item.drawn = null
-        for (const animation of drawn) animation.cancel()
+        for (const animation of drawn) {
+            animation.cancel()
+            this.dropped.add(animation)
+        }
     }
 
     land(item: Item): void {
@@ -840,7 +876,6 @@ export class BrowserStage implements Stage {
 
     rest(): void {
         clearTimeout(this.alarm)
-        this.taken.clear()
         this.zero = null
         this.timers = null
         this.asked = null

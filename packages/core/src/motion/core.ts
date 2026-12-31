@@ -606,11 +606,12 @@ export class Core {
         if (woke) this.stale = true
         // a goal further away is a longer motion: what is left of it is measured anew
         run.remeasure()
-        if (this.stage !== null) {
+        if (this.stage === null) this.tick()
+        else {
             // as a hand's: drawn as the clock would until it is left alone
             item.changed = 2
             this.draw()
-        } else this.tick()
+        }
         return true
     }
 
