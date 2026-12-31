@@ -309,6 +309,29 @@ describe('ani.browser', () => {
             is(live(e), 1)
             h.pass(5000)
         }
+        // with no hand drawing, what waits for the browser's start goes on waiting for it
+        {
+            const els = [box(), box()],
+                l = ani.list(
+                    { translateX: 0, translateY: 0 },
+                    { count: 2, engine: h.engine }
+                )
+            l.bind(els)
+            l.at(0).to({ translateY: 100 }, way)
+            l.at(0).set({ translateX: 5 })
+            h.step(1000 / 60)
+            l.at(1).to({ translateY: 100 }, way)
+            h.step(1000 / 60)
+            is(els[1]!.runs.length, 0)
+            h.pass(5000)
+            is(
+                els.map((e) => e.style.transform),
+                [
+                    'translateX(5px) translateY(100px)',
+                    'translateX(0px) translateY(100px)',
+                ]
+            )
+        }
         // a follow that starts while another row waits for the browser is drawn at once
         {
             const { els, l } = rows()

@@ -614,7 +614,7 @@ export class BrowserStage implements Stage {
         const fresh = this.zero === null && this.timers === null
         // the browser has not said yet when the others started: a hand does not wait for it
         if (this.zero === null && !fresh) {
-            if (!this.startNow()) return this.queue()
+            if (!this.startNow(time)) return this.queue()
             core.sync()
         }
         core.sort()
@@ -748,15 +748,11 @@ export class BrowserStage implements Stage {
      * Where a hand has an item while the browser has not said when the first
      * frame's animations started: they start when that frame was, said now.
      */
-    private startNow(): boolean {
+    private startNow(time: number): boolean {
         const { core, timers } = this
         if (
             timers === null ||
-            (this.taken.size === 0 &&
-                this.hands.size === 0 &&
-                !core.items.some(
-                    (item) => item.changed === 2 && item.moving > 0
-                ))
+            !core.items.some((item) => this.drawsByHand(item, time))
         )
             return false
         this.zero = this.played - this.held * 1000
@@ -764,6 +760,15 @@ export class BrowserStage implements Stage {
             if (animation.playState !== 'idle') animation.startTime = this.zero
         this.timers = null
         return true
+    }
+
+    /** Whether this frame draws the item by hand: `inHand` without its changes. */
+    private drawsByHand(item: Item, time: number): boolean {
+        if (item.moving === 0) return false
+        if (this.taken.has(item)) return item.changed === 2
+        const last = this.hands.get(item)
+        if (last === undefined || time - last > REST) return false
+        return item.changed ? item.changed === 2 : item.drawn === null
     }
 
     /** The first frame, where a hand draws: what was baked starts at `time - held`, said at once. */
