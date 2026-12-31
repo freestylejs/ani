@@ -5,6 +5,7 @@ import type { AniStyle } from './css'
 import type { EachMotion, Motion } from './grammar'
 import type { FollowTransition, Transition } from './how'
 import type { Target } from './look'
+import type { Layout, NumberBuffer } from './reads'
 import type { RunResult, TimelineStatus } from './run'
 import type { AniText } from './shape'
 import type { Drawable, OnlyStyles, Style } from './styles'
@@ -140,10 +141,36 @@ interface Scrubbable<G> {
     scrub(motion: Goal<G>, progress: () => number): Timeline
 }
 
+/** The keys of `G` that are one number. */
+type NumberKey<G> = Extract<
+    { [K in keyof G]: G[K] extends number ? K : never }[keyof G],
+    string
+>
+
+/** Reads with no object made: for a canvas, a shader, a worker. */
+interface Readable {
+    /**
+     * Every number, item after item, as `layout` says, written at `offset`
+     * of `out` (a `Float32Array`, a `Float64Array` or an array): colors in
+     * sRGB 0..1 then alpha. `'velocity'`: speeds a second. Returns the
+     * offset after the last number.
+     */
+    readInto(
+        out: NumberBuffer,
+        offset?: number,
+        what?: 'value' | 'velocity'
+    ): number
+    /** How one item's numbers sit in what `readInto` writes. */
+    readonly layout: Layout
+}
+
 /** A value the browser draws, from `ani.value` with `engine: ani.browser`. No input can scrub it. */
 export interface AniBrowserValue<G, T = Playback>
     extends Live<Readonly<G>>,
-        Movable<G, T> {
+        Movable<G, T>,
+        Readable {
+    /** One key that is one number, as it is now: nothing is made to read it. */
+    get(key: NumberKey<G>): number
     /** The speed of each key, per second. */
     readonly velocity: Required<Speed<G>>
     /** Draws on an element as the function says. Returns what undoes it. */
@@ -170,7 +197,11 @@ type Drawers<V, S> = {
 }
 
 /** Values the browser draws, from `ani.list` with `engine: ani.browser`. No input can scrub them. */
-export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
+export interface AniBrowserList<G, T = Playback>
+    extends Live<Rows<G>>,
+        Readable {
+    /** One key that is one number of one item, as it is now: nothing is made to read it. */
+    get(index: number, key: NumberKey<G>): number
     readonly velocity: readonly Required<Speed<G>>[]
     readonly count: number
     to(

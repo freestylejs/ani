@@ -1,5 +1,12 @@
 import type { DampingRegime } from '~/physics/regime'
-import { regimeOf } from '~/physics/regime'
+import {
+    QUERY,
+    QUERY_POSITION,
+    QUERY_SPEED,
+    QUERY_V0,
+    QUERY_X0,
+    regimeOf,
+} from '~/physics/regime'
 import { MAX_DURATION, MIN_DURATION } from '~/physics/spring'
 import { BezierTimingFunction } from '~/timing/bezier'
 import { DURATION, fail, report, shown } from './fault'
@@ -26,6 +33,26 @@ export interface Transition {
     readonly type: 'spring' | 'curve'
     /** The seconds a step that moves this way takes up. */
     readonly duration: number
+    /**
+     * Where a motion this way from `from` to `to`, leaving at `velocity` a
+     * second (a spring's; a curve leaves at rest), is `t` seconds in: the
+     * same numbers a value computes, with nothing stored and nothing made.
+     * Past `endsAt`, a value reads `to`.
+     */
+    at(t: number, from: number, to: number, velocity?: number): number
+    /** Its speed a second at `t`. */
+    velocityAt(t: number, from: number, to: number, velocity?: number): number
+    /**
+     * When it ends: a curve after `duration`; a spring once it stays within
+     * `tolerance` (default 0.001 of place and of speed), as a value decides.
+     * `Infinity` for a spring that never does in 1e4 seconds.
+     */
+    endsAt(
+        from: number,
+        to: number,
+        velocity?: number,
+        tolerance?: { readonly position?: number; readonly speed?: number }
+    ): number
 }
 
 /** A spring: `ani.spring`. `follow` takes one. */
@@ -73,6 +100,48 @@ export class How {
         this.ease = ease
         this.css = css
         Object.freeze(this)
+    }
+
+    at(t: number, from: number, to: number, velocity = 0): number {
+        const { spring } = this
+        if (spring === null) {
+            if (t >= this.duration) return to
+            return (
+                from + (to - from) * this.ease!(t > 0 ? t / this.duration : 0)
+            )
+        }
+        const x0 = from - to
+        return t > 0 ? to + spring.position(t, x0, velocity) : from
+    }
+
+    velocityAt(t: number, from: number, to: number, velocity = 0): number {
+        const { spring } = this
+        if (spring !== null)
+            return t > 0 ? spring.velocity(t, from - to, velocity) : velocity
+        const { duration } = this
+        if (t >= duration || duration === 0) return 0
+        // as a value measures a curve's speed
+        const a = Math.max(0, t - 1e-5)
+        const b = Math.min(duration, t + 1e-5)
+        const ease = this.ease!
+        return (
+            ((to - from) * (ease(b / duration) - ease(a / duration))) / (b - a)
+        )
+    }
+
+    endsAt(
+        from: number,
+        to: number,
+        velocity = 0,
+        tolerance?: { readonly position?: number; readonly speed?: number }
+    ): number {
+        const { spring } = this
+        if (spring === null) return this.duration
+        QUERY[QUERY_X0] = from - to
+        QUERY[QUERY_V0] = velocity
+        QUERY[QUERY_POSITION] = tolerance?.position ?? 1e-3
+        QUERY[QUERY_SPEED] = tolerance?.speed ?? 1e-3
+        return spring.settleTime()
     }
 }
 

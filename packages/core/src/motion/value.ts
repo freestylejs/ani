@@ -18,6 +18,11 @@ export class Value extends Core {
     bind(target: Target, render?: Render | AniStyle): () => void {
         return this.bindAt(0, target, render)
     }
+
+    /** One number, as it is now: nothing is made to read it. */
+    get(name: string): number {
+        return this.readAt(0, name)
+    }
 }
 
 /** A value that moves: it is given definitions, and draws itself on what it is bound to. */

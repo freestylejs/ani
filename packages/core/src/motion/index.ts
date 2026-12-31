@@ -16,6 +16,7 @@ export type {
     Transition,
 } from './how'
 export * as ani from './namespace'
+export type { Layout, LayoutKey, LayoutKind, NumberBuffer } from './reads'
 export type { RunResult, TimelineStatus } from './run'
 export type { AniText } from './shape'
 export type { Style } from './styles'

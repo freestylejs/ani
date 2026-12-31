@@ -1,0 +1,107 @@
+import { color as colorCodec } from '~/values'
+import { oklabIntoSrgb } from '~/values/color'
+import { fail } from './fault'
+import type { Shape } from './shape'
+
+declare const __ANI_DEV__: boolean
+
+/** What a key is, in a buffer `readInto` writes. */
+export type LayoutKind = 'number' | 'numbers' | 'color' | 'length'
+
+/** Where one key sits in what `readInto` writes. */
+export interface LayoutKey {
+    readonly name: string
+    /** Its first number, from the item's own start. */
+    readonly offset: number
+    /** How many numbers it takes: a color 4 (sRGB red, green, blue in 0..1, then alpha). */
+    readonly size: number
+    readonly kind: LayoutKind
+    /** The unit of a length (`'px'`, `'%'`). */
+    readonly unit?: string
+}
+
+/** How the numbers of one item sit in what `readInto` writes: `stride` a item, keys in order. */
+export interface Layout {
+    readonly stride: number
+    readonly keys: readonly LayoutKey[]
+}
+
+/** Anything numbers are written into by index: a `Float32Array`, a `Float64Array`, an array. */
+export interface NumberBuffer {
+    [index: number]: number
+    readonly length: number
+}
+
+const LAYOUTS = /*@__PURE__*/ new WeakMap<Shape, Layout>()
+
+/** One layout a shape. */
+export function layoutOf(shape: Shape): Layout {
+    let layout = LAYOUTS.get(shape)
+    if (layout !== undefined) return layout
+    const keys: LayoutKey[] = shape.keys.map(
+        ({ name, first, size, text, single }): LayoutKey => {
+            if (single) return { name, offset: first, size, kind: 'number' }
+            if (text === colorCodec)
+                return { name, offset: first, size, kind: 'color' }
+            if (text !== null && size === 1) {
+                const unit = /[a-z%]+$/i.exec(text.decode([0]))?.[0]
+                return unit === undefined
+                    ? { name, offset: first, size, kind: 'numbers' }
+                    : { name, offset: first, size, kind: 'length', unit }
+            }
+            return { name, offset: first, size, kind: 'numbers' }
+        }
+    )
+    layout = Object.freeze({
+        stride: shape.count,
+        keys: Object.freeze(keys.map((key) => Object.freeze(key))),
+    })
+    LAYOUTS.set(shape, layout)
+    return layout
+}
+
+/** Shapes with a color, and where each color starts: the rest is copied as it is. */
+const COLORS = /*@__PURE__*/ new WeakMap<Shape, readonly number[]>()
+
+export function colorsOf(shape: Shape): readonly number[] {
+    let colors = COLORS.get(shape)
+    if (colors === undefined) {
+        colors = shape.keys
+            .filter((key) => key.text === colorCodec)
+            .map((key) => key.first)
+        COLORS.set(shape, colors)
+    }
+    return colors
+}
+
+/** Writes OKLab colors already copied at `at` as sRGB, in place. */
+export function colorsToSrgb(
+    colors: readonly number[],
+    out: NumberBuffer,
+    at: number
+): void {
+    for (let c = 0; c < colors.length; c++) {
+        const i = at + colors[c]!
+        oklabIntoSrgb(out[i]!, out[i + 1]!, out[i + 2]!, out, i)
+    }
+}
+
+export function assertRoom(
+    out: NumberBuffer,
+    offset: number,
+    needed: number
+): void {
+    if (
+        out === null ||
+        typeof out !== 'object' ||
+        !(offset >= 0 && Number.isInteger(offset)) ||
+        out.length < offset + needed
+    )
+        fail(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `readInto(out, offset): out needs room for ${needed} numbers from ${String(offset)}, and has length ${String(out?.length)}.`
+                : '',
+            RangeError
+        )
+}

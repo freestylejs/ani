@@ -25,6 +25,14 @@ import type { Said } from './link'
 import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
+import {
+    assertRoom,
+    colorsOf,
+    colorsToSrgb,
+    type Layout,
+    layoutOf,
+    type NumberBuffer,
+} from './reads'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
 import { Item, itemOf, type Shape, type Values } from './shape'
 
@@ -143,6 +151,50 @@ function restFor(position: number, speed: number): Rest {
 /** When a spring has settled, in a key's units, unless `tolerance` says. */
 export const REST: Rest = { position: 1e-3, speed: 1e-3 }
 
+const NO_COLORS: readonly number[] = []
+
+const UNREAD = Symbol()
+/** The key of the one warning that a frame was read after its call. */
+const LATE_READ = {}
+
+/**
+ * What `onUpdate` tells: its value is made only when a listener reads it,
+ * so a listener that reads none (a framework that only redraws) costs no
+ * object a frame. Read it during the call: read later, it is what is then.
+ */
+class Frame {
+    readonly #core: Core
+    readonly #status: 'PLAYING' | 'IDLE'
+    #value: unknown = UNREAD
+    #open = true
+
+    constructor(core: Core, status: 'PLAYING' | 'IDLE') {
+        this.#core = core
+        this.#status = status
+    }
+
+    get value(): unknown {
+        if (this.#value === UNREAD) {
+            if (__ANI_DEV__ && !this.#open)
+                devWarn(
+                    'ANI_DEV_LATE_FRAME_READ',
+                    'An onUpdate frame was read after its listener returned: it shows the value as it is now, not as it was then. Read frame.value during the call.',
+                    LATE_READ
+                )
+            this.#value = this.#core.frameValue()
+        }
+        return this.#value
+    }
+
+    get status(): 'PLAYING' | 'IDLE' {
+        return this.#status
+    }
+
+    close(): void {
+        this.#open = false
+    }
+}
+
 /** The one at hand; taken while in use, since a function of the app may move something itself. */
 let spare: Aims | null = null
 
@@ -184,11 +236,20 @@ export class Core {
     pinned = false
     /** It follows something (`follow`): the clock draws it while it does. */
     get chasing(): boolean {
-        for (const { chase } of this.items)
-            if (chase !== null && !chase.cut && chase.state === 'PLAYING')
-                return true
-        return false
+        // most never follow: one item's retarget in a long list stays O(1)
+        if (this.chasers === 0) return false
+        let held = 0
+        let live = false
+        for (const { chase } of this.items) {
+            if (chase === null) continue
+            held++
+            if (!chase.cut && chase.state === 'PLAYING') live = true
+        }
+        this.chasers = held
+        return live
     }
+    /** How many items may hold a timeline they follow; counted again when read. */
+    private chasers = 0
     /** The way `follow` was last given, checked. */
     private followed: How | null = null
     /** What `settled()` gave, and what resolves it, until it rests. */
@@ -466,6 +527,7 @@ export class Core {
         run.chased = true
         // nobody else's timeline is taken for it, nor is it handed to anybody;
         // it is the item's before it starts, so the engine that is chosen knows
+        if (item.chase === null) this.chasers++
         item.chase = run
         this.launch(run, true)
     }
@@ -923,6 +985,7 @@ export class Core {
     stop(): void {
         if (this.disposed) return
         for (const item of this.items) item.chase = null
+        this.chasers = 0
         this.open()
         // one that only waits holds no lane that moves
         for (const run of this.runs) if (run.left === 0) run.lose(false)
@@ -1228,7 +1291,10 @@ export class Core {
             touched.length = 0
         }
         this.painting = false
-        if (tells && this.listeners.length > 0) this.notify()
+        if (tells && this.listeners.length > 0)
+            this.notify()
+            // a canvas drawn after frames sees what changed between them
+        ;(this.clock as { changed?(): void }).changed?.()
     }
 
     private redo(item: Item): void {
@@ -1296,10 +1362,7 @@ export class Core {
     private notify(): void {
         // a listener may move this very value: that is drawn, not told again
         if (this.telling) return
-        const frame = Object.freeze({
-            value: this.shape((item) => item.value),
-            status: this.busy ? 'PLAYING' : 'IDLE',
-        } as const)
+        const frame = new Frame(this, this.busy ? 'PLAYING' : 'IDLE')
         this.telling = true
         for (const listener of this.listeners)
             try {
@@ -1308,6 +1371,12 @@ export class Core {
                 report(error)
             }
         this.telling = false
+        frame.close()
+    }
+
+    /** What `onUpdate` tells, made only when a listener reads it. */
+    frameValue(): unknown {
+        return this.shape((item) => item.value)
     }
 
     onUpdate(listener: Listener): () => void {
@@ -1361,6 +1430,99 @@ export class Core {
                 return lane.how === null && !lane.run?.drive ? 0 : speed
             }, true)
         }, index)
+    }
+
+    /* ───────────── reading without objects ───────────── */
+
+    /** How one item's numbers sit in what `readInto` writes. */
+    get layout(): Layout {
+        const shape = this.items[0]?.shape ?? this.seed?.shape
+        if (shape === undefined) {
+            const initial = this.initial
+            return layoutOf(
+                itemOf(
+                    (typeof initial === 'function'
+                        ? (initial as (index: number) => Values)(0)
+                        : initial) as Values
+                ).shape
+            )
+        }
+        return layoutOf(shape)
+    }
+
+    /** One number of one item, as it is now: nothing is made to read it. */
+    readAt(index: number, name: string): number {
+        const item = this.items[index]
+        if (item === undefined) this.assertItem(index)
+        const key = item!.shape.byName.get(name)
+        if (key === undefined || !key.single)
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `get(${JSON.stringify(name)}): ${key === undefined ? 'there is no such key' : 'that key is not one number; readInto writes it'}.`
+                    : ''
+            )
+        this.sync()
+        const from = item!.lead ?? item!
+        return from.block[key.first]!
+    }
+
+    /**
+     * Every number of every item, item after item, each as `layout` says, at
+     * `offset` of `out`: colors in sRGB 0..1. `'velocity'`: their speeds a
+     * second (a color's in OKLab). Returns the offset after the last number.
+     */
+    readInto(
+        out: NumberBuffer,
+        offset = 0,
+        what: 'value' | 'velocity' = 'value'
+    ): number {
+        const { items } = this
+        const count = items.length
+        if (count === 0) return offset
+        const shape = items[0]!.shape
+        const stride = shape.count
+        assertRoom(out, offset, count * stride)
+        const speeds = what === 'velocity'
+        if (!speeds && what !== 'value')
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `readInto(out, offset, what): what is 'value' or 'velocity', received ${String(what)}.`
+                    : ''
+            )
+        if (speeds) this.wake()
+        this.sync()
+        const colors = speeds ? NO_COLORS : colorsOf(shape)
+        let at = offset
+        for (let i = 0; i < count; i++) {
+            const item = items[i]!
+            if (item.shape !== shape)
+                fail(
+                    'ANI_INVALID_OPTIONS',
+                    __ANI_DEV__
+                        ? `readInto: item ${i} has other keys than item 0; read it with valueAt.`
+                        : ''
+                )
+            const from = item.lead ?? item
+            if (speeds) {
+                const { lanes } = from
+                for (let slot = 0; slot < stride; slot++) {
+                    const lane = lanes[slot]!
+                    out[at + slot] =
+                        lane.how === null && !lane.run?.drive
+                            ? 0
+                            : speedOf(lane)
+                }
+            } else {
+                const { block } = from
+                for (let slot = 0; slot < stride; slot++)
+                    out[at + slot] = block[slot]!
+                if (colors.length > 0) colorsToSrgb(colors, out, at)
+            }
+            at += stride
+        }
+        return at
     }
 
     targetAt(index?: number): unknown {

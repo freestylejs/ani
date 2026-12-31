@@ -1,0 +1,372 @@
+// ani as an animation engine outside the DOM: clocks that run where the
+// page's frames are not (a timer, frames the application gives), one draw a
+// frame (`onFrame`), reads that make no object (`get`, `readInto`, `layout`),
+// and the pure numbers of a way of moving (`at`, `velocityAt`, `endsAt`).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ani, createClock } from '../..'
+import { code, is, near } from './kit'
+
+afterEach(() => {
+    vi.useRealTimers()
+    delete (globalThis as { importScripts?: unknown }).importScripts
+})
+
+const line = (duration: number) => ani.curve({ duration, ease: 'linear' })
+
+describe("frames: 'manual'", () => {
+    it('takes a long gap as it is: an export at 1 frame a second', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        v.to({ x: 100 }, line(2))
+        const seen: number[] = []
+        for (let i = 0; i <= 3; i++) {
+            clock.frame(5000 + i * 1000)
+            seen.push(v.value.x)
+        }
+        is(seen, [0, 50, 100, 100])
+        expect(clock.now()).toBe(8000)
+    })
+
+    it('starts at the first frame it is given, whatever its time', () => {
+        const clock = createClock({ frames: 'manual' })
+        const a = ani.value({ x: 0 }, { clock })
+        a.to({ x: 100 }, line(1))
+        const b = ani.value({ x: 0 }, { clock })
+        b.to({ x: 100 }, line(1))
+        clock.frame(123_456)
+        expect(a.value.x).toBe(0)
+        expect(b.value.x).toBe(0)
+        clock.frame(123_956)
+        expect(a.value.x).toBe(50)
+        expect(b.value.x).toBe(50)
+    })
+
+    it('says whether it ran anything, and runs nothing inside its own frame', () => {
+        const clock = createClock({ frames: 'manual' })
+        expect(clock.frame(0)).toBe(false)
+        const v = ani.value({ x: 0 }, { clock })
+        let inner: boolean | null = null
+        v.onUpdate(() => {
+            if (clock.inFrame) inner ??= clock.frame(10)
+        })
+        v.to({ x: 1 }, line(0.1))
+        expect(clock.frame(16)).toBe(true)
+        expect(inner).toBe(false)
+        clock.frame(1000)
+        expect(v.status).toBe('IDLE')
+        expect(clock.frame(1016)).toBe(false)
+    })
+
+    it('needs no visibility, and still shortens gaps when told to', () => {
+        const clock = createClock({ frames: 'manual', lagThreshold: 0.5 })
+        const v = ani.value({ x: 0 }, { clock })
+        v.to({ x: 100 }, line(2))
+        clock.frame(0)
+        clock.frame(1000)
+        // one ordinary frame in place of the second
+        expect(v.value.x).toBeLessThan(5)
+    })
+
+    it('is refused where it does not fit', () => {
+        code(
+            () => createClock({ frames: 'manual', requestFrame: () => 1 }),
+            'ANI_INVALID_OPTIONS'
+        )
+        code(
+            () => createClock({ frames: 'other' as 'auto' }),
+            'ANI_INVALID_OPTIONS'
+        )
+        code(
+            () => createClock({ frames: 'timer', fps: 0 }),
+            'ANI_INVALID_OPTIONS'
+        )
+        const clock = createClock({ frames: 'manual' })
+        code(() => clock.frame(Number.NaN), 'ANI_INVALID_OPTIONS')
+        const other = createClock({ requestFrame: () => 1 }) as unknown as {
+            frame(t: number): boolean
+        }
+        code(() => other.frame(0), 'ANI_INVALID_OPTIONS')
+    })
+})
+
+describe("frames: 'timer'", () => {
+    it('ticks at fps, corrected for drift, and lets the process end when idle', async () => {
+        vi.useFakeTimers()
+        let now = 0
+        const clock = createClock({ frames: 'timer', fps: 50, now: () => now })
+        const v = ani.value({ x: 0 }, { clock })
+        let frames = 0
+        clock.onFrame(() => frames++)
+        const done = v.to({ x: 100 }, line(1)).finished
+        for (let ms = 0; ms < 1100; ms++) {
+            now = ms
+            vi.advanceTimersByTime(1)
+        }
+        expect(frames).toBeGreaterThanOrEqual(50)
+        expect(frames).toBeLessThanOrEqual(52)
+        expect(v.value.x).toBe(100)
+        expect(await done).toBe('ended')
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("is what 'auto' picks in a worker without requestAnimationFrame", () => {
+        vi.useFakeTimers()
+        ;(globalThis as { importScripts?: unknown }).importScripts = () =>
+            undefined
+        let now = 0
+        const clock = createClock({ now: () => now })
+        const v = ani.value({ x: 0 }, { clock })
+        v.to({ x: 10 }, line(0.1))
+        for (let ms = 0; ms < 200; ms++) {
+            now = ms
+            vi.advanceTimersByTime(1)
+        }
+        expect(v.value.x).toBe(10)
+        expect(clock.onDocumentTimeline).toBe(false)
+    })
+})
+
+describe('onFrame', () => {
+    it('runs once a frame, after every value moved', () => {
+        const clock = createClock({ frames: 'manual' })
+        const a = ani.value({ x: 0 }, { clock })
+        const b = ani.value({ x: 0 }, { clock })
+        const seen: number[][] = []
+        clock.onFrame(() => seen.push([a.get('x'), b.get('x')]))
+        a.to({ x: 100 }, line(1))
+        b.to({ x: 10 }, line(1))
+        clock.frame(0)
+        clock.frame(500)
+        is(seen, [
+            [0, 0],
+            [50, 5],
+        ])
+    })
+
+    it('keeps nothing running, and asks for one frame after a change between frames', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        let draws = 0
+        const off = clock.onFrame(() => draws++)
+        expect(clock.frame(0)).toBe(false)
+        v.set({ x: 5 })
+        expect(clock.frame(16)).toBe(true)
+        expect(draws).toBe(1)
+        expect(clock.frame(32)).toBe(false)
+        off()
+        v.set({ x: 6 })
+        expect(clock.frame(48)).toBe(false)
+        expect(draws).toBe(1)
+    })
+
+    it('reports what it throws, and draws on', () => {
+        const errors: unknown[] = []
+        const clock = createClock({
+            frames: 'manual',
+            onError: (error) => errors.push(error),
+        })
+        const v = ani.value({ x: 0 }, { clock })
+        let draws = 0
+        clock.onFrame(() => {
+            throw Error('boom')
+        })
+        clock.onFrame(() => draws++)
+        v.to({ x: 1 }, line(0.1))
+        clock.frame(0)
+        clock.frame(16)
+        expect(errors).toHaveLength(2)
+        expect(draws).toBe(2)
+        clock.dispose()
+        v.set({ x: 0 })
+        expect(clock.frame(32)).toBe(false)
+    })
+})
+
+describe('reads that make no object', () => {
+    it('writes numbers, colors in sRGB and lengths, as layout says', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value(
+            {
+                x: 3,
+                fill: ani.color('#ff0000'),
+                width: ani.length('10%'),
+                pair: [1, 2],
+            },
+            { clock }
+        )
+        is(v.layout, {
+            stride: 8,
+            keys: [
+                { name: 'x', offset: 0, size: 1, kind: 'number' },
+                { name: 'fill', offset: 1, size: 4, kind: 'color' },
+                {
+                    name: 'width',
+                    offset: 5,
+                    size: 1,
+                    kind: 'length',
+                    unit: '%',
+                },
+                { name: 'pair', offset: 6, size: 2, kind: 'numbers' },
+            ],
+        })
+        const out = new Float64Array(12)
+        expect(v.readInto(out, 2)).toBe(10)
+        const read = Array.from(out.slice(2, 10))
+        near(read[0]!, 3)
+        near(read[1]!, 1, 1e-9)
+        near(read[2]!, 0, 1e-9)
+        near(read[3]!, 0, 1e-9)
+        expect(read.slice(4)).toEqual([1, 10, 1, 2])
+        expect(v.get('x')).toBe(3)
+    })
+
+    it('reads what the value reads, and its speeds', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0, y: 0 }, { clock })
+        v.to({ x: 100, y: -50 }, ani.spring({ duration: 0.5, bounce: 0.2 }))
+        clock.frame(0)
+        clock.frame(120)
+        const out = [0, 0]
+        v.readInto(out)
+        expect(out).toEqual([v.value.x, v.value.y])
+        v.readInto(out, 0, 'velocity')
+        expect(out).toEqual([v.velocity.x, v.velocity.y])
+        expect(v.get('y')).toBe(v.value.y)
+    })
+
+    it('writes a list item after item', () => {
+        const clock = createClock({ frames: 'manual' })
+        const list = ani.list({ x: 0, y: 0 }, { count: 3, clock })
+        list.to((i) => ({ x: i * 10, y: -i }), line(0.2))
+        clock.frame(0)
+        clock.frame(300)
+        const out = new Float32Array(list.count * list.layout.stride)
+        expect(list.readInto(out)).toBe(6)
+        expect(Array.from(out)).toEqual([0, -0, 10, -1, 20, -2])
+        expect(list.get(2, 'x')).toBe(20)
+    })
+
+    it('is refused where it cannot write', () => {
+        const v = ani.value({ x: 0, pair: [1, 2] })
+        code(() => v.readInto(new Float32Array(2)), 'ANI_INVALID_OPTIONS')
+        code(() => v.readInto([0, 0, 0], -1), 'ANI_INVALID_OPTIONS')
+        code(
+            () => v.readInto([0, 0, 0], 0, 'speed' as 'value'),
+            'ANI_INVALID_OPTIONS'
+        )
+        code(() => v.get('pair' as 'x'), 'ANI_INVALID_OPTIONS')
+        code(() => v.get('nothing' as 'x'), 'ANI_INVALID_OPTIONS')
+        const list = ani.list((i) => (i === 0 ? { x: 0 } : { y: 0 }), {
+            count: 2,
+        })
+        code(() => list.readInto([0, 0]), 'ANI_INVALID_OPTIONS')
+        code(() => list.get(5, 'x' as never), 'ANI_INVALID_OPTIONS')
+    })
+
+    it('tells onUpdate the value of its frame, made only when it is read', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        const seen: number[] = []
+        let frames = 0
+        v.onUpdate((frame) => {
+            frames++
+            if (frames % 2 === 0) seen.push((frame.value as { x: number }).x)
+            expect(frame.status).toBe('PLAYING')
+        })
+        v.to({ x: 100 }, line(1))
+        clock.frame(0)
+        for (let f = 1; f <= 4; f++) clock.frame(f * 100)
+        // told at the start too: frames 2 and 4 are at 0 and 200 ms
+        is(seen, [0, 20, 40])
+        // read in its call, it stays the value of its frame
+        let kept: { readonly value: unknown } | null = null
+        v.onUpdate((frame) => {
+            void frame.value
+            kept ??= frame
+        })
+        clock.frame(500)
+        clock.frame(600)
+        is(kept!.value, { x: 50 })
+    })
+})
+
+describe("a way's own numbers", () => {
+    const ways = [
+        ani.spring({ duration: 0.5, bounce: 0 }),
+        ani.spring({ duration: 0.4, bounce: 0.3 }),
+        ani.spring({ duration: 0.8, bounce: -0.4 }),
+        ani.curve({ duration: 0.6, ease: 'inOut' }),
+    ]
+
+    it('are the numbers a value shows, to the bit', () => {
+        for (const way of ways) {
+            const clock = createClock({ frames: 'manual' })
+            const v = ani.value({ x: 0 }, { clock })
+            const timeline = v.timeline({ x: 100 }, way)
+            for (let f = 1; f <= 30; f++) {
+                const t = f / 30
+                timeline.seek(t)
+                if (way.type === 'spring' && t >= timeline.duration) continue
+                expect(way.at(t, 0, 100)).toBe(v.value.x)
+            }
+        }
+    })
+
+    it('know their speed and their end as a value does', () => {
+        for (const way of ways) {
+            const clock = createClock({ frames: 'manual' })
+            const v = ani.value({ x: 0 }, { clock })
+            const timeline = v.to({ x: 100 }, way)
+            expect(way.endsAt(0, 100)).toBe(timeline.duration)
+            clock.frame(0)
+            clock.frame(250)
+            near(way.velocityAt(0.25, 0, 100), v.velocity.x, 1e-6)
+        }
+        const curve = ani.curve({ duration: 1, ease: 'linear' })
+        expect(curve.at(0.25, 0, 8)).toBe(2)
+        expect(curve.at(2, 0, 8)).toBe(8)
+        expect(curve.velocityAt(2, 0, 8)).toBe(0)
+        const soft = ani.spring({ duration: 0.4 })
+        expect(soft.at(0, 3, 9, 5)).toBe(3)
+        expect(soft.velocityAt(0, 3, 9, 5)).toBe(5)
+        expect(soft.endsAt(0, 100, 0, { position: 1, speed: 1 })).toBeLessThan(
+            soft.endsAt(0, 100)
+        )
+        expect(ani.instant.at(0, 0, 4)).toBe(4)
+    })
+})
+
+describe('retargeting one item of a long list', () => {
+    it('costs the same however long the list is', () => {
+        const time = (count: number) => {
+            const clock = createClock({ frames: 'manual' })
+            const list = ani.list({ x: 0 }, { count, clock })
+            list.to((i) => ({ x: i }), ani.spring({ duration: 0.5 }))
+            clock.frame(0)
+            const start = performance.now()
+            for (let i = 0; i < 200; i++) list.at(i).to({ x: -i })
+            return performance.now() - start
+        }
+        time(1000)
+        const small = Math.min(time(1000), time(1000))
+        const large = Math.min(time(32_000), time(32_000))
+        expect(large).toBeLessThan(small * 8 + 5)
+    })
+
+    it('still knows which items follow', () => {
+        const clock = createClock({ frames: 'manual' })
+        const list = ani.list({ x: 0 }, { count: 3, clock })
+        list.at(1).follow({ x: 10 })
+        clock.frame(0)
+        clock.frame(16)
+        expect(list.status).toBe('PLAYING')
+        list.stop()
+        expect(list.status).toBe('IDLE')
+        list.at(2).follow({ x: 5 })
+        list.resize(2)
+        list.at(0).to({ x: 1 }, line(0.1))
+        clock.frame(32)
+        clock.frame(500)
+        expect(list.status).toBe('IDLE')
+    })
+})

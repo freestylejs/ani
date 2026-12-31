@@ -6,6 +6,8 @@ export type {
     Clock,
     ClockTimingOptions,
     CreateClockOptions,
+    DrivenClock,
+    Frames,
     ReducedMotionSource,
     VisibilitySource,
 } from './loop'

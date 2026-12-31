@@ -2,7 +2,7 @@
 // `ANI_DEV_*` codes core itself emits, triggered through the real code path,
 // with the registry's message text, subject and once-per-key rule.
 import { describe, expect, it } from 'vitest'
-import { ani } from '../index'
+import { ani, createClock } from '../index'
 import { createManualClock } from '../testing'
 import { defineCatalogue, loadRegistry } from './dev_catalogue_kit'
 
@@ -35,6 +35,31 @@ describe('development warning catalogue: ani-core', () => {
             value.to({ x: 1 })
             return { fire: () => void value.to({ x: 2 }) }
         },
+        // a clock with no requestAnimationFrame outside a worker: once a process
+        ANI_DEV_NO_FRAMES() {
+            const value = ani.value({ x: 0 }, { clock: createClock() })
+            value.to({ x: 1 })
+            return { once: 'page', fire: () => void value.to({ x: 2 }) }
+        },
+        // an onUpdate frame read after its call: once a process
+        ANI_DEV_LATE_FRAME_READ() {
+            const manual = createManualClock()
+            const value = ani.value({ x: 0 }, { clock: manual.clock })
+            let kept: { readonly value: unknown } | null = null
+            value.onUpdate((frame) => {
+                kept ??= frame
+            })
+            value.set({ x: 1 })
+            void kept!.value
+            return {
+                once: 'page',
+                fire: () => {
+                    kept = null
+                    value.set({ x: 2 })
+                    void kept!.value
+                },
+            }
+        },
     })
 })
 
@@ -46,6 +71,8 @@ describe('development warning catalogue: core registry rows', () => {
         expect(core.sort()).toEqual([
             'ANI_DEV_CONFLICTING_WRITERS',
             'ANI_DEV_DISPOSED_USE',
+            'ANI_DEV_LATE_FRAME_READ',
+            'ANI_DEV_NO_FRAMES',
         ])
     })
 })

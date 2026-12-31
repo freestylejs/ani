@@ -557,6 +557,47 @@ function oklabToSrgb(
     return [linearToSrgb(r), linearToSrgb(g), linearToSrgb(blue)]
 }
 
+/**
+ * OKLab `[L, a, b]` -> sRGB `0..1`, clamped, written at `out[at..at+2]`, with
+ * nothing allocated: what a canvas or a shader takes.
+ */
+export function oklabIntoSrgb(
+    l: number,
+    a: number,
+    b: number,
+    out: { [index: number]: number },
+    at: number
+): void {
+    const long = (l + 0.3963377773761749 * a + 0.2158037573099136 * b) ** 3
+    const medium = (l - 0.1055613458156586 * a - 0.0638541728258133 * b) ** 3
+    const short = (l - 0.0894841775298119 * a - 1.2914855480194092 * b) ** 3
+    const x =
+        1.2268798758459243 * long -
+        0.5578149944602171 * medium +
+        0.2813910456659647 * short
+    const y =
+        -0.0405757452148008 * long +
+        1.112286803280317 * medium -
+        0.0717110580655164 * short
+    const z =
+        -0.0763729366746601 * long -
+        0.4214933324022432 * medium +
+        1.5869240198367816 * short
+    out[at] = clamp01(
+        linearToSrgb((12831 / 3959) * x + (-329 / 214) * y + (-1974 / 3959) * z)
+    )
+    out[at + 1] = clamp01(
+        linearToSrgb(
+            (-851781 / 878810) * x +
+                (1648619 / 878810) * y +
+                (36519 / 878810) * z
+        )
+    )
+    out[at + 2] = clamp01(
+        linearToSrgb((705 / 12673) * x + (-2585 / 12673) * y + (705 / 667) * z)
+    )
+}
+
 function toVector(
     color: ParsedColor,
     space: ColorSpace

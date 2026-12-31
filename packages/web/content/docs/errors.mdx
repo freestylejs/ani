@@ -265,6 +265,14 @@ A child of an `AnimatePresence` was removed, but nothing in it called `usePresen
 
 The `update` callback of `viewTransition` took more than 100 ms. The browser freezes the page during the update, so the user saw a frozen frame for that long. Load data before starting the transition and keep the update a synchronous DOM change. Printed once per update callback.
 
+## ANI_DEV_NO_FRAMES
+
+A clock was asked to run where it has no frames: there is no `requestAnimationFrame`, and this is not a worker (a server render, Node, Deno). Nothing moves, and a timeline stays `PLAYING`. That is right for a server render. To animate here, make a clock with `createClock({ frames: 'timer' })`, or drive one with `createClock({ frames: 'manual' })` and `clock.frame(time)`, and pass it as the value's `clock`. Printed once per process.
+
+## ANI_DEV_LATE_FRAME_READ
+
+The frame an `onUpdate` listener was given was read after the listener returned. Its value is made when it is first read, so read late it shows the value as it is then, not at that frame. Read `frame.value` during the call, or read the value itself (`value.get(key)`, `readInto`) when you need it. Printed once per process.
+
 ## ANI_DEV_GESTURE_DUPLICATE_COPY
 
 Two copies of `@freestylejs/ani-gesture` run on one page (usually two versions bundled by different dependencies). Each copy has its own tracker and arena, so their recognizers do not arbitrate with each other: a Pan from one copy and a Tap from the other can both claim one finger. Deduplicate the package (one version in the lockfile). Nothing is blocked. Printed once per page.

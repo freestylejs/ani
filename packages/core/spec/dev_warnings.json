@@ -14,6 +14,21 @@
         "fragments": ["was used after dispose()"]
     },
     {
+        "code": "ANI_DEV_NO_FRAMES",
+        "package": "core",
+        "subject": "the page (once per process)",
+        "fragments": [
+            "This clock has no frames here",
+            "createClock({ frames: 'timer' })"
+        ]
+    },
+    {
+        "code": "ANI_DEV_LATE_FRAME_READ",
+        "package": "core",
+        "subject": "the page (once per process)",
+        "fragments": ["was read after its listener returned"]
+    },
+    {
         "code": "ANI_DEV_LAYOUT_UNCAPTURED",
         "package": "layout",
         "subject": "participant",
