@@ -137,8 +137,9 @@ export function styled(shape: Shape, look: AniStyle): Shape {
     if (known !== undefined) return known
     const declarations: Declaration[] = []
     const used = new Set<string>()
+    const seats: Seats = { taken: new Set(), next: shape.count }
     for (const name in look.styles)
-        declarations.push(declare(shape, name, look.styles[name]!, used))
+        declarations.push(declare(shape, name, look.styles[name]!, used, seats))
     // the keys no text names are written as the styles of their names
     const rest = shape.keys.filter((key) => !used.has(key.name))
     const own = shape.drawnAs([...compile(rest), ...declarations])
@@ -146,11 +147,27 @@ export function styled(shape: Shape, look: AniStyle): Shape {
     return own
 }
 
+/** The lanes a part writes already, and the next seat for one that writes a lane twice. */
+interface Seats {
+    readonly taken: Set<number>
+    next: number
+}
+
+/** Where a part that writes `lane` keeps what it wrote. */
+function seatOf(seats: Seats, lane: number): number {
+    if (!seats.taken.has(lane)) {
+        seats.taken.add(lane)
+        return lane
+    }
+    return seats.next++
+}
+
 function declare(
     shape: Shape,
     name: string,
     { strings, keys }: Css,
-    used: Set<string>
+    used: Set<string>,
+    seats: Seats
 ): Declaration {
     const parts: Part[] = []
     const slots: Key[] = []
@@ -176,7 +193,7 @@ function declare(
         if (key.text !== null) {
             text = true
             for (let lane = 0; lane < key.size; lane++)
-                parts.push(part(key.first + lane, '', '', 0))
+                parts.push(part(key.first + lane, '', '', 0, seats))
             continue
         }
         const last = i === keys.length - 1
@@ -185,7 +202,8 @@ function declare(
                 key.first,
                 strings[i]!,
                 last ? strings[i + 1]! : '',
-                stepsAfter(strings[i + 1]!)
+                stepsAfter(strings[i + 1]!),
+                seats
             )
         )
     }
@@ -203,7 +221,7 @@ function declare(
         strings[0] === '' &&
         strings[1] === '' &&
         name !== 'transform'
-    if (bare) parts[0] = part(parts[0]!.lane, '', '', stepsOf(name))
+    if (bare) parts[0] = { ...parts[0]!, steps: stepsOf(name) }
     return {
         name,
         parts,
@@ -216,9 +234,11 @@ const part = (
     lane: number,
     open: string,
     close: string,
-    steps: number
+    steps: number,
+    seats: Seats
 ): Part => ({
     lane,
+    at: seatOf(seats, lane),
     open,
     close,
     steps,

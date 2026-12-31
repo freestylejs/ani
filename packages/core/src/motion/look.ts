@@ -13,6 +13,8 @@ export type Drawing = Readonly<Record<string, string | number>>
 /** One number of a declaration, and what is written around it. */
 export interface Part {
     readonly lane: number
+    /** Where what it last wrote is kept: its lane, unless another part writes that lane too (`ani.style`). */
+    readonly at: number
     readonly open: string
     readonly close: string
     /** Its grid, in steps per unit; 0: it is not rounded. */
@@ -41,6 +43,7 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
         if (text !== null) {
             const parts = Array.from({ length: size }, (_, i) => ({
                 lane: first + i,
+                at: first + i,
                 steps: 0,
                 open: '',
                 close: '',
@@ -58,6 +61,7 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
         const { open, close, steps, transform: joins } = formOf(name)
         const part = {
             lane: first,
+            at: first,
             open: joins && transform.length > 0 ? ` ${open}` : open,
             close,
             steps,
@@ -101,6 +105,13 @@ function decoder(codec: Codec, first: number, size: number) {
     }
 }
 
+/** The numbers a declaration's parts keep, put back at their lanes for a decoder. */
+function lanesOf(d: Declaration, seats: ArrayLike<number>): number[] {
+    const out: number[] = []
+    for (const { lane, at } of d.parts) out[lane] = seats[at]!
+    return out
+}
+
 /** `near`, on its grid, as one part of a declaration. */
 function partOf(part: Part, near: number): string {
     if (near === part.near) return part.text
@@ -111,23 +122,24 @@ function partOf(part: Part, near: number): string {
 /** A declaration's text: from numbers on their grids, or, for keyframes, from the ones between. */
 export function textOf(
     d: Declaration,
-    values: ArrayLike<number>
+    values: ArrayLike<number>,
+    seats = false
 ): string | number {
     const { parts } = d
     const first = parts[0]!
-    if (d.decode !== null) return d.decode(values)
+    if (d.decode !== null) return d.decode(seats ? lanesOf(d, values) : values)
     if (d.bare) {
-        const value = values[first.lane]!
+        const value = values[seats ? first.at : first.lane]!
         // a keyframe with a fraction of an integer is dropped by the browser
         return first.steps === 1 ? Math.round(value) : value
     }
-    const x = values[first.lane]!
+    const x = values[seats ? first.at : first.lane]!
     // one that moves like the last is written like it; the texts of any other are nobody's to keep
     const alike = x === first.near
     let text = partOf(first, x)
     for (let i = 1; i < parts.length; i++) {
         const part = parts[i]!
-        const y = values[part.lane]!
+        const y = values[seats ? part.at : part.lane]!
         text = alike
             ? text + partOf(part, y)
             : text + part.open + decimal(y) + part.close
@@ -215,9 +227,11 @@ export class Painter {
             // one that waits for its turn
             if (i === shape.count) return
             this.seen = first.near.slice()
+            for (const { lane, at } of shape.extras)
+                this.seen[at] = first.near[lane]!
             this.own()
         } else if (this.seen === NO_NUMBERS)
-            this.seen = new Array<number>(shape.count).fill(Number.NaN)
+            this.seen = new Array<number>(shape.seats).fill(Number.NaN)
         const { declarations } = shape
         const { seen } = this
         const texts = this.texts as unknown[]
@@ -228,23 +242,23 @@ export class Painter {
             if (parts.length === 1 && d.decode === null) {
                 // most have one number
                 const part = parts[0]!
-                const { lane, steps } = part
+                const { lane, at, steps } = part
                 const near = quantize(values[lane]!, steps)
-                if (near === seen[lane]) continue
-                seen[lane] = near
+                if (near === seen[at]) continue
+                seen[at] = near
                 text = d.bare ? near : partOf(part, near)
             } else {
                 let changed = false
                 for (let p = 0; p < parts.length; p++) {
-                    const { lane, steps } = parts[p]!
+                    const { lane, at, steps } = parts[p]!
                     const value = values[lane]!
                     const near = steps === 0 ? value : quantize(value, steps)
-                    if (near === seen[lane]) continue
-                    seen[lane] = near
+                    if (near === seen[at]) continue
+                    seen[at] = near
                     changed = true
                 }
                 if (!changed) continue
-                text = textOf(d, seen)
+                text = textOf(d, seen, shape.seats !== shape.count)
             }
             if (this.copied && text === texts[i]) continue
             texts[i] = text

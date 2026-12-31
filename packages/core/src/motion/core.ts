@@ -101,7 +101,9 @@ const LISTED = 1
 const OVER = 2
 
 /** How long after a hand last moved a value its speed is still the hand's, in seconds. */
-const HAND = 0.1
+const HAND = 0.05
+/** The least time a hand's speed is measured over, in seconds: events one frame brings are one. */
+const HAND_MIN = 0.008
 
 /** A number, or `size` of them. */
 const isNumbers = (to: unknown, size: number): boolean =>
@@ -169,11 +171,14 @@ export class Core {
     /** The clock draws it for good. */
     pinned = false
     /** It follows something (`follow`): the clock draws it while it does. */
-    chasing = false
+    get chasing(): boolean {
+        for (const { chase } of this.items)
+            if (chase !== null && !chase.cut && chase.state === 'PLAYING')
+                return true
+        return false
+    }
     /** The way `follow` was last given, checked. */
     private followed: How | null = null
-    /** When an instant `follow` last put keys in place, in ms of the clock: their speed is a hand's. */
-    private handAt = Number.NEGATIVE_INFINITY
     /** What `settled()` gave, until it rests. */
     private resting: Promise<void> | null = null
     private rested: (() => void) | null = null
@@ -326,7 +331,6 @@ export class Core {
     }
 
     to(motion: unknown, how?: unknown, only = -1): Run {
-        this.chasing = false
         return this.launch(this.make(motion, how, only), false)
     }
 
@@ -342,11 +346,16 @@ export class Core {
             if (__ANI_DEV__) warnDisposed(this)
             return
         }
-        const way = how === undefined ? this.how : (how as How)
+        // a value that moves by a curve follows by the spring nobody names
+        const way =
+            how === undefined
+                ? this.how.spring === null
+                    ? DEFAULT
+                    : this.how
+                : (how as How)
         // what was checked once stays good: a way is frozen, and a goal is checked key by key below
         if (way !== this.followed) this.followed = assertFollow(way)
         if (only >= 0) this.assertItem(only)
-        this.chasing = true
         const item = this.items[only < 0 ? 0 : only]!
         // the keys of a definition are none of its lanes: it is turned away below
         if (
@@ -364,7 +373,12 @@ export class Core {
                     : ''
             )
         if (way === INSTANT) return this.hand(goal as Values, only)
-        item.chase = this.launch(this.make(goal, way, only), false)
+        const run = this.make(goal, way, only)
+        run.chased = true
+        // nobody else's timeline is taken for it, nor is it handed to anybody;
+        // it is the item's before it starts, so the engine that is chosen knows
+        item.chase = run
+        this.launch(run, true)
     }
 
     /** Aims the lanes of the timeline it follows with anew, where that one still has every key of `goal`. */
@@ -415,13 +429,14 @@ export class Core {
     /** An instant `follow`: values put in place, with the speed a hand moved them at. */
     private hand(goal: Values, only: number): void {
         const now = this.timed === null ? performance.now() : this.timed.now()
-        const took = (now - this.handAt) / 1000
-        const fresh = took > 0 && took <= HAND
         const item = this.items[only < 0 ? 0 : only]!
-        const before = fresh ? item.block.slice() : null
+        const hand = item.hand
+        const took = hand === null ? 0 : (now - hand.at) / 1000
+        const fresh = hand !== null && took <= HAND
+        // events closer than that are one: the speed measured before stays
+        const measure = fresh && took >= HAND_MIN
         this.set(goal, only)
         if (this.disposed) return
-        this.handAt = now
         const { byName } = item.shape
         for (const name in goal) {
             const key = byName.get(name)
@@ -429,24 +444,44 @@ export class Core {
             for (let part = 0; part < key.size; part++) {
                 const lane = item.lanes[key.first + part]!
                 const x = item.block[lane.slot]!
-                lane.hold(
-                    x,
-                    before === null ? 0 : (x - before[lane.slot]!) / took
-                )
+                const speed = measure
+                    ? (x - hand.from[lane.slot]!) / took
+                    : fresh
+                      ? hand.speeds[lane.slot]!
+                      : 0
+                lane.hold(x, speed)
+                if (hand !== null) hand.speeds[lane.slot] = speed
             }
+        }
+        if (hand === null) {
+            item.hand = {
+                at: now,
+                from: item.block.slice(0, item.shape.count),
+                speeds: new Array<number>(item.shape.count).fill(0),
+            }
+            this.hands++
+        } else if (!fresh || measure) {
+            hand.at = now
+            for (let i = 0; i < item.shape.count; i++)
+                hand.from[i] = item.block[i]!
         }
     }
 
-    /** Lanes a hand left: the speed they keep is the hand's only while it moved a moment ago. */
-    private letGo(): void {
-        const { timed } = this
-        const now = timed === null ? performance.now() : timed.now()
-        const stale = (now - this.handAt) / 1000 > HAND
-        this.handAt = Number.NEGATIVE_INFINITY
-        if (!stale) return
-        for (const item of this.items)
+    /** How many items a hand moves, or moved: their speeds are the hand's for a moment. */
+    private hands = 0
+
+    /** The items a timeline takes from a hand keep the hand's speed only while it moved a moment ago. */
+    private letGo(run: Run): void {
+        const now = this.timed === null ? performance.now() : this.timed.now()
+        for (const item of this.itemsOf(run)) {
+            const { hand } = item
+            if (hand === null) continue
+            item.hand = null
+            this.hands--
+            if ((now - hand.at) / 1000 <= HAND) continue
             for (const lane of item.lanes)
                 if (lane.run === null && !lane.moving) lane.calm()
+        }
     }
 
     /** Resolves when nothing moves it any more: at once, where nothing does. One promise until then. */
@@ -484,7 +519,7 @@ export class Core {
      * already, and is then the one that does it.
      */
     launch(run: Run, again: boolean): Run {
-        if (this.handAt !== Number.NEGATIVE_INFINITY) this.letGo()
+        if (this.hands > 0) this.letGo(run)
         const aims = spare ?? new Aims()
         spare = null
         aims.list(run)
@@ -520,6 +555,7 @@ export class Core {
         if (
             run === null ||
             run.cut ||
+            run.chased ||
             !run.pose ||
             run.state !== 'PLAYING' ||
             run.drive !== null
@@ -777,7 +813,6 @@ export class Core {
     /** Everything stays where it is. */
     stop(): void {
         if (this.disposed) return
-        this.chasing = false
         for (const item of this.items) item.chase = null
         this.open()
         // one that only waits holds no lane that moves
@@ -1344,7 +1379,6 @@ export class Core {
         if (this.chooser !== null && stage !== null) this.leaveStage()
         this.tell()
         this.disposed = true
-        this.chasing = false
         for (const run of this.runs) run.end('disposed')
         if (this.awaited !== null)
             for (const run of [...this.awaited]) run.end('disposed')

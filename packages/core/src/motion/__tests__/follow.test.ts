@@ -178,3 +178,69 @@ describe('follow', () => {
         is(e.style.transform, 'translateX(20px)')
     })
 })
+
+describe('follow keeps to its own timelines', () => {
+    it('neither takes a timeline the application holds, nor hands its own to it', async () => {
+        const b = bench()
+        const v = ani.value({ x: 0 }, { transition: soft, clock: b.clock })
+        const t = v.to({ x: 100 })
+        v.follow({ x: 100 })
+        v.follow({ x: 150 })
+        b.run(3)
+        expect(await t.finished).toBe('interrupted')
+        near(v.value.x, 150, 1e-3)
+        const w = ani.value({ x: 0 }, { transition: soft, clock: b.clock })
+        w.follow({ x: 150 })
+        const u = w.to({ x: 150 })
+        w.follow({ x: 10 })
+        b.run(3)
+        expect(await u.finished).toBe('interrupted')
+        near(w.value.x, 10, 1e-3)
+    })
+
+    it('ani.instant measures a hand over events a frame brings together', () => {
+        const b = bench()
+        const v = ani.value({ x: 0 }, { transition: soft, clock: b.clock })
+        let x = 0
+        for (let f = 0; f < 6; f++) {
+            x += 5
+            v.follow({ x }, ani.instant)
+            b.wait(0.5)
+            x += 5
+            v.follow({ x }, ani.instant)
+            b.run(0.0165, 16.5)
+        }
+        v.to({ x: 0 })
+        // ten px a frame of 17 ms: some 600 px/s
+        expect(v.velocity.x).toBeGreaterThan(450)
+        expect(v.velocity.x).toBeLessThan(750)
+    })
+
+    it('two hands on two items of a list each give their own speed', () => {
+        const b = bench()
+        const rows = ani.list(
+            { x: 0 },
+            { count: 2, transition: soft, clock: b.clock }
+        )
+        for (let i = 1; i <= 5; i++) {
+            rows.at(0).follow({ x: i * 8 }, ani.instant)
+            rows.at(1).follow({ x: i * 2 }, ani.instant)
+            b.run(0.01)
+        }
+        rows.at(0).to({ x: 0 })
+        rows.at(1).to({ x: 0 })
+        near(rows.velocity[0]!.x, 800, 1e-6)
+        near(rows.velocity[1]!.x, 200, 1e-6)
+    })
+
+    it('a value that moves by a curve follows by a spring', () => {
+        const b = bench()
+        const v = ani.value(
+            { x: 0 },
+            { transition: ani.curve({ duration: 0.3 }), clock: b.clock }
+        )
+        v.follow({ x: 10 })
+        b.run(3)
+        near(v.value.x, 10, 1e-3)
+    })
+})

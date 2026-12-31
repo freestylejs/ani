@@ -71,6 +71,8 @@ export class Run {
     size = 0
     /** It is one step a key, with no wait. */
     pose = false
+    /** `follow` made it and aims it anew: nobody else is handed it. */
+    chased = false
     /** What moves its time in place of the clock. */
     drive: Drive | null = null
     /** Whether its value has it on the list of those on their way. */

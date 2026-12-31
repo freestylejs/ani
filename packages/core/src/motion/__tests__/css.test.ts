@@ -200,3 +200,82 @@ describe('ani.style and the browser', () => {
         expect(ani.clock.size).toBe(1)
     })
 })
+
+describe('one key in two styles', () => {
+    it('writes both, every frame', () => {
+        const b = bench(),
+            e = box()
+        const v = ani.value(
+            { x: 0, y: 0 },
+            { transition: line(1), clock: b.clock, engine: ani.frames }
+        )
+        v.bind(
+            e,
+            ani.style({
+                transform: ani.css`translate(${'x'}px, ${'y'}px)`,
+                boxShadow: ani.css`${'x'}px ${'y'}px 4px black`,
+                '--x': ani.css`${'x'}`,
+            })
+        )
+        v.to({ x: 100, y: 50 })
+        b.run(0.5)
+        expect(String(e.style.boxShadow)).toBe(
+            String(e.style.transform).replace(
+                /translate\((.*)px, (.*)px\)/,
+                '$1px $2px 4px black'
+            )
+        )
+        b.run(1)
+        is(e.style.transform, 'translate(100px, 50px)')
+        is(e.style.boxShadow, '100px 50px 4px black')
+    })
+})
+
+describe('the browser takes a number only where every style that writes it is its own', () => {
+    const XHTML = 'http://www.w3.org/1999/xhtml'
+    beforeEach(() => {
+        resetDefaultClock()
+        vi.stubGlobal('getComputedStyle', () => ({}))
+    })
+    it('a key in a transform and a width stays with the clock', () => {
+        host()
+        const e = Object.assign(box(), {
+            ownerDocument: document,
+            namespaceURI: XHTML,
+        })
+        const v = ani.value({ x: 0 })
+        v.bind(
+            e,
+            ani.style({
+                transform: ani.css`translateX(${'x'}px)`,
+                width: ani.css`${'x'}px`,
+            })
+        )
+        v.to({ x: 100 }, line(1))
+        is(live(e), 0)
+        expect(ani.clock.size).toBe(1)
+    })
+})
+
+describe('a value that followed', () => {
+    const XHTML = 'http://www.w3.org/1999/xhtml'
+    beforeEach(() => {
+        resetDefaultClock()
+        vi.stubGlobal('getComputedStyle', () => ({}))
+    })
+    it('is given to the browser again once the chase is over', () => {
+        const h = host()
+        const e = Object.assign(box(), {
+            ownerDocument: document,
+            namespaceURI: XHTML,
+        })
+        const v = ani.value({ translateX: 0 })
+        v.bind(e)
+        v.follow({ translateX: 10 })
+        is(live(e), 0)
+        for (let i = 0; i < 300; i++) h.pass(10)
+        v.timeline({ translateX: 100 }, line(1)).play()
+        is(live(e), 1)
+        v.dispose()
+    })
+})

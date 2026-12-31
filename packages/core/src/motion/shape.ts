@@ -6,8 +6,20 @@ import {
     type Declaration,
     type Look,
     type Painter,
+    type Part,
     textsOf,
 } from './look'
+
+const NO_PARTS: readonly Part[] = []
+
+/** The parts that write a lane another part wrote already: each is given a seat of its own (`ani.style`). */
+function extrasOf(declarations: readonly Declaration[]): Part[] {
+    const out: Part[] = []
+    for (const { parts } of declarations)
+        for (const part of parts) if (part.at !== part.lane) out.push(part)
+    return out
+}
+
 import type { Plan, Step } from './read'
 import type { Run } from './run'
 
@@ -65,6 +77,10 @@ export class Shape {
     readonly plain: boolean
     /** How it is written when nobody says: each key as the style of its name. */
     readonly declarations: readonly Declaration[]
+    /** How many numbers an element that shows it keeps: one a part, where two styles write one lane. */
+    readonly seats: number
+    /** The parts that keep theirs past `count`. */
+    readonly extras: readonly Part[]
     /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, a custom property none. */
     readonly fitted: boolean
     /** A key no style is written from, unless a function says how. */
@@ -93,6 +109,8 @@ export class Shape {
             this.plain = shape.plain
             this.template = shape.template
             this.declarations = declarations
+            this.seats = shape.count + extrasOf(declarations).length
+            this.extras = extrasOf(declarations)
             this.unstyled = undefined
             this.fitted =
                 shape.keys.every(({ text }) => text === null) &&
@@ -138,6 +156,8 @@ export class Shape {
         }
         this.template = template
         this.declarations = compile(this.keys)
+        this.seats = count
+        this.extras = NO_PARTS
         this.unstyled = this.keys.find(
             (key) => !key.single && key.text === null
         )
@@ -292,6 +312,12 @@ export class Item {
     lead: Item | null = null
     /** The timeline `follow` aims anew while it plays. */
     chase: Run | null = null
+    /** Where and when a hand last put it (`ani.instant`), and the speeds it gave. */
+    hand: {
+        at: number
+        readonly from: number[]
+        readonly speeds: number[]
+    } | null = null
 
     /** `block`: its numbers. Items that start alike share them until one is to move. */
     constructor(shape: Shape, block: number[]) {

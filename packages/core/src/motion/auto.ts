@@ -81,9 +81,13 @@ function isElement(target: unknown): boolean {
 function lightOf(shape: Shape): readonly boolean[] {
     if (shape.light !== null) return shape.light
     const light = new Array<boolean>(shape.count).fill(false)
-    for (const { name, parts } of shape.declarations)
-        if (ACCELERATED.test(name))
-            for (const { lane } of parts) light[lane] = true
+    const heavy = new Array<boolean>(shape.count).fill(false)
+    // one number written into two styles is the browser's only where both are
+    for (const { name, parts } of shape.declarations) {
+        const fast = ACCELERATED.test(name)
+        for (const { lane } of parts) (fast ? light : heavy)[lane] = true
+    }
+    for (let i = 0; i < light.length; i++) if (heavy[i]) light[i] = false
     return (shape.light = light)
 }
 
