@@ -1,7 +1,5 @@
-import { color as colorCodec } from '~/values'
-import { oklabIntoSrgb } from '~/values/color'
 import { fail } from './fault'
-import type { Shape } from './shape'
+import type { Codec, Shape } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -34,6 +32,30 @@ export interface NumberBuffer {
 
 const LAYOUTS = /*@__PURE__*/ new WeakMap<Shape, Layout>()
 
+/**
+ * The codec of `ani.color` and its way to sRGB, told by `ani.color` itself
+ * when it is first called: a bundle that never makes a color carries no
+ * color code for reads.
+ */
+let colorCodec: Codec | null = null
+let toSrgb:
+    | ((
+          l: number,
+          a: number,
+          b: number,
+          out: { [index: number]: number },
+          at: number
+      ) => void)
+    | null = null
+
+export function readsColors(
+    codec: Codec,
+    convert: NonNullable<typeof toSrgb>
+): void {
+    colorCodec = codec
+    toSrgb = convert
+}
+
 /** One layout a shape. */
 export function layoutOf(shape: Shape): Layout {
     let layout = LAYOUTS.get(shape)
@@ -41,7 +63,7 @@ export function layoutOf(shape: Shape): Layout {
     const keys: LayoutKey[] = shape.keys.map(
         ({ name, first, size, text, single }): LayoutKey => {
             if (single) return { name, offset: first, size, kind: 'number' }
-            if (text === colorCodec)
+            if (text !== null && text === colorCodec)
                 return { name, offset: first, size, kind: 'color' }
             if (text !== null && size === 1) {
                 const unit = /[a-z%]+$/i.exec(text.decode([0]))?.[0]
@@ -67,7 +89,7 @@ export function colorsOf(shape: Shape): readonly number[] {
     let colors = COLORS.get(shape)
     if (colors === undefined) {
         colors = shape.keys
-            .filter((key) => key.text === colorCodec)
+            .filter((key) => key.text !== null && key.text === colorCodec)
             .map((key) => key.first)
         COLORS.set(shape, colors)
     }
@@ -84,7 +106,7 @@ export function colorsToSrgb(
     for (let c = 0; c < colors.length; c++) {
         const first = colors[c]!
         // from the block: a Float32Array or an integer array would round OKLab first
-        oklabIntoSrgb(
+        toSrgb!(
             block[first]!,
             block[first + 1]!,
             block[first + 2]!,

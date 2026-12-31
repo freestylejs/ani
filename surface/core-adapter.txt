@@ -48,17 +48,19 @@ abstract class TimingFunction
 type ValueOn<E, G> = [E] extends [ClockEngine | undefined] ? AniValue<G> : AniBrowserValue<G>;
 type ValuesOf<I> = { [K in keyof I]: I[K] extends AniText ? string : I[K] extends number ? number : I[K] extends readonly number[] ? Numbers<I[K]> : I[K]; };
 const watchLooks: (link: ComponentLink, asks: () => void) => (said?: object | undefined) => number
-reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
-reached interface AniBrowserValue<G, T = Playback> extends Live<Readonly<G>>, Movable<G, T> { readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; }
-reached type AniDevWarningCode = 'ANI_DEV_CONFLICTING_WRITERS' | 'ANI_DEV_DISPOSED_USE' | 'ANI_DEV_LAYOUT_UNCAPTURED' | 'ANI_DEV_LAYOUT_OWNED_WRITE' | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM' | 'ANI_DEV_LAYOUT_FIXED_DESCENDANT' | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE' | 'ANI_DEV_LAYOUT_STALE' | 'ANI_DEV_LAYOUT_UNSUPPORTED' | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT' | 'ANI_DEV_LAYOUT_MOVER_CAP' | 'ANI_DEV_LAYOUT_MOVER_HEADROOM' | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP' | 'ANI_DEV_LAYOUT_DUPLICATE_ID' | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY' | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER' | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT' | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION' | 'ANI_DEV_DRIVE_FOLLOWER_TAKE' | 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED' | 'ANI_DEV_DRIVE_RELEASE_ORDER' | 'ANI_DEV_PRESENCE_NO_REGISTRANT' | 'ANI_DEV_GESTURE_DUPLICATE_COPY' | 'ANI_DEV_GESTURE_CAPTURE_REFUSED' | 'ANI_DEV_GESTURE_TOUCH_ACTION' | 'ANI_DEV_GESTURE_BROWSER_CANCEL' | 'ANI_DEV_GESTURE_SLOP_ORDER' | 'ANI_DEV_GESTURE_NATIVE_UI' | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT' | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE';
+reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>>, Readable { get(index: number, key: NumberKey<G>): number; readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bind(targets: ArrayLike<Target>, look: AniStyle<Extract<keyof G, string>>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; bindAt(index: number, target: Target, look: AniStyle<Extract<keyof G, string>>): () => void; }
+reached interface AniBrowserValue<G, T = Playback> extends Live<Readonly<G>>, Movable<G, T>, Readable { get(key: NumberKey<G>): number; readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; bind(target: Target, look: AniStyle<Extract<keyof G, string>>): () => void; }
+reached type AniDevWarningCode = 'ANI_DEV_CONFLICTING_WRITERS' | 'ANI_DEV_DISPOSED_USE' | 'ANI_DEV_LAYOUT_UNCAPTURED' | 'ANI_DEV_LAYOUT_OWNED_WRITE' | 'ANI_DEV_LAYOUT_ANCESTOR_TRANSFORM' | 'ANI_DEV_LAYOUT_FIXED_DESCENDANT' | 'ANI_DEV_LAYOUT_IN_FRAME_CAPTURE' | 'ANI_DEV_LAYOUT_STALE' | 'ANI_DEV_LAYOUT_UNSUPPORTED' | 'ANI_DEV_LAYOUT_SPRING_TIMEOUT' | 'ANI_DEV_LAYOUT_MOVER_CAP' | 'ANI_DEV_LAYOUT_MOVER_HEADROOM' | 'ANI_DEV_LAYOUT_PARTICIPANT_CAP' | 'ANI_DEV_LAYOUT_DUPLICATE_ID' | 'ANI_DEV_LAYOUT_PRESENCE_OPACITY' | 'ANI_DEV_LAYOUT_FOCUS_IN_FOLLOWER' | 'ANI_DEV_LAYOUT_REDUCED_NO_FIT' | 'ANI_DEV_LAYOUT_NESTED_GROUP_OPTION' | 'ANI_DEV_DRIVE_FOLLOWER_TAKE' | 'ANI_DEV_DRIVE_TERMINAL_MOVE' | 'ANI_DEV_DRIVE_HOLD_UNSUPPORTED' | 'ANI_DEV_DRIVE_RELEASE_ORDER' | 'ANI_DEV_PRESENCE_NO_REGISTRANT' | 'ANI_DEV_GESTURE_DUPLICATE_COPY' | 'ANI_DEV_GESTURE_CAPTURE_REFUSED' | 'ANI_DEV_GESTURE_TOUCH_ACTION' | 'ANI_DEV_GESTURE_BROWSER_CANCEL' | 'ANI_DEV_GESTURE_SLOP_ORDER' | 'ANI_DEV_GESTURE_NATIVE_UI' | 'ANI_DEV_VIEW_TRANSITION_NAME_LIMIT' | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE' | 'ANI_DEV_NO_FRAMES' | 'ANI_DEV_LATE_FRAME_READ' | 'ANI_DEV_FRAME_BACK';
 reached type AniErrorCode = 'ANI_INVALID_NODE' | 'ANI_UNREACHABLE_NODE' | 'ANI_INVALID_CONFIG' | 'ANI_INVALID_OPTIONS' | 'ANI_CODEC_MISMATCH' | 'ANI_SUBSCRIBER_QUARANTINED';
-reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; }
+reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>; }
+reached interface AniStyle<K extends string = string> { readonly [STYLE]: true; readonly styles: { readonly [name: string]: Css<K>; }; readonly draws?: readonly string[] | undefined; }
 reached interface AniText { readonly [TEXT]: true; }
 reached interface AniValue<G> extends AniBrowserValue<G, Timeline>, Scrubbable<G> { }
 reached type Axis = 'X' | 'Y' | 'Z';
 reached interface ClockEngine extends Engine { readonly [FRAMES]: true; }
 reached interface Coord { x: number; y: number; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
+reached interface Css<K extends string = string> { readonly [CSS]: true; readonly strings: readonly string[]; readonly keys: readonly K[]; }
 reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
 reached type CustomName = `--${string}`;
 reached type Drawer<V, S> = (value: Readonly<V>, index: number) => S & OnlyStyles<S>;
@@ -69,24 +71,32 @@ reached interface EachMotion<V> { readonly [EACH]: (value: V) => void; }
 reached interface Engine { readonly [ENGINE]: true; }
 reached type Extent = 'Width' | 'Height' | 'InlineSize' | 'BlockSize';
 reached type Flow = `${'Block' | 'Inline'}${'' | 'Start' | 'End'}`;
+reached type FollowTransition = SpringTransition | InstantTransition;
 reached type FunctionName = `${'translate' | 'scale' | 'rotate'}${Axis}` | `skew${'' | 'X' | 'Y'}`;
 reached type Given = Readonly<Record<string, string | number | undefined>>;
 reached type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
+reached interface InstantTransition extends Transition { readonly [INSTANT_WAY]: true; }
 reached type IsAny<T> = 0 extends 1 & T ? true : false;
+reached interface Layout { readonly stride: number; readonly keys: readonly LayoutKey[]; }
+reached interface LayoutKey { readonly name: string; readonly offset: number; readonly size: number; readonly kind: LayoutKind; readonly unit?: string; }
+reached type LayoutKind = 'number' | 'numbers' | 'color' | 'length';
 reached interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 reached type LengthName = Uncapitalize<Extent | Side> | `${'min' | 'max'}${Extent}` | `${'margin' | 'padding' | 'scrollMargin' | 'scrollPadding'}${'' | Side | Flow}` | `inset${'' | Flow}` | `border${'' | Side | Flow}Width` | `border${'' | Corner}Radius` | 'backgroundPositionX' | 'backgroundPositionY' | 'borderSpacing' | 'columnGap' | 'columnRuleWidth' | 'columnWidth' | 'cx' | 'cy' | 'flexBasis' | 'fontSize' | 'gap' | 'letterSpacing' | 'offsetDistance' | 'outlineOffset' | 'outlineWidth' | 'perspective' | 'r' | 'rowGap' | 'rx' | 'ry' | 'textDecorationThickness' | 'textIndent' | 'textUnderlineOffset' | 'wordSpacing';
 reached type Linking = new (value: unknown, said: object, live?: boolean) => ComponentLink;
-reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
+reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; settled(): Promise<void>; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
-reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
+reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; follow(goal: { readonly [K in keyof G]?: G[K]; }, how?: FollowTransition): void; }
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NoStyle = 'is no style: write it in `transform`';
+reached interface NumberBuffer { [index: number]: number; readonly length: number; }
+reached type NumberKey<G> = Extract<{ [K in keyof G]: G[K] extends number ? K : never; }[keyof G], string>;
 reached type NumberName = LengthName | PlainName;
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached function perceptual(t: number, duration: number): number;
 reached type PlainName = 'animationIterationCount' | 'aspectRatio' | 'borderImageOutset' | 'borderImageSlice' | 'borderImageWidth' | 'columnCount' | 'columns' | 'fillOpacity' | 'flex' | 'flexGrow' | 'flexShrink' | 'floodOpacity' | 'fontWeight' | 'gridArea' | 'gridColumn' | 'gridColumnEnd' | 'gridColumnStart' | 'gridRow' | 'gridRowEnd' | 'gridRowStart' | 'lineClamp' | 'lineHeight' | 'opacity' | 'order' | 'orphans' | 'scale' | 'stopOpacity' | 'strokeDasharray' | 'strokeDashoffset' | 'strokeMiterlimit' | 'strokeOpacity' | 'strokeWidth' | 'tabSize' | 'WebkitLineClamp' | 'widows' | 'zIndex' | 'zoom';
 reached interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;
+reached interface Readable { readInto(out: NumberBuffer, offset?: number, what?: 'value' | 'velocity'): number; readonly layout: Layout; }
 reached type Render = (value: Values, index: number) => Given;
 reached type Rows<G> = readonly Readonly<G>[];
 reached type RunResult = 'ended' | 'interrupted' | 'disposed';
@@ -94,6 +104,7 @@ reached interface Scrubbable<G> { scrub(motion: Goal<G>, progress: () => number)
 reached type Side = 'Top' | 'Right' | 'Bottom' | 'Left';
 reached type Speed<G> = { readonly [K in keyof G]?: G[K] extends number ? number : readonly number[]; };
 reached function spring(options: SpringOptions): Spring;
+reached interface SpringTransition extends Transition { readonly type: 'spring'; }
 reached type Status = 'IDLE' | 'PLAYING';
 reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: NoStyle | undefined; };
 reached type StyleName = CssName | Prefixed<CssName>;
@@ -102,7 +113,7 @@ reached type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never; }[k
 reached interface Timeline extends Playback { scrub(progress: () => number): this; }
 reached type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
 reached type TransformName = FunctionName | 'translate' | 'scale' | 'rotate';
-reached interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; }
+reached interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; at(t: number, from: number, to: number, velocity?: number): number; velocityAt(t: number, from: number, to: number, velocity?: number): number; endsAt(from: number, to: number, velocity?: number, tolerance?: { readonly position?: number; readonly speed?: number; }): number; }
 reached type Undrawn<G> = IsAny<G> extends true ? never : string extends keyof G ? never : { [K in keyof G]-?: G[K] extends number ? K extends NumberName | TransformName | CustomName ? never : K : G[K] extends string ? K extends StyleName | CustomName ? never : K : K; }[keyof G];
 reached type Values = Readonly<Record<string, unknown>>;
 reached type Way = { readonly type: 'spring'; readonly duration: number; readonly bounce: number; } | { readonly type: 'timing'; readonly duration: number; readonly timing: TimingFunction; };

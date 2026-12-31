@@ -1,4 +1,6 @@
 import { color as colorCodec, length as lengthCodec } from '~/values'
+import { oklabIntoSrgb } from '~/values/color'
+import { readsColors } from './reads'
 import type { AniText, Codec, Written } from './shape'
 
 const written = (kind: string, codec: Codec, value: string): AniText => {
@@ -7,8 +9,11 @@ const written = (kind: string, codec: Codec, value: string): AniText => {
 }
 
 /** A color a value starts from; it moves through OKLab, and is read and written as text. */
-export const color = (value: string): AniText =>
-    written('color', colorCodec, value)
+export const color = (value: string): AniText => {
+    // `readInto` writes this codec's colors in sRGB: told here, so a bundle with no color has no color code
+    readsColors(colorCodec, oklabIntoSrgb)
+    return written('color', colorCodec, value)
+}
 
 /** One codec a unit. */
 const LENGTHS = /*@__PURE__*/ new Map<string, Codec>()
