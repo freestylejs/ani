@@ -179,14 +179,15 @@ describe('ani.browser', () => {
         const way = ani.spring({ duration: 0.3, bounce: 0 })
         m.follow({ translateX: 10 }, way)
         h.pass(8)
-        is(live(e), 1)
+        // a hand's from the first call: drawn by frames
+        is(live(e), 0)
         // a pointer that moves every frame
         for (let i = 2; i <= 60; i++) {
             m.follow({ translateX: i * 10 }, way)
             h.pass(8)
         }
-        // the first was the browser's; the rest the hand drew
-        is(e.runs.length, 1)
+        // the hand drew all of it: no animation of the browser was started
+        is(e.runs.length, 0)
         is(live(e), 0)
         near(
             Number(/translateX\(([-\d.e]+)px\)/.exec(e.style.transform)![1]),
@@ -202,6 +203,15 @@ describe('ani.browser', () => {
         h.pass(5000)
         is(m.status, 'IDLE')
         is(e.style.transform, 'translateX(600px)')
+        is(live(e), 0)
+        // one follow alone: drawn by frames a moment, then one animation for all of it
+        m.follow({ translateX: 0 }, way)
+        for (let i = 0; i < 9; i++) h.pass(8)
+        is(live(e), 1)
+        is(e.runs.length, given + 2)
+        h.pass(5000)
+        is(m.status, 'IDLE')
+        is(e.style.transform, 'translateX(0px)')
         is(live(e), 0)
     })
 

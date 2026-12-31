@@ -714,6 +714,10 @@ export class BrowserStage implements Stage {
         return true
     }
 
+    take(item: Item): void {
+        this.hands.set(item, performance.now())
+    }
+
     /** The first frame of all it draws. */
     private play(
         started: readonly Animation[],

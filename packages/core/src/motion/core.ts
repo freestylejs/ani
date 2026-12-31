@@ -73,6 +73,8 @@ export interface Stage {
     draw(): void
     /** Leaves an item, which is written inline. */
     land(item: Item): void
+    /** A hand has the item from now: it is drawn by frames until it is left alone. */
+    take(item: Item): void
     /** Nothing moves any more. */
     rest(): void
     /** Whether what moves would look the same, drawn by what a component says now. */
@@ -534,9 +536,12 @@ export class Core {
         if (item.chase === null) this.chasers++
         item.chase = run
         this.launch(run, true)
-        // on `ani.browser`, a call within 50 ms has it drawn by frames at once, not given a second animation
-        if (this.stage !== null && this.chooser === null && item.moving > 0)
+        // on `ani.browser` it is a hand's from the first call: drawn by frames
+        // while calls come, and given to the browser once, when they stop
+        if (this.stage !== null && this.chooser === null && item.moving > 0) {
             item.changed = 2
+            this.stage.take(item)
+        }
     }
 
     /**
