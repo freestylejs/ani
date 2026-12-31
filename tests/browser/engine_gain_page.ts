@@ -106,8 +106,8 @@ const frameWork = () =>
 
 interface Scene {
     go(turn: number): void
-    /** Goes there by `follow`, aimed again in place (Motion has none: it starts anew). */
-    follow(turn: number): void
+    /** Goes there by `follow`, aimed again in place (Motion has none: it starts anew); rows have none. */
+    follow?(turn: number): void
     readonly over: boolean
     end(): void
 }
@@ -328,7 +328,7 @@ async function chase(
     const until = performance.now() + 1000
     for (let turn = 0; performance.now() < until; turn++) {
         if (by === 'to') page.go(turn)
-        else page.follow(turn)
+        else page.follow!(turn)
         await nextFrame()
     }
     performance.mark('gain-end')
