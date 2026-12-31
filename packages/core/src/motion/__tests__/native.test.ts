@@ -215,6 +215,52 @@ describe('ani.browser', () => {
         is(live(e), 0)
     })
 
+    it('a hand draws a follow from its first frame, late or not, as of that frame, and nothing waits on it', () => {
+        const way = ani.spring({ duration: 0.3, bounce: 0 })
+        const x = (e: ReturnType<typeof box>) =>
+            Number(/translateX\(([-\d.e]+)px\)/.exec(e.style.transform)?.[1])
+        // the first frame comes a frame after the call: it draws a frame of the motion
+        const h = host(),
+            e = box(),
+            m = ani.value({ translateX: 0 }, { engine: h.engine })
+        m.bind(e)
+        m.follow({ translateX: 100 }, way)
+        h.block(1000 / 60)
+        is(live(e), 0)
+        expect(x(e)).toBeGreaterThan(1)
+        near(x(e), m.value.translateX, 1e-3)
+        // a first frame 80 ms late is still a hand's: nothing is baked to be cancelled
+        const late = box(),
+            n = ani.value({ translateX: 0 }, { engine: h.engine })
+        n.bind(late)
+        n.follow({ translateX: 100 }, way)
+        h.block(80)
+        n.follow({ translateX: 120 }, way)
+        h.block(8)
+        is(late.runs.length, 0)
+        // a row in hand is drawn while another row waits for the browser to start it
+        const els = [box(), box()],
+            l = ani.list({ translateX: 0 }, { count: 2, engine: h.engine })
+        l.bind(els)
+        l.at(0).follow({ translateX: 100 }, way)
+        l.at(1).to({ translateX: 100 }, way)
+        const seen: number[] = []
+        for (let i = 0; i < 4; i++) {
+            h.step(1000 / 60)
+            seen.push(x(els[0]!))
+        }
+        // drawn by hand while the other waits; then, left alone, given to the browser
+        for (let i = 1; i < 3; i++)
+            expect(seen[i]!).toBeGreaterThan(seen[i - 1]!)
+        is(live(els[0]!), 1)
+        is(live(els[1]!), 1)
+        h.pass(5000)
+        is(
+            els.map((e) => e.style.transform),
+            ['translateX(100px)', 'translateX(100px)']
+        )
+    })
+
     it('samples a drawing for the frames to come, whatever turns come between', () => {
         const h = host(),
             e = box(),

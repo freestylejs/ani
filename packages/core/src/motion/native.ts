@@ -524,6 +524,8 @@ export class BrowserStage implements Stage {
     private readonly pieces = new Map<Item, number>()
     /** When a hand last put a value of an item in place, in ms of the page. */
     private readonly hands = new Map<Item, number>()
+    /** Items a hand took (`follow`) that no frame has drawn yet: the next one draws them by hand. */
+    private readonly taken = new Set<Item>()
 
     constructor(core: Core) {
         this.core = core
@@ -614,6 +616,8 @@ export class BrowserStage implements Stage {
         const held = fresh
             ? Math.min(Math.max(0, time - this.asked!), 1000 / 60)
             : 0
+        /** What a hand has, drawn once the rest is baked. */
+        const hand: Item[] = []
         const started: Animation[] = []
         const ends: number[] = []
         let source: Item | null = null
@@ -623,7 +627,7 @@ export class BrowserStage implements Stage {
         for (const item of core.items) {
             const from = item.lead ?? item
             if (this.inHand(item, time)) {
-                if (from.moving > 0) core.show(from)
+                if (from.moving > 0) hand.push(from)
                 continue
             }
             if (!item.changed) continue
@@ -676,10 +680,17 @@ export class BrowserStage implements Stage {
                     report(error)
                 }
         }
-        if (fresh) this.play(started, ends, held)
+        if (fresh && hand.length > 0) {
+            // a hand draws as of now: what was baked starts from the same moment,
+            // and the time of its start is known at once (nothing waits for it)
+            this.held = held / 1000
+            if (held > 0) core.sync()
+            this.begin(started, ends, held, time)
+        } else if (fresh) this.play(started, ends, held)
         else
             for (const animation of started)
                 animation.startTime = this.zero! + this.seen * 1000
+        for (const item of hand) core.show(item)
         this.arm()
     }
 
@@ -691,6 +702,14 @@ export class BrowserStage implements Stage {
      */
     private inHand(item: Item, time: number): boolean {
         const { hands } = this
+        // taken: by hand from its first frame, however late that comes
+        if (this.taken.delete(item) && item.moving > 0) {
+            hands.set(item, time)
+            this.leave(item)
+            item.changed = 0
+            this.queue()
+            return true
+        }
         const last = hands.get(item)
         if (item.changed) {
             if (item.changed < 2 || item.moving === 0) {
@@ -715,7 +734,27 @@ export class BrowserStage implements Stage {
     }
 
     take(item: Item): void {
-        this.hands.set(item, performance.now())
+        this.taken.add(item)
+    }
+
+    /** The first frame, where a hand draws: what was baked starts at `time - held`, said at once. */
+    private begin(
+        started: readonly Animation[],
+        ends: readonly number[],
+        held: number,
+        time: number
+    ): void {
+        this.asked = null
+        this.timers = null
+        this.zero = time - held
+        for (let i = 0; i < started.length; i++) {
+            const animation = started[i]!
+            // one that is over by now would start again
+            if (held >= ends[i]!) {
+                animation.currentTime = held
+                animation.pause()
+            } else animation.startTime = this.zero
+        }
     }
 
     /** The first frame of all it draws. */
@@ -773,6 +812,7 @@ export class BrowserStage implements Stage {
     }
 
     private leave(item: Item): void {
+        this.taken.delete(item)
         item.changed = item.moving > 0 ? 1 : 0
         this.pieces.delete(item)
         if (item.moving === 0) this.hands.delete(item)
@@ -800,6 +840,7 @@ export class BrowserStage implements Stage {
 
     rest(): void {
         clearTimeout(this.alarm)
+        this.taken.clear()
         this.zero = null
         this.timers = null
         this.asked = null

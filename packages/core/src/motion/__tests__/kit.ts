@@ -207,6 +207,11 @@ export function host() {
         frame() {
             waapi.frame()
         },
+        /** Lets `ms` pass and draws one frame; the browser starts nothing by itself. */
+        step(ms: number) {
+            waapi.advance(ms)
+            waapi.frame()
+        },
         /** Lets `ms` pass while the page is busy. */
         block(ms: number) {
             waapi.advance(ms)
