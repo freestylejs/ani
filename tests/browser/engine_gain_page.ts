@@ -106,6 +106,8 @@ const frameWork = () =>
 
 interface Scene {
     go(turn: number): void
+    /** Goes there by `follow`, aimed again in place (Motion has none: it starts anew). */
+    follow(turn: number): void
     readonly over: boolean
     end(): void
 }
@@ -126,6 +128,9 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
         await nextFrame()
         return {
             go(turn) {
+                motion.go((i) => goalOf(i, turn), MOTION_SPRING)
+            },
+            follow(turn) {
                 motion.go((i) => goalOf(i, turn), MOTION_SPRING)
             },
             get over() {
@@ -150,6 +155,10 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
     return {
         go(turn) {
             for (let i = 0; i < n; i++) values[i]!.to(goalOf(i, turn), spring)
+        },
+        follow(turn) {
+            for (let i = 0; i < n; i++)
+                values[i]!.follow(goalOf(i, turn), spring)
         },
         get over() {
             return values.every(({ status }) => status === 'IDLE')
@@ -307,14 +316,19 @@ async function loop(name: EngineName, n: number): Promise<void> {
     page.remove()
 }
 
-/** Goes somewhere else with every frame for a second, as under a pointer. */
-async function chase(name: EngineName, n: number): Promise<void> {
+/** Goes somewhere else with every frame for a second, as under a pointer: by `to`, or by `follow`. */
+async function chase(
+    name: EngineName,
+    n: number,
+    by: 'to' | 'follow' = 'to'
+): Promise<void> {
     const page = await scene(name, n)
     await sleep(100)
     performance.mark('gain-start')
     const until = performance.now() + 1000
     for (let turn = 0; performance.now() < until; turn++) {
-        page.go(turn)
+        if (by === 'to') page.go(turn)
+        else page.follow(turn)
         await nextFrame()
     }
     performance.mark('gain-end')

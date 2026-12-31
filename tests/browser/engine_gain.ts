@@ -184,6 +184,12 @@ try {
             await measure('loop 20', () => run(page, 'loop', engine, 20))
             await measure('chase 1', () => run(page, 'chase', engine, 1))
             await measure('chase 20', () => run(page, 'chase', engine, 20))
+            await measure('follow 1', () =>
+                run(page, 'chase', engine, 1, 'follow')
+            )
+            await measure('follow 20', () =>
+                run(page, 'chase', engine, 20, 'follow')
+            )
             await measure('busy 1', () => run(page, 'busy', engine, 1, 100))
             await measure('busy 20', () => run(page, 'busy', engine, 20, 100))
             await page.close()
