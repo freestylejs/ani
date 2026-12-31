@@ -129,6 +129,16 @@ function assertFollow(way: How): How {
 const NO_RUNS: Run[] = []
 const NO_ITEMS: readonly Item[] = []
 const NO_PAINTERS: readonly Painter[] = []
+const NO_LISTENERS: readonly Listener[] = []
+
+/** Every way of coming to rest that was asked for, one object each: values told alike share it. */
+const RESTS = new Map<string, Rest>()
+function restFor(position: number, speed: number): Rest {
+    const key = `${position},${speed}`
+    let rest = RESTS.get(key)
+    if (rest === undefined) RESTS.set(key, (rest = { position, speed }))
+    return rest
+}
 
 /** When a spring has settled, in a key's units, unless `tolerance` says. */
 export const REST: Rest = { position: 1e-3, speed: 1e-3 }
@@ -179,9 +189,11 @@ export class Core {
     }
     /** The way `follow` was last given, checked. */
     private followed: How | null = null
-    /** What `settled()` gave, until it rests. */
-    private resting: Promise<void> | null = null
-    private rested: (() => void) | null = null
+    /** What `settled()` gave, and what resolves it, until it rests. */
+    private resting: {
+        readonly promise: Promise<void>
+        readonly resolve: () => void
+    } | null = null
 
     /** The clock, when it measures time. */
     private readonly timed: TimedClock | null
@@ -207,7 +219,7 @@ export class Core {
     private arrived: Run[] = NO_RUNS
     /** Timelines someone waits for. */
     private awaited: Set<Run> | null = null
-    listeners: readonly Listener[] = []
+    listeners: readonly Listener[] = NO_LISTENERS
     /** Told when anything was sent another way, or put in place. */
     heard: (() => void) | null = null
     private telling = false
@@ -277,6 +289,16 @@ export class Core {
     restOf(key: string): Rest {
         const { tolerance } = this
         if (tolerance === undefined) return REST
+        // one for every key: no key needs one of its own
+        if (this.rests === null && !isFields(tolerance[key])) {
+            const { position = REST.position, speed = REST.speed } = (
+                typeof (tolerance.position ?? tolerance.speed) === 'number'
+                    ? tolerance
+                    : {}
+            ) as Partial<Rest>
+            if (!Object.values(tolerance).some(isFields))
+                return restFor(position, speed)
+        }
         this.rests ??= new Map()
         const known = this.rests.get(key)
         if (known !== undefined) return known
@@ -288,7 +310,7 @@ export class Core {
               : {}
         const { position = REST.position, speed = REST.speed } =
             own as Partial<Rest>
-        const rest = { position, speed }
+        const rest = restFor(position, speed)
         this.rests.set(key, rest)
         return rest
     }
@@ -488,18 +510,22 @@ export class Core {
     settled(): Promise<void> {
         this.sync()
         if (!this.busy || this.disposed) return Promise.resolve()
-        return (this.resting ??= new Promise((resolve) => {
-            this.rested = resolve
-        }))
+        if (this.resting === null) {
+            let resolve!: () => void
+            const promise = new Promise<void>((done) => {
+                resolve = done
+            })
+            this.resting = { promise, resolve }
+        }
+        return this.resting.promise
     }
 
     /** Whoever waited for it to rest is told. */
     private calmed(): void {
-        const { rested } = this
-        if (rested === null || (this.busy && !this.disposed)) return
-        this.rested = null
+        const { resting } = this
+        if (resting === null || (this.busy && !this.disposed)) return
         this.resting = null
-        rested()
+        resting.resolve()
     }
 
     /** `how`: a way of moving, or `{ transition, velocity }`. */
@@ -835,7 +861,7 @@ export class Core {
         if (stage === null || this.runs.length === 0) return
         this.advance(stage.passed())
         if (!this.busy) stage.rest()
-        if (this.rested !== null) this.calmed()
+        if (this.resting !== null) this.calmed()
         // `stale`: some item came to rest
         if (this.arrived.length === 0 && !this.stale) return
         this.tell()
@@ -978,7 +1004,7 @@ export class Core {
 
     /** The clock runs it while it is busy, unless an engine draws it. */
     private tick(): void {
-        if (this.rested !== null) this.calmed()
+        if (this.resting !== null) this.calmed()
         const ticks = this.busy && this.stage === null
         if (ticks === this.ticking) return
         this.ticking = ticks
@@ -1401,7 +1427,7 @@ export class Core {
         }
         this.movers = NO_ITEMS
         this.touched = null
-        this.listeners = []
+        this.listeners = NO_LISTENERS
     }
 }
 
