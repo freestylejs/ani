@@ -15,7 +15,7 @@ import { DUE, EPSILON, type Lane, V0 } from './lane'
 import type { Said } from './link'
 import type { Render } from './look'
 import { type Plan, samePlan } from './read'
-import type { Item, Shape } from './shape'
+import type { Drawn, Item, Shape } from './shape'
 import { framesOf, paceOf, timeOf } from './trace'
 import { draw, viewsOf } from './views'
 
@@ -529,7 +529,7 @@ export class BrowserStage implements Stage {
     /** Items a hand took (`follow`) that no frame has drawn yet: the next one draws them by hand. */
     private readonly taken = new Set<Item>()
     /** Animations it cancelled, which nothing may start again. */
-    private readonly dropped = new WeakSet<Animation>()
+    private readonly dropped = new WeakSet<Drawn>()
 
     constructor(core: Core) {
         this.core = core
