@@ -36,6 +36,8 @@ export class List extends Core {
         )
             return this.grow(count)
         this.open()
+        if (this.ones !== null && this.ones.length > count)
+            this.ones.length = count
         while (items.length > count) {
             const item = items.pop()!
             // it stays as it is
@@ -96,8 +98,12 @@ export class List extends Core {
     /** One item, as a value of its own. */
     at(index: number): unknown {
         this.assertItem(index)
-        return new One(this, index)
+        const ones = (this.ones ??= [])
+        return (ones[index] ??= new One(this, index))
     }
+
+    /** Each item as a value of its own, once asked for. */
+    private ones: One[] | null = null
 
     protected override open(): void {
         super.open()
@@ -144,6 +150,7 @@ class One {
     readonly timeline: (motion: unknown, how?: unknown) => Run
     readonly scrub: (motion: unknown, progress: () => number) => Run
     readonly set: (values: unknown) => void
+    readonly follow: (goal: unknown, how?: unknown) => void
     private readonly list: List
     private readonly index: number
 
@@ -155,6 +162,7 @@ class One {
         this.scrub = (motion, progress) =>
             list.prepare(motion, STRAIGHT, index).scrub(progress)
         this.set = (values) => list.set(values, index)
+        this.follow = (goal, how) => list.follow(goal, how, index)
     }
 
     get value(): unknown {

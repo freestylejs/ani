@@ -2,7 +2,7 @@
 export { defaultClock as clock } from '~/loop'
 export { frames } from './auto'
 export { delay, loop, parallel, sequence, set, stagger, to } from './grammar'
-export { curve, spring } from './how'
+export { curve, instant, spring } from './how'
 export { keyframes } from './keyframes'
 export { list } from './list'
 export { browser } from './native'

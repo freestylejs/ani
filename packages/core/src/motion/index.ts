@@ -1,6 +1,13 @@
 export type { Engine, ReducedMotion, Status } from './core'
 export type { EachMotion, Motion, Offset } from './grammar'
-export type { Curve, Ease, Transition } from './how'
+export type {
+    Curve,
+    Ease,
+    FollowTransition,
+    InstantTransition,
+    SpringTransition,
+    Transition,
+} from './how'
 export * as ani from './namespace'
 export type { RunResult, TimelineStatus } from './run'
 export type { AniText } from './shape'

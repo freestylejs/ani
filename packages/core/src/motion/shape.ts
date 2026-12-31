@@ -257,6 +257,8 @@ export class Item {
     twins: Item[] | null = null
     /** The item this one is drawn from. */
     lead: Item | null = null
+    /** The timeline `follow` aims anew while it plays. */
+    chase: Run | null = null
 
     /** `block`: its numbers. Items that start alike share them until one is to move. */
     constructor(shape: Shape, block: number[]) {

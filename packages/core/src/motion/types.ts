@@ -2,7 +2,7 @@ import type { AnimationClockInterface } from '~/loop'
 import type { ClockEngine } from './auto'
 import type { Engine, ReducedMotion, Status } from './core'
 import type { EachMotion, Motion } from './grammar'
-import type { Transition } from './how'
+import type { FollowTransition, Transition } from './how'
 import type { Target } from './look'
 import type { RunResult, TimelineStatus } from './run'
 import type { AniText } from './shape'
@@ -101,6 +101,8 @@ interface Live<V> {
     readonly status: Status
     /** Everything stays where it is. */
     stop(): void
+    /** Resolves once nothing moves it: at once, when nothing does. */
+    settled(): Promise<void>
     /** Draws once more (what a render function reads elsewhere changed). */
     redraw(): void
     onUpdate(
@@ -120,6 +122,17 @@ interface Movable<G, T> {
     timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T
     /** Is there, at once and at rest. */
     set(value: { readonly [K in keyof G]?: G[K] }): void
+    /**
+     * Goes after `goal` from where it is, at the speed it has, and makes no
+     * timeline: each call while it is on its way aims it anew in place. For a
+     * pointer, a drag, or anything told where to be again and again. A spring
+     * (the value's own by default) or `ani.instant`, which keeps up exactly
+     * and hands the speed of the hand to what comes next.
+     */
+    follow(
+        goal: { readonly [K in keyof G]?: G[K] },
+        how?: FollowTransition
+    ): void
 }
 interface Scrubbable<G> {
     /** Follows a progress from 0 to 1 in place of the clock; straight, where the motion names no way. */

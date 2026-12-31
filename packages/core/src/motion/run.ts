@@ -190,7 +190,7 @@ export class Run {
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__ ? 'scrub(progress) needs a motion that ends.' : ''
             )
-        core.follow(this, progress)
+        core.steer(this, progress)
         return this
     }
 

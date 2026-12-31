@@ -156,6 +156,7 @@ const chooser: Chooser = {
         if (
             full ||
             core.pinned ||
+            core.chasing ||
             core.listeners.length > 0 ||
             core.read !== undefined
         )

@@ -166,6 +166,19 @@ export class Lane {
         this.leg(to, how, 0, x, speed)
     }
 
+    /** Aimed anew while its timeline plays: a leg from `x` at `at`, leaving with `speed`, and no plan. */
+    aim(to: number, how: How, at: number, x: number, speed: number): void {
+        this.plan = null
+        this.course = null
+        this.block[this.base + DUE] = Number.POSITIVE_INFINITY
+        this.leg(to, how, at, x, how.spring === null ? 0 : speed)
+    }
+
+    /** At rest, and the speed a hand gave it is gone. */
+    calm(): void {
+        this.block[this.base + V0] = 0
+    }
+
     /** Goes to `to` from `x` at `at`, leaving with `speed`. */
     private leg(
         to: number,
@@ -418,7 +431,9 @@ export class Lane {
 /** The speed a lane has, in seconds of the clock. */
 export function speedOf(lane: Lane): number {
     const { run } = lane
-    if (run === null || !lane.moving) return 0
+    // a hand put it in place, and it keeps the speed the hand had
+    if (run === null) return lane.moving ? 0 : lane.block[lane.base + V0]!
+    if (!lane.moving) return 0
     const { drive } = run
     if (drive === null) return lane.velocity(run.at) * run.pace
     // moved by an input: how far it went in the last frame

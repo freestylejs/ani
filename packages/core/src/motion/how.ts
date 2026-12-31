@@ -28,6 +28,20 @@ export interface Transition {
     readonly duration: number
 }
 
+/** A spring: `ani.spring`. `follow` takes one. */
+export interface SpringTransition extends Transition {
+    readonly type: 'spring'
+}
+
+declare const INSTANT_WAY: unique symbol
+/** `ani.instant`: no time at all. `follow` takes it to keep up with a hand. */
+export interface InstantTransition extends Transition {
+    readonly [INSTANT_WAY]: true
+}
+
+/** What `follow` moves by: a spring or `ani.instant`, never a curve. */
+export type FollowTransition = SpringTransition | InstantTransition
+
 /**
  * What a `Transition` is. Ways written alike are one object (`WAYS`), so
  * "moves the same way" is `===`, and everything the physics remembers by
@@ -95,12 +109,12 @@ const DEFAULT_DURATION = 0.5
  */
 export function spring(
     options: { readonly duration?: number; readonly bounce?: number } = {}
-): Transition {
+): SpringTransition {
     const duration = options.duration ?? DEFAULT_DURATION
     const bounce = options.bounce ?? 0
     const key = `${duration},${bounce}`
     const known = WAYS.get(key)
-    if (known !== undefined) return known as unknown as Transition
+    if (known !== undefined) return known as unknown as SpringTransition
     if (!(bounce > -1 && bounce < 1))
         fail(
             'ANI_INVALID_NODE',
@@ -121,7 +135,7 @@ export function spring(
     return remember(
         key,
         new How(duration, regimeOf(duration, bounce), bounce, null, null)
-    ) as unknown as Transition
+    ) as unknown as SpringTransition
 }
 
 /**
@@ -225,6 +239,19 @@ export function curve(
 
 /** How a step moves when nothing says. */
 export const DEFAULT = /*@__PURE__*/ spring() as unknown as How
+/**
+ * No time at all: `follow` puts the value where it is told, as a hand moves
+ * it, and keeps the speed of the hand for what comes next.
+ */
+export const INSTANT = /*@__PURE__*/ new How(
+    0,
+    null,
+    'instant',
+    straight,
+    'linear'
+)
+/** `ani.instant`: the way `follow` keeps up with a hand exactly. */
+export const instant = INSTANT as unknown as InstantTransition
 /** Straight: how `scrub` follows a step that names no way of moving. */
 export const STRAIGHT = /*@__PURE__*/ new How(
     1,

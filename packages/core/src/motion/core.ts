@@ -18,7 +18,7 @@ import {
 import { Aims, firstOf } from './aims'
 import { auto } from './auto'
 import { fail, report, SET } from './fault'
-import { DEFAULT, type How, isHow } from './how'
+import { DEFAULT, type How, INSTANT, isHow } from './how'
 import { EPSILON, type Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
 import { type Given, Painter, type Render, type Target } from './look'
@@ -99,6 +99,29 @@ const NONE = 0
 const LISTED = 1
 const OVER = 2
 
+/** How long after a hand last moved a value its speed is still the hand's, in seconds. */
+const HAND = 0.1
+
+/** A number, or `size` of them. */
+const isNumbers = (to: unknown, size: number): boolean =>
+    size === 1
+        ? typeof to === 'number' && to - to === 0
+        : Array.isArray(to) &&
+          to.length === size &&
+          to.every((n) => typeof n === 'number' && n - n === 0)
+
+/** What `follow` moves by: a spring, or `ani.instant`. */
+function assertFollow(way: How): How {
+    if (!isHow(way) || (way.spring === null && way !== INSTANT))
+        fail(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? 'follow moves by a spring, or by `ani.instant`: a curve starts again from rest each time and never gets there.'
+                : ''
+        )
+    return way
+}
+
 /** Shared by every value until it has its own: never written to. */
 const NO_RUNS: Run[] = []
 const NO_ITEMS: readonly Item[] = []
@@ -144,6 +167,15 @@ export class Core {
     shown = false
     /** The clock draws it for good. */
     pinned = false
+    /** It follows something (`follow`): the clock draws it while it does. */
+    chasing = false
+    /** The way `follow` was last given, checked. */
+    private followed: How | null = null
+    /** When an instant `follow` last put keys in place, in ms of the clock: their speed is a hand's. */
+    private handAt = Number.NEGATIVE_INFINITY
+    /** What `settled()` gave, until it rests. */
+    private resting: Promise<void> | null = null
+    private rested: (() => void) | null = null
 
     /** The clock, when it measures time. */
     private readonly timed: TimedClock | null
@@ -293,7 +325,145 @@ export class Core {
     }
 
     to(motion: unknown, how?: unknown, only = -1): Run {
+        this.chasing = false
         return this.launch(this.make(motion, how, only), false)
+    }
+
+    /* ───────────── following ───────────── */
+
+    /**
+     * Goes after `goal` from where it is now, at the speed it has: no timeline
+     * is made for it. While it is on its way, each call aims its lanes anew in
+     * place, so a hand that moves every frame costs what a step costs.
+     */
+    follow(goal: unknown, how?: unknown, only = -1): void {
+        if (this.disposed) {
+            if (__ANI_DEV__) warnDisposed(this)
+            return
+        }
+        const way = how === undefined ? this.how : (how as How)
+        // what was checked once stays good: a way is frozen, and a goal is checked key by key below
+        if (way !== this.followed) this.followed = assertFollow(way)
+        if (only >= 0) this.assertItem(only)
+        this.chasing = true
+        const item = this.items[only < 0 ? 0 : only]!
+        // the keys of a definition are none of its lanes: it is turned away below
+        if (
+            way !== INSTANT &&
+            typeof goal === 'object' &&
+            goal !== null &&
+            this.aimed(item, goal as Values, way, only)
+        )
+            return
+        if (!isFields(goal))
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? 'follow(goal) takes the numbers to go to, key by key.'
+                    : ''
+            )
+        if (way === INSTANT) return this.hand(goal as Values, only)
+        item.chase = this.launch(this.make(goal, way, only), false)
+    }
+
+    /** Aims the lanes of the timeline it follows with anew, where that one still has every key of `goal`. */
+    private aimed(item: Item, goal: Values, way: How, only: number): boolean {
+        const run = item.chase
+        if (
+            run === null ||
+            run.cut ||
+            run.state !== 'PLAYING' ||
+            run.place !== LISTED ||
+            run.drive !== null ||
+            run.only !== only ||
+            this.stage !== null
+        )
+            return false
+        // one that copies another, or is copied, keeps its own course
+        if (item.lead !== null || (item.twins?.length ?? 0) > 0) return false
+        const { byName } = item.shape
+        for (const name in goal) {
+            const key = byName.get(name)
+            const to = goal[name]
+            if (key === undefined || !isNumbers(to, key.size)) return false
+            for (let part = 0; part < key.size; part++)
+                if (item.lanes[key.first + part]!.run !== run) return false
+        }
+        const { at } = run
+        let woke = false
+        for (const name in goal) {
+            const key = byName.get(name)!
+            for (let part = 0; part < key.size; part++) {
+                const lane = item.lanes[key.first + part]!
+                const to = numberOf(goal[name], part)
+                if (lane.moving && lane.to === to && lane.how === way) continue
+                const speed = lane.moving ? lane.velocity(at) : 0
+                lane.aim(to, way, at, item.block[lane.slot]!, speed)
+                if (!lane.moving) {
+                    turn(item, lane, true)
+                    run.left++
+                    woke = true
+                }
+            }
+        }
+        if (woke) this.stale = true
+        this.tick()
+        return true
+    }
+
+    /** An instant `follow`: values put in place, with the speed a hand moved them at. */
+    private hand(goal: Values, only: number): void {
+        const now = this.timed !== null ? this.timed.now() : performance.now()
+        const took = (now - this.handAt) / 1000
+        const fresh = took > 0 && took <= HAND
+        const item = this.items[only < 0 ? 0 : only]!
+        const before = fresh ? item.block.slice() : null
+        this.set(goal, only)
+        if (this.disposed) return
+        this.handAt = now
+        const { byName } = item.shape
+        for (const name in goal) {
+            const key = byName.get(name)
+            if (key === undefined) continue
+            for (let part = 0; part < key.size; part++) {
+                const lane = item.lanes[key.first + part]!
+                const x = item.block[lane.slot]!
+                lane.hold(
+                    x,
+                    before === null ? 0 : (x - before[lane.slot]!) / took
+                )
+            }
+        }
+    }
+
+    /** Lanes a hand left: the speed they keep is the hand's only while it moved a moment ago. */
+    private letGo(): void {
+        const { timed } = this
+        const now = timed !== null ? timed.now() : performance.now()
+        const stale = (now - this.handAt) / 1000 > HAND
+        this.handAt = Number.NEGATIVE_INFINITY
+        if (!stale) return
+        for (const item of this.items)
+            for (const lane of item.lanes)
+                if (lane.run === null && !lane.moving) lane.calm()
+    }
+
+    /** Resolves when nothing moves it any more: at once, where nothing does. One promise until then. */
+    settled(): Promise<void> {
+        this.sync()
+        if (!this.busy || this.disposed) return Promise.resolve()
+        return (this.resting ??= new Promise((resolve) => {
+            this.rested = resolve
+        }))
+    }
+
+    /** Whoever waited for it to rest is told. */
+    private calmed(): void {
+        const { rested } = this
+        if (rested === null || (this.busy && !this.disposed)) return
+        this.rested = null
+        this.resting = null
+        rested()
     }
 
     /** `how`: a way of moving, or `{ transition, velocity }`. */
@@ -313,6 +483,7 @@ export class Core {
      * already, and is then the one that does it.
      */
     launch(run: Run, again: boolean): Run {
+        if (this.handAt !== Number.NEGATIVE_INFINITY) this.letGo()
         const aims = spare ?? new Aims()
         spare = null
         aims.list(run)
@@ -480,7 +651,7 @@ export class Core {
     }
 
     /** Lets an input move a timeline's time. */
-    follow(run: Run, progress: () => number): void {
+    steer(run: Run, progress: () => number): void {
         if (this.disposed) return
         // the application's function runs before anything changes
         const first = progress()
@@ -605,6 +776,8 @@ export class Core {
     /** Everything stays where it is. */
     stop(): void {
         if (this.disposed) return
+        this.chasing = false
+        for (const item of this.items) item.chase = null
         this.open()
         // one that only waits holds no lane that moves
         for (const run of this.runs) if (run.left === 0) run.lose(false)
@@ -626,6 +799,7 @@ export class Core {
         if (stage === null || this.runs.length === 0) return
         this.advance(stage.passed())
         if (!this.busy) stage.rest()
+        if (this.rested !== null) this.calmed()
         // `stale`: some item came to rest
         if (this.arrived.length === 0 && !this.stale) return
         this.tell()
@@ -768,6 +942,7 @@ export class Core {
 
     /** The clock runs it while it is busy, unless an engine draws it. */
     private tick(): void {
+        if (this.rested !== null) this.calmed()
         const ticks = this.busy && this.stage === null
         if (ticks === this.ticking) return
         this.ticking = ticks
@@ -1151,6 +1326,7 @@ export class Core {
         if (this.chooser !== null && stage !== null) this.leaveStage()
         this.tell()
         this.disposed = true
+        this.chasing = false
         for (const run of this.runs) run.end('disposed')
         if (this.awaited !== null)
             for (const run of [...this.awaited]) run.end('disposed')
