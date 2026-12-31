@@ -53,6 +53,7 @@ export type AniDevWarningCode =
     | 'ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE'
     | 'ANI_DEV_NO_FRAMES'
     | 'ANI_DEV_LATE_FRAME_READ'
+    | 'ANI_DEV_FRAME_BACK'
 
 const CODES: ReadonlySet<string> = /*@__PURE__*/ new Set<AniErrorCode>([
     'ANI_INVALID_NODE',

@@ -110,6 +110,7 @@ export class How {
                 from + (to - from) * this.ease!(t > 0 ? t / this.duration : 0)
             )
         }
+        if (t === Number.POSITIVE_INFINITY) return to
         const x0 = from - to
         return t > 0 ? to + spring.position(t, x0, velocity) : from
     }

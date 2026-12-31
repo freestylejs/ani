@@ -69,6 +69,8 @@ A list is one subscriber of the clock, however long it is. Items that move exact
 | `set(values)` | Values for all, or a function of the item. |
 | `at(index)` | One item. Throws where there is none. |
 | `value`, `velocity`, `target` | An array, an entry for each item. |
+| `get(index, key)`, `at(index).get(key)` | One number of one item, now. |
+| `readInto(buffer, offset?, what?)`, `layout` | Every item's numbers, item after item: one buffer for an instanced draw. |
 | `count`, `resize(count)` | How many items there are. |
 | `bind(elements, render?)`, `bindAt(index, element, render?)` | Draw. Return what undoes it. |
 | `onUpdate(listener)` | `{ value, status }`, where `value` is the array. |

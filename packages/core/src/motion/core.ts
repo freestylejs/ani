@@ -193,6 +193,11 @@ class Frame {
     close(): void {
         this.#open = false
     }
+
+    /** A plain copy: what JSON, a spread of `frame.value` or postMessage need. */
+    toJSON(): { value: unknown; status: 'PLAYING' | 'IDLE' } {
+        return { value: this.value, status: this.#status }
+    }
 }
 
 /** The one at hand; taken while in use, since a function of the app may move something itself. */
@@ -238,17 +243,16 @@ export class Core {
     get chasing(): boolean {
         // most never follow: one item's retarget in a long list stays O(1)
         if (this.chasers === 0) return false
-        let held = 0
-        let live = false
-        for (const { chase } of this.items) {
-            if (chase === null) continue
-            held++
-            if (!chase.cut && chase.state === 'PLAYING') live = true
-        }
-        this.chasers = held
-        return live
+        // the first live one answers, as before
+        for (const { chase } of this.items)
+            if (chase !== null && !chase.cut && chase.state === 'PLAYING')
+                return true
+        // none is live any more: let them go, so the next read is O(1) again
+        for (const item of this.items) item.chase = null
+        this.chasers = 0
+        return false
     }
-    /** How many items may hold a timeline they follow; counted again when read. */
+    /** How many items hold a timeline they follow (live or not); 0 once a read found none live. */
     private chasers = 0
     /** The way `follow` was last given, checked. */
     private followed: How | null = null
@@ -1518,7 +1522,7 @@ export class Core {
                 const { block } = from
                 for (let slot = 0; slot < stride; slot++)
                     out[at + slot] = block[slot]!
-                if (colors.length > 0) colorsToSrgb(colors, out, at)
+                if (colors.length > 0) colorsToSrgb(colors, block, out, at)
             }
             at += stride
         }

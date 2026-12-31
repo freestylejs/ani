@@ -31,6 +31,7 @@ enter.play();
 -   `play()` goes on from where the timeline is held. A new one, or one that is over, starts from the state its keys have **now**. Begin the motion with `ani.set` to start from the same place each time.
 -   `pause()` holds the keys this timeline moves. Others go on.
 -   `seek(seconds)` shows a time. If it was playing, it plays on from there. If not, it is held there. A time beyond the start or the end is the start or the end.
+-   A timeline that is not playing is a function of its time: `seek(t)` shows exactly the numbers of `t`, whatever came before, back or forth. Sample one for an export or a scrubber.
 -   `finish()` is at its end, at once.
 
 The same time of a timeline is always the same picture, whether it was played, sought or scrubbed there, springs included.

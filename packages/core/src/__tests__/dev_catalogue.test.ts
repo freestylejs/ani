@@ -41,6 +41,13 @@ describe('development warning catalogue: ani-core', () => {
             value.to({ x: 1 })
             return { once: 'page', fire: () => void value.to({ x: 2 }) }
         },
+        // a given frame earlier than the last: once a process
+        ANI_DEV_FRAME_BACK() {
+            const clock = createClock({ frames: 'manual' })
+            clock.frame(100)
+            clock.frame(50)
+            return { once: 'page', fire: () => void clock.frame(10) }
+        },
         // an onUpdate frame read after its call: once a process
         ANI_DEV_LATE_FRAME_READ() {
             const manual = createManualClock()
@@ -71,6 +78,7 @@ describe('development warning catalogue: core registry rows', () => {
         expect(core.sort()).toEqual([
             'ANI_DEV_CONFLICTING_WRITERS',
             'ANI_DEV_DISPOSED_USE',
+            'ANI_DEV_FRAME_BACK',
             'ANI_DEV_LATE_FRAME_READ',
             'ANI_DEV_NO_FRAMES',
         ])

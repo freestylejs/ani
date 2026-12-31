@@ -20,25 +20,38 @@ describe("frames: 'manual'", () => {
         v.to({ x: 100 }, line(2))
         const seen: number[] = []
         for (let i = 0; i <= 3; i++) {
-            clock.frame(5000 + i * 1000)
+            clock.frame(i * 1000)
             seen.push(v.value.x)
         }
         is(seen, [0, 50, 100, 100])
-        expect(clock.now()).toBe(8000)
+        expect(clock.now()).toBe(3000)
     })
 
-    it('starts at the first frame it is given, whatever its time', () => {
+    it('counts from 0, so one first frame jumps exactly (a parallel export)', () => {
         const clock = createClock({ frames: 'manual' })
         const a = ani.value({ x: 0 }, { clock })
-        a.to({ x: 100 }, line(1))
-        const b = ani.value({ x: 0 }, { clock })
-        b.to({ x: 100 }, line(1))
-        clock.frame(123_456)
-        expect(a.value.x).toBe(0)
-        expect(b.value.x).toBe(0)
-        clock.frame(123_956)
+        a.to({ x: 100 }, line(4))
+        clock.frame(2000)
         expect(a.value.x).toBe(50)
-        expect(b.value.x).toBe(50)
+        // a live loop shortens a first frame far from 0, as any long gap
+        const live = createClock({ frames: 'manual', lagThreshold: 0.5 })
+        const b = ani.value({ x: 0 }, { clock: live })
+        b.to({ x: 100 }, line(1))
+        live.frame(123_456)
+        expect(b.value.x).toBeLessThan(2)
+        live.frame(123_956)
+        expect(b.value.x).toBeGreaterThan(50)
+    })
+
+    it('never goes back in time', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        v.to({ x: 100 }, line(1))
+        clock.frame(0)
+        clock.frame(500)
+        clock.frame(250)
+        clock.frame(500)
+        expect(v.value.x).toBe(50)
     })
 
     it('says whether it ran anything, and runs nothing inside its own frame', () => {
@@ -159,6 +172,41 @@ describe('onFrame', () => {
         expect(draws).toBe(1)
     })
 
+    it('runs no hook removed in this frame, nor any after dispose()', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        v.to({ x: 1 }, line(1))
+        const ran: string[] = []
+        let offB = (): void => undefined
+        clock.onFrame(() => {
+            ran.push('A')
+            offB()
+        })
+        offB = clock.onFrame(() => ran.push('B'))
+        clock.onFrame(() => {
+            ran.push('C')
+            clock.dispose()
+        })
+        clock.onFrame(() => ran.push('D'))
+        clock.frame(0)
+        is(ran, ['A', 'C'])
+    })
+
+    it('asks for one more frame for a change a hook makes', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        const seen: number[] = []
+        clock.onFrame(() => {
+            seen.push(v.get('x'))
+            if (v.get('x') === 1) v.set({ x: 2 })
+        })
+        v.set({ x: 1 })
+        expect(clock.frame(0)).toBe(true)
+        expect(clock.frame(16)).toBe(true)
+        expect(clock.frame(32)).toBe(false)
+        is(seen, [1, 2])
+    })
+
     it('reports what it throws, and draws on', () => {
         const errors: unknown[] = []
         const clock = createClock({
@@ -263,6 +311,17 @@ describe('reads that make no object', () => {
         code(() => list.get(5, 'x' as never), 'ANI_INVALID_OPTIONS')
     })
 
+    it('gives a plain copy of a frame to JSON', () => {
+        const clock = createClock({ frames: 'manual' })
+        const v = ani.value({ x: 0 }, { clock })
+        let json = ''
+        v.onUpdate((frame) => {
+            json = JSON.stringify(frame)
+        })
+        v.set({ x: 3 })
+        expect(json).toBe('{"value":{"x":3},"status":"IDLE"}')
+    })
+
     it('tells onUpdate the value of its frame, made only when it is read', () => {
         const clock = createClock({ frames: 'manual' })
         const v = ani.value({ x: 0 }, { clock })
@@ -351,6 +410,33 @@ describe('retargeting one item of a long list', () => {
         const small = Math.min(time(1000), time(1000))
         const large = Math.min(time(32_000), time(32_000))
         expect(large).toBeLessThan(small * 8 + 5)
+    })
+
+    it('stays O(1) once an item followed, and a trail starts in O(N)', () => {
+        const time = (count: number) => {
+            const clock = createClock({ frames: 'manual' })
+            const list = ani.list({ x: 0 }, { count, clock })
+            list.at(0).follow({ x: 5 })
+            for (let f = 0; f < 120; f++) clock.frame(f * 16)
+            const start = performance.now()
+            for (let i = 0; i < 200; i++) list.at(i + 1).to({ x: -i })
+            return performance.now() - start
+        }
+        time(1000)
+        const small = Math.min(time(1000), time(1000))
+        const large = Math.min(time(32_000), time(32_000))
+        expect(large).toBeLessThan(small * 8 + 5)
+        const trail = (count: number) => {
+            const clock = createClock({ frames: 'manual' })
+            const list = ani.list({ x: 0 }, { count, clock })
+            const start = performance.now()
+            for (let i = 0; i < count; i++) list.at(i).follow({ x: i })
+            return (performance.now() - start) / count
+        }
+        trail(1000)
+        expect(trail(8000)).toBeLessThan(
+            Math.min(trail(1000), trail(1000)) * 4 + 0.01
+        )
     })
 
     it('still knows which items follow', () => {

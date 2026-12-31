@@ -73,6 +73,8 @@ function isWorker(): boolean {
 
 /** The key of the one warning that a clock has no frames here. */
 const NO_FRAMES = {}
+/** The key of the one warning that a given frame went back in time. */
+const FRAME_BACK = {}
 
 /** Frames on a timer, corrected for drift: one every `1000 / fps` ms on average. */
 class TimerFrames {
@@ -199,6 +201,11 @@ class AnimationClock implements Clock {
     /** What runs after every frame (`onFrame`). */
     #after: Set<() => void> | null = null
     #afterRunning: (() => void)[] = []
+    /** A frame was asked for a change between frames (once until it runs). */
+    #asked = false
+    /** The `onFrame` hooks are running: a change now asks for the next frame. */
+    #drawing = false
+    #again = false
 
     public constructor(options: CreateClockOptions = {}) {
         const frames = options.frames ?? 'auto'
@@ -292,6 +299,7 @@ class AnimationClock implements Clock {
             this.#driver === null &&
             this.#options.requestFrame === undefined &&
             this.#options.now === undefined &&
+            (this.#after === null || this.#after.size === 0) &&
             this.#time.scale === 1 &&
             this.#time.maxDeltaTime === Infinity &&
             !this.#isPaused
@@ -429,6 +437,8 @@ class AnimationClock implements Clock {
         this.#readQueue.fill(undefined)
         this.#readRunning.fill(undefined)
         this.#readCount = 0
+        this.#asked = false
+        this.#again = false
         this.#cancelPending()
         this.#armed = false
         this.#visibility.detach()
@@ -475,6 +485,8 @@ class AnimationClock implements Clock {
         const own = (): void => fn()
         this.#after ??= new Set()
         this.#after.add(own)
+        // a clock someone draws from keeps its values: the browser would move them unseen
+        this.#reclaim()
         return () => {
             this.#after?.delete(own)
         }
@@ -482,10 +494,16 @@ class AnimationClock implements Clock {
 
     /** @private Internal: something changed between frames; one is asked for, where someone draws after frames. */
     changed(): void {
-        if (this.#ticking || this.#after === null || this.#after.size === 0)
+        if (this.#after === null || this.#after.size === 0) return
+        // in a frame, the hooks see it, unless they are the ones changing it
+        if (this.#ticking) {
+            if (this.#drawing) this.#again = true
             return
+        }
+        if (this.#asked) return
         const source = this.#source()
         if (source === null) return
+        this.#asked = true
         this.#readQueue[this.#readCount++] = undefined
         this.#ensureArmed(source)
     }
@@ -510,15 +528,21 @@ class AnimationClock implements Clock {
                 timestamp
             )
         if (this.#ticking) return false
-        const first = this.#given === null
+        const last = this.#given ?? 0
+        if (timestamp < last) {
+            if (__ANI_DEV__)
+                devWarn(
+                    'ANI_DEV_FRAME_BACK',
+                    `clock.frame(${timestamp}) is earlier than the last frame (${last}): time does not go back, so it counts as ${last}. To show an earlier time, seek a timeline.`,
+                    FRAME_BACK
+                )
+            timestamp = last
+        }
+        // its time starts at 0, as now() said before the first frame: a first
+        // frame at 2000 is 2 s in (a live loop passes lagThreshold to shorten it)
         this.#given = timestamp
         const callback = driver.take()
         if (callback === null) return false
-        // before the first frame its time was nobody's: it starts here
-        if (first) {
-            this.#time.restart(timestamp)
-            this.#joinedAt.clear()
-        }
         callback(timestamp)
         return true
     }
@@ -677,6 +701,7 @@ class AnimationClock implements Clock {
         this.#readQueue = this.#readRunning
         this.#readRunning = reads
         this.#readCount = 0
+        this.#asked = false
 
         try {
             for (let i = 0; i < readCount; i++) {
@@ -749,11 +774,14 @@ class AnimationClock implements Clock {
                 const running = this.#afterRunning
                 let n = 0
                 for (const fn of after) running[n++] = fn
+                this.#drawing = true
                 for (let i = 0; i < n; i++) {
                     const fn = running[i]!
                     running[i] = undefined as unknown as () => void
-                    this.#run(fn)
+                    // one removed by an earlier hook, or by dispose(), draws no more
+                    if (this.#after === after && after.has(fn)) this.#run(fn)
                 }
+                this.#drawing = false
             }
         } finally {
             // Clear the slots (no retention) but keep the capacity:
@@ -763,6 +791,12 @@ class AnimationClock implements Clock {
             if (readCount > 0) reads.fill(undefined)
             this.#ticking = false
             this.#armed = false
+            this.#drawing = false
+            if (this.#again) {
+                this.#again = false
+                this.#asked = true
+                this.#readQueue[this.#readCount++] = undefined
+            }
 
             if (
                 !this.#isPaused &&

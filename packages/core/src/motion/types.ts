@@ -216,7 +216,8 @@ export interface AniBrowserList<G, T = Playback>
     /** One item. */
     at(
         index: number
-    ): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+    ): Movable<G, T> &
+        Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>
     resize(count: number): void
     /** Draws on elements in order, as the function says; the list grows to them. */
     bind<S extends Style>(
@@ -257,7 +258,7 @@ export interface AniList<G> extends AniBrowserList<G, Timeline> {
         index: number
     ): Movable<G, Timeline> &
         Scrubbable<G> &
-        Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+        Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>
 }
 
 /** The value an engine draws: one the browser does has no `scrub`. */

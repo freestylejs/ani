@@ -269,6 +269,10 @@ The `update` callback of `viewTransition` took more than 100 ms. The browser fre
 
 A clock was asked to run where it has no frames: there is no `requestAnimationFrame`, and this is not a worker (a server render, Node, Deno). Nothing moves, and a timeline stays `PLAYING`. That is right for a server render. To animate here, make a clock with `createClock({ frames: 'timer' })`, or drive one with `createClock({ frames: 'manual' })` and `clock.frame(time)`, and pass it as the value's `clock`. Printed once per process.
 
+## ANI_DEV_FRAME_BACK
+
+`clock.frame(time)` was given a time earlier than the frame before it. A clock's time never goes back, so the frame counts as the last one and nothing moves. To show an earlier moment (scrubbing an export), `seek` a timeline that is not playing. Printed once per process.
+
 ## ANI_DEV_LATE_FRAME_READ
 
 The frame an `onUpdate` listener was given was read after the listener returned. Its value is made when it is first read, so read late it shows the value as it is then, not at that frame. Read `frame.value` during the call, or read the value itself (`value.get(key)`, `readInto`) when you need it. Printed once per process.

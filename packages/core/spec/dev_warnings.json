@@ -23,6 +23,12 @@
         ]
     },
     {
+        "code": "ANI_DEV_FRAME_BACK",
+        "package": "core",
+        "subject": "the page (once per process)",
+        "fragments": ["is earlier than the last frame"]
+    },
+    {
         "code": "ANI_DEV_LATE_FRAME_READ",
         "package": "core",
         "subject": "the page (once per process)",

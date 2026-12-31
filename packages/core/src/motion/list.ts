@@ -175,6 +175,11 @@ class One {
         return this.list.valueAt(this.index)
     }
 
+    /** One number of this item, as it is now: `list.get(index, key)`. */
+    get(name: string): number {
+        return this.list.readAt(this.index, name)
+    }
+
     get velocity(): unknown {
         return this.list.velocityAt(this.index)
     }

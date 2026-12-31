@@ -71,7 +71,7 @@ The first children of an `AnimatePresence` are sent as they are at rest. With it
 
 -   **Definitions and values.** `ani.to(...)`, `ani.value(...)` and `ani.list(...)` need no DOM.
 -   **`to` of a component.** The bindings send a value only once it is mounted. On the server it stays at its start.
--   **The clock.** Without `requestAnimationFrame` it runs no frame and keeps nothing: `clock.size` stays 0.
+-   **The clock.** On a server, without `requestAnimationFrame`, it runs no frame and keeps nothing: `clock.size` stays 0. In development it says so once ([`ANI_DEV_NO_FRAMES`](/en/docs/errors#ani_dev_no_frames)). To run motion on a server on purpose, give the value a clock with [`frames: 'timer'`](/en/docs/core-api/clock#frames-from-elsewhere).
 -   **Reduced motion.** Without `matchMedia` the preference is off. The browser looks again when a motion starts.
 
 ### What needs the browser

@@ -158,10 +158,12 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | `stop()` | Everything stays where it is. |
 | `value`, `velocity` | The numbers now, and their speeds per second. |
 | `target` | Where each key ends up. |
+| `get(key)` | One key that is one number, now. Makes no object. |
+| `readInto(buffer, offset?, 'value' \| 'velocity'?)`, `layout` | Every number into a typed array or an array, as `layout` says, colors in sRGB 0..1. Returns the offset after. See [Outside the page](/en/docs/core-api/engine). |
 | `status` | `'PLAYING'` while anything moves, otherwise `'IDLE'`. |
 | `bind(element, render?)` | Draws an element. Returns what undoes it. `render` is needed where a key is no style. |
 | `redraw()` | Draws once more. |
-| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. |
+| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. `value` is made when it is read: read it during the call. |
 | `dispose()`, `disposed` | Stops for good and lets go of elements and listeners. |
 
 ### Errors and lifetime

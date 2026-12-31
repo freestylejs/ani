@@ -171,7 +171,6 @@ const chooser: Chooser = {
         if (
             full ||
             core.pinned ||
-            core.chasing ||
             core.listeners.length > 0 ||
             core.read !== undefined
         )
@@ -179,6 +178,8 @@ const chooser: Chooser = {
         const clock = core.clock as Partial<Lender>
         if (clock.onDocumentTimeline !== true || clock.lend === undefined)
             return false
+        // after the clock: on a clock the browser cannot take, this walk is never paid
+        if (core.chasing) return false
         // one that follows a hand is asked again and again: this first
         if (sent && !isCalm(core)) return false
         if (!hasBrowser()) return false

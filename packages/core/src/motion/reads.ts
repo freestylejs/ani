@@ -77,12 +77,20 @@ export function colorsOf(shape: Shape): readonly number[] {
 /** Writes OKLab colors already copied at `at` as sRGB, in place. */
 export function colorsToSrgb(
     colors: readonly number[],
+    block: readonly number[],
     out: NumberBuffer,
     at: number
 ): void {
     for (let c = 0; c < colors.length; c++) {
-        const i = at + colors[c]!
-        oklabIntoSrgb(out[i]!, out[i + 1]!, out[i + 2]!, out, i)
+        const first = colors[c]!
+        // from the block: a Float32Array or an integer array would round OKLab first
+        oklabIntoSrgb(
+            block[first]!,
+            block[first + 1]!,
+            block[first + 2]!,
+            out,
+            at + first
+        )
     }
 }
 
