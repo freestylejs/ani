@@ -12,31 +12,61 @@ import { type AniStyle, lookWith, textWith } from './css'
 import { fail, shown } from './fault'
 import { delay, to } from './grammar'
 import type { Transition } from './how'
-import { type How, isHow } from './how'
+import { isHow } from './how'
 import { isFields } from './node'
 import type { Run, RunResult } from './run'
+import type { CustomName, StyleName } from './styles'
 import { Value } from './value'
 
 declare const __ANI_DEV__: boolean
 
 /** The transform functions an element's value has from the start, in the order they are written. */
 const TRANSFORMS: readonly [string, number, string][] = [
+    ['translate', 0, 'px'],
     ['translateX', 0, 'px'],
     ['translateY', 0, 'px'],
     ['translateZ', 0, 'px'],
     ['scale', 1, ''],
     ['scaleX', 1, ''],
     ['scaleY', 1, ''],
+    ['scaleZ', 1, ''],
     ['rotate', 0, 'deg'],
     ['rotateX', 0, 'deg'],
     ['rotateY', 0, 'deg'],
     ['rotateZ', 0, 'deg'],
+    ['skew', 0, 'deg'],
     ['skewX', 0, 'deg'],
     ['skewY', 0, 'deg'],
 ]
 const TRANSFORM = new Map(
     TRANSFORMS.map(([name, at, unit]) => [name, { at, unit }])
 )
+
+/** The transform functions `ani.animate` writes into one transform. */
+type TransformKey =
+    | 'translate'
+    | 'translateX'
+    | 'translateY'
+    | 'translateZ'
+    | 'scale'
+    | 'scaleX'
+    | 'scaleY'
+    | 'scaleZ'
+    | 'rotate'
+    | 'rotateX'
+    | 'rotateY'
+    | 'rotateZ'
+    | 'skew'
+    | 'skewX'
+    | 'skewY'
+
+/** Where `ani.animate` moves an element: transform functions and styles, by name, as numbers. */
+export type AnimateGoal = {
+    readonly [K in TransformKey | StyleName | CustomName]?: number
+}
+
+/** What `ani.animate` moves: an element, a list of them, or a selector. */
+export type AnimateTarget = Element | ArrayLike<Element> | string
 
 /** What `ani.animate` takes beside the goal. */
 export interface AnimateOptions {
@@ -50,7 +80,7 @@ export interface AnimateOptions {
 }
 
 /** What `ani.animate` gives back: it can be awaited, and stopped. */
-export interface Animation extends PromiseLike<RunResult> {
+export interface AniAnimation extends PromiseLike<RunResult> {
     readonly finished: Promise<RunResult>
     /** Stops every element where it is. */
     stop(): void
@@ -63,15 +93,13 @@ class Moved {
     value: Value
     /** The keys it was asked to move, in the order they came. */
     readonly touched = new Set<string>()
-    /** The way each key moved last: a value that grows takes it on with it. */
-    readonly ways = new Map<string, How | undefined>()
     private unbind: (() => void) | null = null
     private drawn = ''
     readonly element: Target
 
     constructor(element: Target, keys: readonly string[], from: Starts) {
         this.element = element
-        this.value = make(element, keys, from, null)
+        this.value = make(element, keys, from)
     }
 
     /** Draws every key it was asked to move, and none other. */
@@ -83,36 +111,17 @@ class Moved {
         this.unbind = this.value.bind(this.element, lookOf(this.touched))
     }
 
-    /** It has every key of `keys`, else a value that has them takes its place, from where this one is. */
+    /** It has every key of `keys`, else its value takes them on: what moves goes on as it did. */
     grow(keys: readonly string[], from: Starts): void {
         const now = this.value.value as Record<string, number>
-        if (keys.every((key) => key in now)) return
-        const old = this.value
-        const speeds = old.velocity as Record<string, number>
-        const targets = old.target as Record<string, number>
-        const moving = old.status === 'PLAYING'
+        let more: Record<string, number> | null = null
+        for (const key of keys)
+            if (!(key in now))
+                (more ??= {})[key] = startOf(this.element, key, from)
+        if (more === null) return
         this.unbind?.()
         this.unbind = null
-        old.stop()
-        this.value = make(
-            this.element,
-            [...Object.keys(now), ...keys],
-            from,
-            now
-        )
-        if (!moving) return
-        // what was on its way goes on to where it went, at the speed it had
-        for (const key of Object.keys(now)) {
-            if (speeds[key] === 0 && targets[key] === now[key]) continue
-            this.value.to(
-                { [key]: targets[key] },
-                {
-                    transition: this.ways.get(key) as Transition | undefined,
-                    velocity: { [key]: speeds[key] },
-                }
-            )
-        }
-        old.dispose()
+        this.value.extend(more as never)
     }
 }
 
@@ -122,17 +131,9 @@ type Starts = { readonly [key: string]: number } | undefined
 const moved = new WeakMap<Element, Moved>()
 
 /** The value of an element: every transform function, and the keys asked for. */
-function make(
-    element: Target,
-    keys: readonly string[],
-    from: Starts,
-    now: Readonly<Record<string, number>> | null
-): Value {
+function make(element: Target, keys: readonly string[], from: Starts): Value {
     const initial: Record<string, number> = {}
-    for (const [name, at] of TRANSFORMS) initial[name] = now?.[name] ?? at
-    for (const key of keys)
-        if (!(key in initial))
-            initial[key] = now?.[key] ?? startOf(element, key, from)
+    for (const key of keys) initial[key] = startOf(element, key, from)
     return new Value(initial, 1, {} as CoreOptions, true)
 }
 
@@ -143,8 +144,11 @@ function startOf(element: Target, key: string, from: Starts): number {
     const transform = TRANSFORM.get(key)
     if (transform !== undefined) return transform.at
     // a style the element writes itself, or the page gives it; a transform's would be a matrix
-    const inline = parseFloat(styleOf(element.style, key))
-    if (Number.isFinite(inline)) return inline
+    const written = styleOf(element.style, key)
+    const inline = parseFloat(written)
+    // 50% is not 50px: such a one is read as the page works it out
+    if (Number.isFinite(inline) && /^-?[\d.e+-]+(px)?$/.test(written.trim()))
+        return inline
     if (typeof getComputedStyle === 'function') {
         const own = parseFloat(styleOf(getComputedStyle(element), key))
         if (Number.isFinite(own)) return own
@@ -206,10 +210,10 @@ const isElement = (target: unknown): boolean =>
 
 /** Moves elements to `goal`: from where they are, at the speed they have. */
 export function animate(
-    target: unknown,
-    goal: { readonly [key: string]: number },
+    target: AnimateTarget,
+    goal: AnimateGoal,
     how?: Transition | AnimateOptions
-): Animation {
+): AniAnimation {
     if (!isFields(goal))
         fail(
             'ANI_INVALID_OPTIONS',
@@ -217,6 +221,15 @@ export function animate(
                 ? 'ani.animate(target, goal): goal takes numbers by key.'
                 : ''
         )
+    // a key named as Motion names it: the style it would write does not exist
+    for (const key of ['x', 'y', 'z'])
+        if (key in goal)
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `ani.animate: \`${key}\` is no style; write \`translate${key.toUpperCase()}\`.`
+                    : ''
+            )
     const options: AnimateOptions =
         how === undefined
             ? {}
@@ -225,18 +238,20 @@ export function animate(
               : (how as AnimateOptions)
     const { transition, delay = 0, stagger = 0, from } = options
     const keys = Object.keys(goal)
-    const runs: Run[] = []
     const elements = elementsOf(target)
-    for (let i = 0; i < elements.length; i++) {
-        const element = elements[i]!
+    // every element is read before any is written: a read after a write makes the page work its styles out again
+    const ones: Moved[] = []
+    for (const element of elements) {
         let one = moved.get(element)
         if (one === undefined)
             moved.set(element, (one = new Moved(element, keys, from)))
         else one.grow(keys, from)
-        for (const key of keys) {
-            one.touched.add(key)
-            one.ways.set(key, transition as unknown as How | undefined)
-        }
+        ones.push(one)
+    }
+    const runs: Run[] = []
+    for (let i = 0; i < ones.length; i++) {
+        const one = ones[i]!
+        for (const key of keys) one.touched.add(key)
         one.draw()
         // where it says to start from, it starts from there
         if (from !== undefined) {
@@ -245,7 +260,14 @@ export function animate(
             one.value.set(own)
         }
         const wait = delay + i * stagger
-        const motion = wait > 0 ? delayed(wait, goal, transition) : goal
+        const motion =
+            wait > 0
+                ? delayed(
+                      wait,
+                      goal as Readonly<Record<string, number>>,
+                      transition
+                  )
+                : goal
         runs.push(
             one.value.to(
                 motion,
@@ -253,7 +275,7 @@ export function animate(
             ) as unknown as Run
         )
     }
-    return group(runs, elements)
+    return group(runs, ones)
 }
 
 /** The goal after `wait` seconds. */
@@ -264,7 +286,7 @@ const delayed = (
 ): unknown => delay(wait, to(goal, transition))
 
 /** The timelines of one call as one. */
-function group(runs: readonly Run[], elements: readonly Target[]): Animation {
+function group(runs: readonly Run[], ones: readonly Moved[]): AniAnimation {
     let finished: Promise<RunResult> | null = null
     const all = (): Promise<RunResult> =>
         (finished ??=
@@ -283,8 +305,10 @@ function group(runs: readonly Run[], elements: readonly Target[]): Animation {
         then(resolve, reject) {
             return all().then(resolve, reject)
         },
+        /** What this call moves stops; what other calls move goes on. */
         stop() {
-            for (const element of elements) moved.get(element)?.value.stop()
+            for (let i = 0; i < runs.length; i++)
+                ones[i]!.value.stopRun(runs[i]!)
         },
     }
 }

@@ -65,11 +65,11 @@ interface Course {
 }
 
 export class Lane {
-    /** The item's block: its values, then its lanes' numbers. */
-    readonly block: number[]
+    /** The item's block: its values, then its lanes' numbers. A value that takes more keys gives it a wider one (`Core.extend`). */
+    block: number[]
     /** Where the lane's value is in the block, and where its numbers begin. */
     readonly slot: number
-    readonly base: number
+    base: number
     readonly rest: Rest
     /** How its leg moves; `null` at rest. */
     how: How | null = null

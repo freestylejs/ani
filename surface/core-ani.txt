@@ -1,4 +1,4 @@
-function animate(target: unknown, goal: { readonly [key: string]: number; }, how?: Transition | AnimateOptions | undefined): Animation
+function animate(target: AnimateTarget, goal: AnimateGoal, how?: Transition | AnimateOptions | undefined): AniAnimation
 const browser: Engine
 const clock: Clock
 const color: (value: string) => AniText

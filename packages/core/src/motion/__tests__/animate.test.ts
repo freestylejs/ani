@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetDefaultClock } from '~/loop'
 import { ani } from '..'
-import { type Box, box, drawn, host, is, line, live, near } from './kit'
+import { type Box, box, code, drawn, host, is, line, live, near } from './kit'
 
 const XHTML = 'http://www.w3.org/1999/xhtml'
 /** An element of the page. */
@@ -115,5 +115,126 @@ describe('ani.animate', () => {
         near(x, 50, 2)
         p.run(500)
         is(e.style.transform, `translateX(${x}px)`)
+    })
+})
+
+describe('ani.animate, called again on an element', () => {
+    const tx = (e: Box) => drawn(e, 'transform')[0]!
+
+    it('a key it had no room for leaves what moves on its way, and the first call ends', async () => {
+        const p = page()
+        const e = part()
+        const a = ani.animate(e, { translateX: 100 }, line(1))
+        let result = 'pending'
+        a.then((r) => {
+            result = r
+        })
+        p.run(300)
+        ani.animate(e, { width: 50 }, line(0.2))
+        p.run(400)
+        near(tx(e), 70, 1.5)
+        p.run(1300)
+        is(e.style.transform, 'translateX(100px)')
+        await new Promise((r) => setTimeout(r))
+        is(result, 'ended')
+    })
+
+    it('a key that waits for its delay goes on waiting', () => {
+        const p = page()
+        const e = part()
+        ani.animate(e, { translateX: 100 }, { delay: 1, transition: line(1) })
+        p.run(200)
+        ani.animate(e, { width: 50 }, line(0.2))
+        p.run(300)
+        near(
+            Number(
+                /translateX\((.*)px\)/.exec(String(e.style.transform))?.[1] ?? 0
+            ),
+            0,
+            1e-9
+        )
+    })
+
+    it('every transform function goes into the one transform', () => {
+        const p = page()
+        const e = part()
+        ani.animate(e, { rotate: 10 }, line(0.1))
+        ani.animate(e, { skew: 5, translate: 3, scaleZ: 2 }, line(0.1))
+        p.run(500)
+        is(
+            e.style.transform,
+            'translate(3px) scaleZ(2) rotate(10deg) skew(5deg)'
+        )
+    })
+
+    it('stop stops what this call moves, and nothing another call moves', () => {
+        const p = page()
+        const e = part()
+        const a = ani.animate(e, { translateX: 100 }, line(1))
+        ani.animate(e, { rotate: 90 }, line(1))
+        p.run(300)
+        a.stop()
+        p.run(1000)
+        expect(String(e.style.transform)).toMatch(/rotate\(90deg\)$/)
+        near(tx(e), 30, 2)
+    })
+
+    it('a call still waiting for its delay is stopped too, and moves nothing', async () => {
+        const p = page()
+        const e = part()
+        const a = ani.animate(
+            e,
+            { translateX: 100 },
+            { delay: 0.5, transition: line(0.5) }
+        )
+        p.run(100)
+        a.stop()
+        p.run(1500)
+        near(
+            Number(
+                /translateX\((.*)px\)/.exec(String(e.style.transform))?.[1] ?? 0
+            ),
+            0,
+            1e-9
+        )
+        expect(await a).toBe('interrupted')
+    })
+
+    it('reads every element before it writes any', () => {
+        const p = page()
+        const order: string[] = []
+        vi.stubGlobal('getComputedStyle', () => {
+            order.push('R')
+            return {}
+        })
+        const es = Array.from({ length: 4 }, () => {
+            const e = part()
+            const s = e.style as unknown as Record<string | symbol, unknown>
+            ;(e as { style: unknown }).style = new Proxy(s, {
+                set(t, n, v) {
+                    order.push('W')
+                    t[n] = v
+                    return true
+                },
+            })
+            return e
+        })
+        ani.animate(es, { opacity: 0.5, width: 10 }, line(1))
+        p.run(10)
+        const firstWrite = order.indexOf('W')
+        expect(order.lastIndexOf('R')).toBeLessThan(
+            firstWrite === -1 ? Infinity : firstWrite
+        )
+    })
+})
+
+describe('ani.animate keys', () => {
+    it('turns away x and y, which are no styles, naming the ones that are', () => {
+        const message = code(
+            // @ts-expect-error x is no style
+            () => ani.animate(box() as unknown as Element, { x: 100 }),
+            'ANI_INVALID_OPTIONS'
+        )
+        expect(message).toMatch(/translateX/)
     })
 })

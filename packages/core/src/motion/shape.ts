@@ -283,7 +283,7 @@ export function itemOf(initial: Values): Item {
 
 /** One set of keys that move: a value has one, a list one an item. */
 export class Item {
-    readonly shape: Shape
+    shape: Shape
     /** None until something is to move (`wake`). */
     lanes: readonly Lane[] = NO_LANES
     /** The values first, always as they are now; then each lane's own numbers. */

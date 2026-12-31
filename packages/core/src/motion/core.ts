@@ -20,7 +20,7 @@ import { auto } from './auto'
 import { type AniStyle, isStyle, styled } from './css'
 import { fail, report, SET } from './fault'
 import { DEFAULT, type How, INSTANT, isHow } from './how'
-import { EPSILON, type Lane, type Rest, speedOf } from './lane'
+import { EPSILON, LANE_SIZE, Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
 import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
@@ -169,6 +169,8 @@ export class Core {
     read: (() => void) | undefined = undefined
     /** Whether the clock runs it. */
     private ticking = false
+    /** The clock drew it since the browser last had it: its numbers are those of the clock's last frame. */
+    private drew = false
     /** The engine at work, when it is not the clock. */
     stage: Stage | null
     /** Chooses the engine, where the application named none. */
@@ -276,6 +278,71 @@ export class Core {
             if (!this.still) item.wake(this)
             items.push(item)
         }
+    }
+
+    /**
+     * A value of one item takes keys it did not have, after those it has
+     * (`ani.animate`). Nothing that moves stops: its lanes keep their state,
+     * at the place the wider block keeps it.
+     */
+    extend(more: Values): void {
+        const item = this.items[0]!
+        const old = item.shape
+        const initial: Record<string, unknown> = {}
+        const now = item.value as Record<string, unknown>
+        for (const { name } of old.keys) initial[name] = now[name]
+        let added = false
+        for (const name in more)
+            if (!old.byName.has(name)) {
+                initial[name] = more[name]
+                added = true
+            }
+        if (!added) return
+        // the browser gives back what it draws: it is baked from the old shape
+        this.reclaim()
+        const fresh = itemOf(initial as Values)
+        const { shape } = fresh
+        this.initial = initial
+        item.snapshot = null
+        item.hand = null
+        if (item.lanes.length === 0) {
+            item.shape = shape
+            item.block = fresh.block
+            return
+        }
+        const count = shape.count
+        const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
+        for (let slot = 0; slot < count; slot++)
+            block[slot] =
+                slot < old.count ? item.block[slot]! : fresh.block[slot]!
+        const lanes = new Array<Lane>(count)
+        for (let slot = 0; slot < old.count; slot++) {
+            const lane = item.lanes[slot]!
+            const base = count + slot * LANE_SIZE
+            for (let i = 0; i < LANE_SIZE; i++)
+                block[base + i] = lane.block[lane.base + i]!
+            lane.block = block
+            lane.base = base
+            lanes[slot] = lane
+        }
+        for (const key of shape.keys) {
+            if (key.first < old.count) continue
+            const rest = this.restOf(key.name)
+            for (let slot = key.first; slot < key.first + key.size; slot++) {
+                const lane = new Lane(
+                    block,
+                    slot,
+                    count + slot * LANE_SIZE,
+                    rest
+                )
+                lane.hold(block[slot]!, 0)
+                lanes[slot] = lane
+            }
+        }
+        item.shape = shape
+        item.block = block
+        item.lanes = lanes
+        this.stale = true
     }
 
     /** Something is to move, or to be read as if it might. */
@@ -836,6 +903,22 @@ export class Core {
         }
     }
 
+    /** What one timeline moves stays where it is; the rest goes on (`ani.animate`). */
+    stopRun(run: Run): void {
+        if (this.disposed || run.cut || run.state === 'ENDED') return
+        this.open()
+        if (run.left === 0) run.lose(false)
+        for (const item of this.itemsOf(run)) {
+            for (const lane of item.lanes)
+                if (lane.run === run) {
+                    this.free(item, lane)
+                    lane.hold(item.block[lane.slot]!, 0)
+                }
+            this.touch(item)
+        }
+        this.settle()
+    }
+
     /** Everything stays where it is. */
     stop(): void {
         if (this.disposed) return
@@ -885,7 +968,7 @@ export class Core {
         for (const item of items) item.changed = item.moving > 0 ? 1 : 0
         const last = chooser.lend(this)
         // it goes on from the frame that drew it last
-        if (this.ticking && this.runs.some((run) => run.at > 0))
+        if (this.ticking && this.drew && this.runs.some((run) => run.at > 0))
             this.origin ??= last
     }
 
@@ -906,6 +989,8 @@ export class Core {
         }
         stage.rest()
         this.leaveStage()
+        // what it has now is the browser's, as of now: no frame of the clock drew it yet
+        this.drew = false
         this.tick()
     }
 
@@ -1021,6 +1106,7 @@ export class Core {
         const { origin } = this
         this.origin = null
         this.shown = true
+        this.drew = true
         this.advance(origin === null ? seconds : this.timed!.startDelta(origin))
         this.tick()
     }
