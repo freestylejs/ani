@@ -1,6 +1,7 @@
 /** What stands behind `ani.`. A namespace of modules, so a bundler keeps only the names an app says. */
 export { defaultClock as clock } from '~/loop'
 export { frames } from './auto'
+export { css, style } from './css'
 export { delay, loop, parallel, sequence, set, stagger, to } from './grammar'
 export { curve, instant, spring } from './how'
 export { keyframes } from './keyframes'

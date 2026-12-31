@@ -2,6 +2,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
 import { cssOf, formOf, quantize } from '~/style/keys'
+import type { AniStyle } from './css'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -178,6 +179,10 @@ export class Painter {
     /** Which item of a list it shows. */
     readonly index: number
     render: Render | null
+    /** How it draws its item where `ani.style` says, in place of a style a key. */
+    look: Shape | null = null
+    /** The `ani.style` it was bound with: its item may come later. */
+    asked: AniStyle | null = null
     /** Which part of a component's value it shows, where that is one. */
     part: string | undefined = undefined
     /** The numbers it shows, on their grids. */

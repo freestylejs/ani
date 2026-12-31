@@ -25,7 +25,8 @@ import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { Item, itemOf, type Values } from './shape'
+import { type AniStyle, isStyle, styled } from './css'
+import { Item, itemOf, type Shape, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -1102,7 +1103,7 @@ export class Core {
             const painter = painters[0]!
             if (painter.render === null) {
                 try {
-                    painter.draw(item.shape, item.block)
+                    painter.draw(painter.look ?? item.shape, item.block)
                 } catch (error) {
                     report(error)
                 }
@@ -1110,6 +1111,7 @@ export class Core {
             }
         }
         let first: Painter | null = null
+        let drawn: Shape | null = null
         let render: Render | null = null
         let style: Given | null = null
         for (let i = -1; i < (twins?.length ?? 0); i++) {
@@ -1119,10 +1121,15 @@ export class Core {
                 // what the application gave may throw: everyone else goes on
                 try {
                     if (painter.render === null) {
-                        if (first === null) {
-                            painter.draw(item.shape, item.block)
-                            first = painter
-                        } else painter.copy(item.shape, first)
+                        const shape = painter.look ?? item.shape
+                        // one drawn another way is drawn by itself
+                        if (first === null || shape !== drawn) {
+                            painter.draw(shape, item.block)
+                            if (first === null) {
+                                first = painter
+                                drawn = shape
+                            }
+                        } else painter.copy(shape, first)
                         continue
                     }
                     if (painter.render !== render || style === null) {
@@ -1220,20 +1227,28 @@ export class Core {
     bindAt(
         index: number,
         target: Target,
-        render: Render | null = null
+        render: Render | AniStyle | null = null
     ): () => void {
         if (this.disposed) {
             if (__ANI_DEV__) warnDisposed(this)
             return () => undefined
         }
-        const painter = this.hang(index, target, render)
+        const painter = isStyle(render)
+            ? this.hang(index, target, null, render)
+            : this.hang(index, target, render)
         return () => this.unbind(painter)
     }
 
     /** `bindAt` for one that calls `unbind` itself, while it is not disposed. */
-    hang(index: number, target: Target, render: Render | null): Painter {
+    hang(
+        index: number,
+        target: Target,
+        render: Render | null,
+        look: AniStyle | null = null
+    ): Painter {
         const item = this.items[index]
-        const unstyled = render === null ? item?.shape.unstyled : undefined
+        const unstyled =
+            render === null && look === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
         if (
             this.stage !== null &&
@@ -1247,6 +1262,7 @@ export class Core {
                     : ''
             )
         const painter = new Painter(target, index, render)
+        painter.asked = look
         this.attach(painter)
         return painter
     }
@@ -1255,6 +1271,8 @@ export class Core {
     protected attach(painter: Painter): void {
         this.sync()
         const item = this.items[painter.index]!
+        if (painter.asked !== null)
+            painter.look = styled(item.shape, painter.asked)
         const { painters } = item
         item.painters =
             painters.length === 0 ? [painter] : [...painters, painter]
@@ -1290,7 +1308,7 @@ export class Core {
     /** Its elements show what it last drew, whatever was written there since. */
     again(): void {
         for (const { painters, shape } of this.items)
-            for (const painter of painters) painter.again(shape)
+            for (const painter of painters) painter.again(painter.look ?? shape)
     }
 
     /** Draws everything once more. No value changed, so nobody is told. */

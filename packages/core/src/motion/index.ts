@@ -1,4 +1,5 @@
 export type { Engine, ReducedMotion, Status } from './core'
+export type { AniStyle, Css } from './css'
 export type { EachMotion, Motion, Offset } from './grammar'
 export type {
     Curve,

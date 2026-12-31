@@ -93,10 +93,13 @@ function elementsOf({ items }: Core): number {
     let count = 0
     for (const { moving, painters, lanes, shape } of items) {
         if (moving === 0) continue
-        const light = lightOf(shape)
-        for (const lane of lanes) if (lane.moving && !light[lane.slot]) return 0
-        for (const { render, target } of painters)
+        for (const { render, target, look } of painters) {
             if (render !== null || !isElement(target)) return 0
+            // a style written with ani.style is a definition: the browser takes it as it does a key's
+            const light = lightOf(look ?? shape)
+            for (const lane of lanes)
+                if (lane.moving && !light[lane.slot]) return 0
+        }
         count += painters.length
     }
     return count <= CROWD ? count : 0
@@ -112,6 +115,12 @@ function isCalm(core: Core): boolean {
 }
 
 const NONE = /^(?:0s,\s*)*0s$/
+
+/** The styles a shape writes, as the page names them. */
+const namesOf = ({ declarations }: Shape): string[] =>
+    declarations.map(({ name }) =>
+        name === 'backdropFilter' ? 'backdrop-filter' : name
+    )
 
 /** Whether the page's own styles move one of `names` too: they would play again what the browser leaves behind. */
 function hasTransition(element: Element, names: readonly string[]): boolean {
@@ -132,11 +141,13 @@ class AutoStage extends BrowserStage {
     override fits(): boolean {
         for (const { changed, moving, painters, shape } of this.core.items) {
             if (!changed || moving === 0) continue
-            const names = shape.declarations.map(({ name }) =>
-                name === 'backdropFilter' ? 'backdrop-filter' : name
-            )
-            for (const { target } of painters)
-                if (hasTransition(target as unknown as Element, names)) {
+            for (const { target, look } of painters)
+                if (
+                    hasTransition(
+                        target as unknown as Element,
+                        namesOf(look ?? shape)
+                    )
+                ) {
                     // it is not asked again: its page is written so
                     this.core.pinned = true
                     return false

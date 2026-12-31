@@ -1,5 +1,6 @@
 import { Core, type CoreOptions, unstyledError } from './core'
 import { fail, report, shown } from './fault'
+import type { AniStyle } from './css'
 import { STRAIGHT } from './how'
 import { alike } from './lane'
 import type { Painter, Render, Target } from './look'
@@ -84,7 +85,7 @@ export class List extends Core {
         return this.prepare(motion, STRAIGHT).scrub(progress)
     }
 
-    bind(targets: ArrayLike<Target>, render?: Render): () => void {
+    bind(targets: ArrayLike<Target>, render?: Render | AniStyle): () => void {
         const { length } = targets
         if (length > this.count) this.resize(length)
         const undo = Array.from(targets, (target, i) =>

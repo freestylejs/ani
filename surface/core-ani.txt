@@ -1,10 +1,12 @@
 const browser: Engine
 const clock: Clock
 const color: (value: string) => AniText
+function css<const K extends string>(strings: TemplateStringsArray, ...keys: K[]): Css<K>
 function curve(options?: { readonly duration?: number | undefined; readonly ease?: Ease | undefined; } | undefined): Transition
 function delay(wait: number): Motion<unknown>
 function delay<const S extends Step>(wait: number, motion: S & Fits<S, Leaf | AnyMotion>): Whole<S, Moves<S>>
 const frames: ClockEngine
+const instant: InstantTransition
 function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Frames
 function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
 function length(value: string): AniText
@@ -13,10 +15,11 @@ function loop<const S extends Step>(motion: S & Fits<S, Leaf | AnyMotion>, times
 function parallel<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
 function sequence<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
 function set<const T extends Step>(value: T & Fits<T, Leaf>): Motion<Moves<T>>
-function spring(options?: { readonly duration?: number | undefined; readonly bounce?: number | undefined; } | undefined): Transition
+function spring(options?: { readonly duration?: number | undefined; readonly bounce?: number | undefined; } | undefined): SpringTransition
 function stagger<const C extends readonly Step[]>(motions: C & AllFit<C>, offset: Offset): Whole<C[number], All<C>>
 function stagger<const S extends object>(motion: (index: number, count: number) => S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
 function stagger<const S extends object>(motion: S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
+function style<const S extends { readonly [N in StyleName | CustomName]?: Css; }>(styles: S & { readonly [N in Exclude<keyof S, StyleName | CustomName>]: never; }): AniStyle<KeysOf<S>>
 function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: Transition | undefined): Whole<T, Moves<T>>
 function value<const I extends Initial, E extends On = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 reached type All<C extends readonly unknown[]> = { [I in keyof C]: (value: Moves<C[I]>) => void; }[number] extends (value: infer V) => void ? V : never;

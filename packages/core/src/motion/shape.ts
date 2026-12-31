@@ -77,7 +77,32 @@ export class Shape {
     /** The numbers of an item whose lanes rest, once there was one. */
     resting: readonly number[] | null = null
 
-    constructor(initial: { readonly [key: string]: unknown }) {
+    constructor(
+        initial: { readonly [key: string]: unknown } | null,
+        drawn?: {
+            readonly shape: Shape
+            readonly declarations: readonly Declaration[]
+        }
+    ) {
+        if (drawn !== undefined) {
+            // the fields in the same order as below: one hidden class for every shape a frame draws
+            const { shape, declarations } = drawn
+            this.keys = shape.keys
+            this.byName = shape.byName
+            this.count = shape.count
+            this.plain = shape.plain
+            this.template = shape.template
+            this.declarations = declarations
+            this.unstyled = undefined
+            this.fitted =
+                shape.keys.every(({ text }) => text === null) &&
+                declarations.every(
+                    ({ name, decode }) =>
+                        decode === null && !name.startsWith('--')
+                )
+            return
+        }
+        initial = initial!
         let count = 0
         let plain = true
         this.keys = Object.keys(initial).map((name) => {
@@ -119,6 +144,14 @@ export class Shape {
         this.fitted = this.keys.every(
             ({ name, text }) => text === null && !name.startsWith('--')
         )
+    }
+
+    /**
+     * The same keys, written as `declarations` say (`ani.style`): a shape an
+     * element is drawn with, never one an item has.
+     */
+    drawnAs(declarations: readonly Declaration[]): Shape {
+        return new Shape(null, { shape: this, declarations })
     }
 
     /** What `values` look like. Most elements start alike, so the last look is kept. */

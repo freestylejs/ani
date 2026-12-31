@@ -1,0 +1,248 @@
+/**
+ * `ani.css` and `ani.style`: what an element shows, written once as text with
+ * keys in it. Unlike a render function it is a definition: it is turned into
+ * declarations once, a frame writes only the numbers that moved, and the
+ * browser's engine can be given it as it is.
+ */
+import { decimal } from '~/style/decimal'
+import { stepsOf } from '~/style/keys'
+import { fail, shown } from './fault'
+import type { Declaration, Part } from './look'
+import { compile } from './look'
+import { isFields } from './node'
+import type { Key, Shape } from './shape'
+import type { CustomName, StyleName } from './styles'
+
+declare const __ANI_DEV__: boolean
+
+const CSS = Symbol('ani.css')
+const STYLE = Symbol('ani.style')
+
+/** Text with keys in it: `` ani.css`translateX(${'x'}px)` ``. */
+export interface Css<K extends string = string> {
+    readonly [CSS]: true
+    readonly strings: readonly string[]
+    readonly keys: readonly K[]
+}
+
+/** Styles by name, each written from a key or from a text with keys in it. */
+export interface AniStyle<K extends string = string> {
+    readonly [STYLE]: true
+    readonly styles: { readonly [name: string]: Css<K> }
+}
+
+/** `` ani.css`...` ``: a style's text, with the keys whose numbers go in it. */
+export function css<const K extends string>(
+    strings: TemplateStringsArray,
+    ...keys: K[]
+): Css<K> {
+    for (const key of keys)
+        if (typeof key !== 'string' || key === '')
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `ani.css takes the names of keys in its slots, received ${shown(key)}.`
+                    : ''
+            )
+    return Object.freeze({
+        [CSS]: true as const,
+        strings: Object.freeze([...strings]),
+        keys: Object.freeze([...keys]),
+    })
+}
+
+export const isCss = (value: unknown): value is Css =>
+    typeof value === 'object' && value !== null && CSS in value
+
+/** `ani.style({ transform: ani.css`...` })`: how a value is drawn, as a definition. */
+export function style<
+    const S extends { readonly [N in StyleName | CustomName]?: Css },
+>(
+    styles: S & {
+        readonly [N in Exclude<keyof S, StyleName | CustomName>]: never
+    }
+): AniStyle<KeysOf<S>> {
+    if (!isFields(styles))
+        fail(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__ ? 'ani.style takes styles by name.' : ''
+        )
+    const own: Record<string, Css> = {}
+    const given = styles as unknown as Record<string, unknown>
+    for (const name in given) {
+        const one = given[name]
+        if (!isCss(one))
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `ani.style: \`${name}\` is written with ani.css\`...\`.`
+                    : ''
+            )
+        own[name] = one
+    }
+    return Object.freeze({
+        [STYLE]: true as const,
+        styles: Object.freeze(own),
+    }) as unknown as AniStyle<never>
+}
+
+/** The keys the texts of a style name. */
+type KeysOf<S> = {
+    [N in keyof S]: S[N] extends Css<infer K> ? K : never
+}[keyof S]
+
+export const isStyle = (value: unknown): value is AniStyle =>
+    typeof value === 'object' && value !== null && STYLE in value
+
+/* ───────────── what it compiles to ───────────── */
+
+const STEPS_LENGTH = 1e3
+const STEPS_ANGLE = 1e5
+const STEPS_NUMBER = 1e6
+const LENGTH =
+    /^(?:px|%|r?em|ch|ex|cap|ic|r?lh|[slvd]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|cm|mm|q|in|pt|pc)\b/i
+const ANGLE = /^(?:deg|grad)\b/i
+
+/** The grid of a number written just before `after`: its unit says. */
+function stepsAfter(after: string): number {
+    if (LENGTH.test(after)) return STEPS_LENGTH
+    if (ANGLE.test(after)) return STEPS_ANGLE
+    return STEPS_NUMBER
+}
+
+/** What a style says, as one text: styles written alike, even in two objects, draw alike. */
+const signatures = new WeakMap<AniStyle, string>()
+
+function signatureOf(look: AniStyle): string {
+    let known = signatures.get(look)
+    if (known !== undefined) return known
+    known = ''
+    for (const name in look.styles) {
+        const { strings, keys } = look.styles[name]!
+        known += `${name}\u0001${strings.join('\u0002')}\u0001${keys.join('\u0002')}\u0003`
+    }
+    signatures.set(look, known)
+    return known
+}
+
+/** The shapes an item of each shape is drawn with, by what the style says. */
+const drawn = new WeakMap<Shape, Map<string, Shape>>()
+
+/** How an item of `shape` is drawn with `look`: its declarations, in a shape of their own. */
+export function styled(shape: Shape, look: AniStyle): Shape {
+    let shapes = drawn.get(shape)
+    if (shapes === undefined) drawn.set(shape, (shapes = new Map()))
+    const signature = signatureOf(look)
+    const known = shapes.get(signature)
+    if (known !== undefined) return known
+    const declarations: Declaration[] = []
+    const used = new Set<string>()
+    for (const name in look.styles)
+        declarations.push(declare(shape, name, look.styles[name]!, used))
+    // the keys no text names are written as the styles of their names
+    const rest = shape.keys.filter((key) => !used.has(key.name))
+    const own = shape.drawnAs([...compile(rest), ...declarations])
+    shapes.set(signature, own)
+    return own
+}
+
+function declare(
+    shape: Shape,
+    name: string,
+    { strings, keys }: Css,
+    used: Set<string>
+): Declaration {
+    const parts: Part[] = []
+    const slots: Key[] = []
+    let text = false
+    for (let i = 0; i < keys.length; i++) {
+        const key = shape.byName.get(keys[i]!)
+        if (key === undefined)
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `ani.style: \`${name}\` names \`${keys[i]}\`, a key this value does not have.`
+                    : ''
+            )
+        if (key.text === null && key.size !== 1)
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `ani.style: \`${keys[i]}\` is ${key.size} numbers; a slot takes a key of one number, or a color.`
+                    : ''
+            )
+        used.add(key.name)
+        slots.push(key)
+        if (key.text !== null) {
+            text = true
+            for (let lane = 0; lane < key.size; lane++)
+                parts.push(part(key.first + lane, '', '', 0))
+            continue
+        }
+        const last = i === keys.length - 1
+        parts.push(
+            part(
+                key.first,
+                strings[i]!,
+                last ? strings[i + 1]! : '',
+                stepsAfter(strings[i + 1]!)
+            )
+        )
+    }
+    if (parts.length === 0)
+        fail(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `ani.style: \`${name}\` has no key in it: a style that does not move is the page's to write.`
+                : ''
+        )
+    // one number with nothing around it is written as it is, on the grid of its style
+    const bare =
+        !text &&
+        parts.length === 1 &&
+        strings[0] === '' &&
+        strings[1] === '' &&
+        name !== 'transform'
+    if (bare) parts[0] = part(parts[0]!.lane, '', '', stepsOf(name))
+    return {
+        name,
+        parts,
+        bare,
+        decode: text ? decoder(strings, slots) : null,
+    }
+}
+
+const part = (
+    lane: number,
+    open: string,
+    close: string,
+    steps: number
+): Part => ({
+    lane,
+    open,
+    close,
+    steps,
+    near: Number.NaN,
+    text: '',
+})
+
+/** The whole text of a style that has a color in it. */
+function decoder(
+    strings: readonly string[],
+    slots: readonly Key[]
+): (values: ArrayLike<number>) => string {
+    return (values) => {
+        let out = strings[0]!
+        for (let i = 0; i < slots.length; i++) {
+            const { first, size, text } = slots[i]!
+            if (text === null) out += decimal(values[first]!)
+            else {
+                const numbers = new Array<number>(size)
+                for (let k = 0; k < size; k++) numbers[k] = values[first + k]!
+                out += text.decode(numbers)
+            }
+            out += strings[i + 1]!
+        }
+        return out
+    }
+}

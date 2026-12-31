@@ -15,7 +15,7 @@ import { DUE, EPSILON, type Lane, V0 } from './lane'
 import type { Said } from './link'
 import type { Render } from './look'
 import { type Plan, samePlan } from './read'
-import type { Item } from './shape'
+import type { Item, Shape } from './shape'
 import { framesOf, paceOf, timeOf } from './trace'
 import { draw, viewsOf } from './views'
 
@@ -207,6 +207,13 @@ function lengthOf(item: Item): number {
 }
 
 /* ───────────── what draws an item ───────────── */
+
+/** An item as an element drawn with `ani.style` sees it: its own lanes, written another way. */
+function viewOf(item: Item, look: Shape): Item {
+    return Object.create(item, {
+        shape: { value: look, enumerable: true },
+    }) as Item
+}
 
 /** Works out what draws an item for a binding. */
 function bake(
@@ -609,6 +616,7 @@ export class BrowserStage implements Stage {
         const ends: number[] = []
         let source: Item | null = null
         let render: Render | null = null
+        let drawn: Shape | null = null
         let parts: readonly Part[] = []
         for (const item of core.items) {
             const from = item.lead ?? item
@@ -626,15 +634,16 @@ export class BrowserStage implements Stage {
                 item.painters.some((painter) => painter.render !== null)
             )
                 core.show(from)
-            for (const { target, render: own, index } of item.painters)
+            for (const { target, render: own, index, look } of item.painters)
                 try {
                     if (
                         source !== from ||
                         render !== own ||
+                        drawn !== look ||
                         (own !== null && own.length !== 1)
                     )
                         parts = bake(
-                            from,
+                            look === null ? from : viewOf(from, look),
                             own,
                             index,
                             (held / 1000) % (1 / 120),
@@ -642,6 +651,7 @@ export class BrowserStage implements Stage {
                         )
                     source = from
                     render = own
+                    drawn = look
                     item.drawn ??= []
                     for (const part of parts) {
                         for (const animation of animate(

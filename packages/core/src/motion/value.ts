@@ -1,4 +1,5 @@
 import { Core, type CoreOptions } from './core'
+import type { AniStyle } from './css'
 import { STRAIGHT } from './how'
 import type { Render, Target } from './look'
 import type { Run } from './run'
@@ -14,7 +15,7 @@ export class Value extends Core {
         return this.prepare(motion, STRAIGHT).scrub(progress)
     }
 
-    bind(target: Target, render?: Render): () => void {
+    bind(target: Target, render?: Render | AniStyle): () => void {
         return this.bindAt(0, target, render)
     }
 }

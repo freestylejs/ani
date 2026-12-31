@@ -3,6 +3,7 @@ import type { ClockEngine } from './auto'
 import type { Engine, ReducedMotion, Status } from './core'
 import type { EachMotion, Motion } from './grammar'
 import type { FollowTransition, Transition } from './how'
+import type { AniStyle } from './css'
 import type { Target } from './look'
 import type { RunResult, TimelineStatus } from './run'
 import type { AniText } from './shape'
@@ -152,6 +153,8 @@ export interface AniBrowserValue<G, T = Playback>
     ): () => void
     /** Draws on an element, each key as the style of its name. Returns what undoes it. */
     bind(this: Drawable<G, unknown>, target: Target): () => void
+    /** Draws it as `ani.style` says: the keys no text names are written as the styles of their names. */
+    bind(target: Target, look: AniStyle<Extract<keyof G, string>>): () => void
 }
 
 /** A value that moves, from `ani.value`. */
@@ -191,6 +194,10 @@ export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
     ): () => void
     /** Draws on elements in order, each key as the style of its name; the list grows to them. */
     bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void
+    bind(
+        targets: ArrayLike<Target>,
+        look: AniStyle<Extract<keyof G, string>>
+    ): () => void
     bindAt<S extends Style>(
         index: number,
         target: Target,
@@ -200,6 +207,11 @@ export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
         this: Drawable<G, unknown>,
         index: number,
         target: Target
+    ): () => void
+    bindAt(
+        index: number,
+        target: Target,
+        look: AniStyle<Extract<keyof G, string>>
     ): () => void
 }
 
