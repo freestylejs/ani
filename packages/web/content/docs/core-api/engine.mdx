@@ -20,6 +20,8 @@ A value that is not bound to an element, or that has an `onUpdate`, is always mo
 ### Reading without objects
 
 ```ts
+import { ani } from "@freestylejs/ani-core";
+
 const ball = ani.value({ x: 0, y: 0, fill: ani.color("#36f") });
 
 ball.get("x"); // one number
@@ -37,7 +39,9 @@ ball.readInto(out, 0, "velocity"); // their speeds a second
 
 ### A canvas
 
-```ts
+```ts live
+import { ani } from "@freestylejs/ani-core";
+
 const ball = ani.value({ x: 0, y: 0 });
 
 ani.clock.onFrame(() => {
@@ -54,7 +58,9 @@ canvas.addEventListener("pointermove", (event) => {
 
 ### WebGL instancing
 
-```ts
+```ts live
+import { ani } from "@freestylejs/ani-core";
+
 const dots = ani.list({ x: 0, y: 0, size: 1 }, { count: 2000 });
 const buffer = new Float32Array(dots.count * dots.layout.stride);
 
@@ -68,6 +74,8 @@ ani.clock.onFrame(() => {
 ### Node and workers
 
 ```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
 const clock = createClock({
   frames: "timer",
   fps: 60,
@@ -84,6 +92,8 @@ A worker without `requestAnimationFrame` gets a timer from `createClock()` by it
 ### A video export
 
 ```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
 const clock = createClock({ frames: "manual", reducedMotion: false });
 const title = ani.value({ y: 40, opacity: 0 }, { clock });
 title.to({ y: 0, opacity: 1 });
@@ -102,6 +112,8 @@ for (let i = 0; i < 90; i++) {
 ### An XR or engine loop
 
 ```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
 const clock = createClock({ frames: "manual", lagThreshold: 0.5 });
 const panel = ani.value({ y: 0 }, { clock });
 
@@ -119,6 +131,9 @@ session.requestAnimationFrame(function frame(time) {
 An object a particle costs about a kilobyte. Past some ten thousand, keep the numbers yourself and ask a transition for them:
 
 ```ts
+import { ani } from "@freestylejs/ani-core";
+
+const n = 10_000;
 const way = ani.spring({ duration: 0.6, bounce: 0.2 });
 const from = new Float32Array(n), to = new Float32Array(n), start = new Float32Array(n);
 

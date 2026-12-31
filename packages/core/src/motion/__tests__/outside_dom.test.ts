@@ -2,8 +2,13 @@
 // page's frames are not (a timer, frames the application gives), one draw a
 // frame (`onFrame`), reads that make no object (`get`, `readInto`, `layout`),
 // and the pure numbers of a way of moving (`at`, `velocityAt`, `endsAt`).
+import { resolve } from 'node:path'
+import vm from 'node:vm'
+import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as core from '../..'
 import { ani, createClock } from '../..'
+import { extractDocsFences } from '../../__tests__/docs/extractor'
 import { code, is, near } from './kit'
 
 afterEach(() => {
@@ -484,4 +489,48 @@ describe('the onUpdate frame as data', () => {
         expect(structuredClone(frame)).toEqual({})
         expect(structuredClone(frame!.value)).toEqual({ x: 3 })
     })
+})
+
+describe('the page "Outside the page" as published', () => {
+    it('runs its Node example on a real timer to the end', async () => {
+        const root = resolve(__dirname, '../../../../..')
+        const fence = extractDocsFences(root).find(
+            (f) =>
+                f.filePath ===
+                    'packages/web/content/docs/core-api/engine.mdx' &&
+                f.rawCode.includes('frames: "timer"')
+        )
+        expect(fence, 'the page still has its Node example').toBeDefined()
+        const code = ts.transpileModule(fence!.rawCode, {
+            compilerOptions: {
+                module: ts.ModuleKind.CommonJS,
+                target: ts.ScriptTarget.ES2021,
+            },
+        }).outputText
+        const written: number[] = []
+        const errors: unknown[] = []
+        const run = vm.runInThisContext(
+            `(async function (exports, require, device, log) {\n${code}\nreturn clock\n})`
+        ) as (
+            exports: object,
+            require: (spec: string) => unknown,
+            device: { write(level: number): void },
+            log: { error(error: unknown): void }
+        ) => Promise<core.Clock>
+        const clock = await run(
+            {},
+            (spec) => {
+                if (spec === '@freestylejs/ani-core') return core
+                throw Error(`unexpected import ${spec}`)
+            },
+            { write: (level) => written.push(level) },
+            { error: (error) => errors.push(error) }
+        )
+        clock.dispose()
+        expect(errors).toEqual([])
+        expect(written.length).toBeGreaterThan(5)
+        expect(written.at(-1)).toBe(1)
+        for (let i = 1; i < written.length; i++)
+            expect(written[i]!).toBeGreaterThanOrEqual(written[i - 1]!)
+    }, 10_000)
 })

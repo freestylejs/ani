@@ -97,6 +97,8 @@ Send the value to the pointer on every move. Each call only says where to go now
 A transition computes a motion by itself, with nothing stored: the numbers a value would show.
 
 ```ts
+import { ani } from "@freestylejs/ani-core";
+
 const way = ani.spring({ duration: 0.4, bounce: 0.2 });
 
 way.at(0.1, 0, 100); // where a move from 0 to 100 is after 0.1 s
