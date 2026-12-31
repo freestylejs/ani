@@ -179,7 +179,8 @@ function lookOf(touched: ReadonlySet<string>): AniStyle {
         keys.push(name)
         strings.push(`${unit})`)
     }
-    for (const key of touched) if (transformOf(key) === undefined) draws.push(key)
+    for (const key of touched)
+        if (transformOf(key) === undefined) draws.push(key)
     const look = lookWith(
         keys.length > 0 ? { transform: textWith(strings, keys) } : {},
         draws
