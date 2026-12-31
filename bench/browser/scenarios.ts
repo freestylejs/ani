@@ -125,7 +125,7 @@ export const values: ScenarioSetup = ({ n }) => {
     const startedAt = performance.now()
     const motion = there()
     for (const element of elements) {
-        const value = ani.value(from)
+        const value = ani.value(from, { engine: ani.frames })
         value.bind(element)
         value.to(motion)
         stops.push(() => value.dispose())
@@ -139,7 +139,7 @@ export const shared: ScenarioSetup = ({ n }) => {
     const { build, from, there, stops } = window.__bench
     const elements = build(n)
     const startedAt = performance.now()
-    const value = ani.value(from)
+    const value = ani.value(from, { engine: ani.frames })
     for (const element of elements) value.bind(element)
     value.to(there())
     stops.push(() => value.dispose())
@@ -154,7 +154,7 @@ export const deep: ScenarioSetup = ({ n }) => {
     const startedAt = performance.now()
     const motion = there(20)
     for (const element of elements) {
-        const value = ani.value(from)
+        const value = ani.value(from, { engine: ani.frames })
         value.bind(element)
         value.to(motion)
         stops.push(() => value.dispose())
@@ -186,7 +186,7 @@ export const thrash: ScenarioSetup = ({ n }) => {
     const startedAt = performance.now()
     const motion = there()
     for (const element of elements) {
-        const value = ani.value(from)
+        const value = ani.value(from, { engine: ani.frames })
         value.bind(element)
         value.onUpdate(() => {
             // it is written already: reading forces what the read phase avoids
@@ -204,7 +204,7 @@ export const list: ScenarioSetup = ({ n }) => {
     const { build, from, there, stops } = window.__bench
     const elements = build(n)
     const startedAt = performance.now()
-    const list = ani.list(from, { count: n })
+    const list = ani.list(from, { count: n, engine: ani.frames })
     list.bind(elements)
     list.to(there())
     stops.push(() => list.dispose())
@@ -219,7 +219,7 @@ export const read: ScenarioSetup = ({ n }) => {
     const startedAt = performance.now()
     const motion = there()
     for (const element of elements) {
-        const value = ani.value(from)
+        const value = ani.value(from, { engine: ani.frames })
         value.bind(element)
         value.onUpdate(() => {
             // queued for the read phase of the next frame, before any write

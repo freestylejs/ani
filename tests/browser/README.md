@@ -165,6 +165,7 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 | M4 `motion` | The page is busy for 300 ms: the browser's animation goes on, and the value knows where it is. |
 | M5 `motion` | A value scrubbed by a number of the page, then let go. |
 | M6 `motion` | Rows one after another: each draws what the first that waits was worked out to, after its own wait. |
+| M7 `motion` | A value that names no engine: the browser has it, and the clock from where it is once it is told every frame, set, slowed or moves a width too; a page's own transition, a pointer and a crowd are left to the clock |
 | MB1 `motion_bindings` | Each framework opens a card with each engine, is stopped on the way, and closes it; it stops drawing as it unmounts. |
 | MB2 `motion_bindings` | Rows that come later take the way of the others, in either engine. |
 | MB3 `motion_bindings` | A box glides to where layout puts it, and a note enters and leaves. |
@@ -231,8 +232,8 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `ssr.ts`, `ssr/*.ts` | Server-side rendering of the card in Node (`Hydrate`) |
 | `cases/assert.ts` | In-page helpers |
 | `cases/core.ts` | C1 to C6 |
-| `cases/motion.ts` | M1 to M6: the engines against real pictures |
-| `cases/motion_bindings.ts` | MB1 to MB3: every binding, both engines |
+| `cases/motion.ts` | M1 to M7: the engines against real pictures |
+| `cases/motion_bindings.ts` | MB1 to MB3: every binding, every engine |
 | `cases/{react,vue,solid}.ts` | What only that framework does |
 | `cases/{react,vue}_box.ts`, `cases/hydration.ts` | The component that is also rendered on the server, and its case |
 | `cases/spring_curve.ts` | A spring's shape as an `ease`, for scenes that need a curve that overshoots |
@@ -254,6 +255,7 @@ Two overlapping fingers (CP4-D06; the bed's policy: the first finger owns the pr
 | `coverage.ts` | V8 coverage of the layout DOM engine and its floors (`--coverage`) |
 | `bundle.test.ts` | Unit tests of the bundler configuration (`pnpm test:browser-harness`) |
 | `waapi_trace.ts`, `waapi_trace_page.ts` | The Chromium compositor trace (`pnpm test:waapi-trace`) |
+| `engine_gain.ts`, `engine_gain_page.ts` | What it gains that the browser draws what it can where no engine is named (`pnpm bench:engine`; core ARCHITECTURE §6) |
 | `docs_showcase.mjs` | Docs-site showcase screenshot check (`pnpm test:docs-showcase`) |
 | `ios_frames.ts` | Frame capture of the iOS lab examples (manual tool) |
 | `tsconfig.json`, `svelte_internal.d.ts` | Editor and `tsc -p tests/browser` typechecking only |

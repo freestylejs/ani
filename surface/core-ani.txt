@@ -4,6 +4,7 @@ const color: (value: string) => AniText
 function curve(options?: { readonly duration?: number | undefined; readonly ease?: Ease | undefined; } | undefined): Transition
 function delay(wait: number): Motion<unknown>
 function delay<const S extends Step>(wait: number, motion: S & Fits<S, Leaf | AnyMotion>): Whole<S, Moves<S>>
+const frames: ClockEngine
 function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Frames
 function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
 function length(value: string): AniText
@@ -31,6 +32,7 @@ reached type AnyEach = EachMotion<any>;
 reached type AnyMotion = Motion<any>;
 reached type Axis = 'X' | 'Y' | 'Z';
 reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+reached interface ClockEngine extends Engine { readonly [FRAMES]: true; }
 reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
 reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
@@ -54,7 +56,7 @@ reached type IsAny<T> = 0 extends 1 & T ? true : false;
 reached type Leaf = number | string | readonly number[];
 reached interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 reached type LengthName = Uncapitalize<Extent | Side> | `${'min' | 'max'}${Extent}` | `${'margin' | 'padding' | 'scrollMargin' | 'scrollPadding'}${'' | Side | Flow}` | `inset${'' | Flow}` | `border${'' | Side | Flow}Width` | `border${'' | Corner}Radius` | 'backgroundPositionX' | 'backgroundPositionY' | 'borderSpacing' | 'columnGap' | 'columnRuleWidth' | 'columnWidth' | 'cx' | 'cy' | 'flexBasis' | 'fontSize' | 'gap' | 'letterSpacing' | 'offsetDistance' | 'outlineOffset' | 'outlineWidth' | 'perspective' | 'r' | 'rowGap' | 'rx' | 'ry' | 'textDecorationThickness' | 'textIndent' | 'textUnderlineOffset' | 'wordSpacing';
-reached type ListOn<E, G> = [E] extends [undefined] ? AniList<G> : AniBrowserList<G>;
+reached type ListOn<E, G> = [E] extends [ClockEngine | undefined] ? AniList<G> : AniBrowserList<G>;
 reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
 reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
@@ -89,7 +91,7 @@ reached interface Tolerance { readonly position?: number; readonly speed?: numbe
 reached type TransformName = FunctionName | 'translate' | 'scale' | 'rotate';
 reached interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; }
 reached type Undrawn<G> = IsAny<G> extends true ? never : string extends keyof G ? never : { [K in keyof G]-?: G[K] extends number ? K extends NumberName | TransformName | CustomName ? never : K : G[K] extends string ? K extends StyleName | CustomName ? never : K : K; }[keyof G];
-reached type ValueOn<E, G> = [E] extends [undefined] ? AniValue<G> : AniBrowserValue<G>;
+reached type ValueOn<E, G> = [E] extends [ClockEngine | undefined] ? AniValue<G> : AniBrowserValue<G>;
 reached type ValuesOf<I> = { [K in keyof I]: I[K] extends AniText ? string : I[K] extends number ? number : I[K] extends readonly number[] ? Numbers<I[K]> : I[K]; };
 reached type Whole<S, V> = [Extract<S, AnyEach>] extends [never] ? Motion<V> : EachMotion<V>;
 reached type Wide<L> = L extends number ? number : L extends string ? string : readonly number[];

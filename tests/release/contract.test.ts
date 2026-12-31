@@ -291,6 +291,7 @@ test('every Playwright-installing CI job uses the pinned ubuntu-24.04 runner', a
         'qualification.yml:proxies',
         'test.yml:artifacts',
         'test.yml:browser',
+        'test.yml:engine-gain',
         'test.yml:firefox-nightly',
         'test.yml:perf-ab',
     ]

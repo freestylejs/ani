@@ -1,11 +1,53 @@
 ---
 title: browser (Web Animations)
-description: With engine ani.browser, the browser draws a value by itself, with the Web Animations API. The code that moves it stays the same.
+description: The browser can draw a value by itself, with the Web Animations API. Ani gives it what it moves at least as well, or all of a value with engine ani.browser.
 ---
 
-By default, Ani draws a value on every frame of its [clock](/en/docs/core-api/clock). With `engine: ani.browser`, it hands the motion to the browser, which plays it with the Web Animations API. A `transform` or an `opacity` can then go on smoothly while your page is busy.
+A value is drawn on every frame of its [clock](/en/docs/core-api/clock), or by the browser, which plays the motion with the Web Animations API. A `transform` or an `opacity` can then go on smoothly while your page is busy.
 
-### Example
+| `engine` | Who draws |
+| :--- | :--- |
+| none | Ani chooses, motion by motion. See [What is chosen](#what-is-chosen). |
+| `ani.browser` | The browser, whatever moves. |
+| `ani.frames` | Every frame of the clock, whatever moves. |
+
+> The choice is experimental: what it gives to the browser may still change between minor versions. `engine: ani.frames` leaves everything to the clock.
+
+### What is chosen
+
+A value that names no engine is given to the browser when a motion starts, where all of this is so:
+
+-   everything that moves is a `transform` (`translateX`, `scale`, `rotate` and the like), an `opacity`, a `filter` or a `backdropFilter`;
+-   it is bound to HTML elements of the page, without a `render` function;
+-   nobody listens with `onUpdate`, and no input scrubs it;
+-   its clock runs on the page's own time: no `timeScale`, no `maxDeltaTime`, not paused, not turned by hand;
+-   the page's CSS has no `transition` of the same style on the element;
+-   it does not follow something: a value sent somewhere else again within 50 ms goes on by frames until it is left alone;
+-   no more than 30 elements start in one frame. Starting an animation of the browser is work for the page, and more of them at once would hold up their own first frame, so all of them stay with the clock.
+
+Everything else is drawn by frames. The two hand over to each other from where the value is, at the speed it has: call `onUpdate`, `set`, `scrub` or slow the clock down on the way, and the clock has the motion from there.
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const card = ani.value({ opacity: 0, translateY: 24, width: 200 });
+card.bind(element);
+
+card.to({ opacity: 1, translateY: 0 }); // the browser draws
+card.to({ width: 320 }); // the clock draws: only the page can change a width
+```
+
+Three things can be told from outside while the browser draws:
+
+-   **`element.style` keeps what it had when the motion started**, and gets the last styles when it ends. Read `value.value`, or `getComputedStyle(element)`.
+-   **A motion goes on while the page is blocked or in the background.** By frames, one that was held up for longer than half a second goes on from where it was.
+-   **What is drawn may be up to a tenth of a pixel from the value.** By frames it is exact.
+
+A test that turns the frames of a real browser by itself needs `engine: ani.frames`, or a [clock of its own](/en/docs/guides/testing). In `jsdom` there is nothing to choose: it has no Web Animations.
+
+### All of a value
+
+With `engine: ani.browser` the browser draws the value whatever moves, and however many there are.
 
 ```ts
 import { ani } from "@freestylejs/ani-core";
@@ -25,7 +67,7 @@ panel.to({ translateX: 0 });
 
 Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api/timeline) do: `to` from anywhere with the speed it has, sequences, staggers, springs, `pause`, `seek` and `finished`. `value` and `velocity` are the same numbers as on the clock, at any moment.
 
-### What differs
+### What differs with `ani.browser`
 
 -   **`onUpdate` is not called on every frame.** It is called as a motion starts, when everything stopped, and on `set`.
 -   **There is no `scrub`.** An input moves a value on every frame, which is what the clock is for. The types of such a value do not have it, and a call from JavaScript throws.
@@ -38,9 +80,9 @@ When a motion ends, the last styles are written on the element and the animation
 
 ### When to use it
 
--   **Use it** for a motion that must stay smooth while the page works: a route that loads, a long list that renders.
--   **Use it** for endless loops. A [loop](/en/docs/core-api/loop) becomes one animation that repeats by itself, with no work for the page.
--   **Use the clock** for what follows a finger or a scroll, for text and canvas, and for tests with a clock turned by hand.
+-   **Name `ani.browser`** for more elements than are given to it by themselves, for a color or a `render` function that must not cost the page a frame, and for a motion that must stay smooth while the page works: a route that loads, a long list that renders.
+-   **Endless loops** cost nothing by the browser, chosen or named. A [loop](/en/docs/core-api/loop) becomes one animation that repeats by itself, with no work for the page.
+-   **Name `ani.frames`** for a value your code reads from `element.style`, or one that has to stand still with the page.
 -   Only `transform`, `opacity` and a few others, like `filter`, can skip the page's main thread. A `width` is drawn by the browser too, but waits for the page like any other change. An element that moves both has them in animations of their own, so the `transform` does not wait for the `width`. How often a screen is drawn is for the device and the browser to say.
 
 ```ts live
@@ -55,8 +97,6 @@ spinner.bind(element);
 const turn = ani.curve({ duration: 1, ease: "linear" });
 spinner.to({ rotate: ani.loop(ani.sequence([ani.set(0), ani.to(360, turn)])) });
 ```
-
-An app that never names `ani.browser` ships none of it.
 
 ### Related
 

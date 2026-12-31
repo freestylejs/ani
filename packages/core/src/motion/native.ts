@@ -74,10 +74,12 @@ const dueOf = (lane: Lane): number =>
     (lane.block[lane.base + DUE]! - timeOf(lane)) / paceOf(lane)
 
 /** One that waits is as it is after `wait`: the rows of a staggered list move alike, each after its own. */
-function stateOf(item: Item, wait: number): State {
+function stateOf(item: Item, wait: number, worn: boolean): State {
     const { shape, lanes } = item
     const numbers = item.block.slice(0, wait > 0 ? shape.count : undefined)
     const facts: unknown[] = [shape]
+    // its styles that stand are among its keyframes, or not
+    numbers.push(worn ? 1 : 0)
     for (const lane of lanes) {
         const { how, plan, rest, course } = lane
         numbers.push(
@@ -211,11 +213,12 @@ function bake(
     item: Item,
     render: Render | null,
     index: number,
-    phase: number
+    phase: number,
+    worn: boolean
 ): readonly Part[] {
     if (render !== null) return passages(item, render, index, phase)
     const wait = waitOf(item)
-    const state = stateOf(item, wait)
+    const state = stateOf(item, wait, worn)
     for (let i = 0; i < recent.length; i++) {
         const one = recent[i]!
         if (!sameState(one, state)) continue
@@ -300,7 +303,7 @@ function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
 }
 
 /** What every browser moves on a thread of its own, however busy the page is. */
-const ACCELERATED =
+export const ACCELERATED =
     /^(?:transform|opacity|filter|backdropFilter|translate|scale|rotate)$/
 /** What some do; one that does takes it by itself only. */
 const PAINTED = /^(?:clipPath|backgroundColor)$/
@@ -451,11 +454,35 @@ function animate(element: Element, part: Part, worn: boolean): Animation[] {
 
 /** The stages that draw at the next frame. */
 let waiting: BrowserStage[] | null = null
+/** What is to happen before they do. */
+let before: (() => void) | null = null
 
 function frame(time: number): void {
     const stages = waiting!
     waiting = null
+    before?.()
+    before = null
+    // what the page says is read before anything is written
+    const unfit = stages.filter(
+        (stage) => stage.core.stage === stage && !stage.fits()
+    )
+    for (const { core } of unfit) core.reclaim()
     for (const stage of stages) stage.frame(time)
+}
+
+/** Has the next frame ask for the stages that wait. */
+function ask(): BrowserStage[] {
+    if (waiting === null) {
+        waiting = []
+        requestAnimationFrame(frame)
+    }
+    return waiting
+}
+
+/** Runs `fn` before the next frame draws. One at a time. */
+export function beforeFrame(fn: () => void): void {
+    ask()
+    before = fn
 }
 
 /**
@@ -468,8 +495,10 @@ const OVERLAP = 0.1
 /** The longest a page can set an alarm for. */
 const LONGEST = 0x7fff_ffff
 
-class BrowserStage implements Stage {
-    private readonly core: Core
+export class BrowserStage implements Stage {
+    readonly core: Core
+    /** Whether its elements wear what does not move, so that only what does is animated. */
+    protected readonly worn: boolean = false
     /** When its time 0 was, in ms of the page; `null` until the browser says. */
     private zero: number | null = null
     /** Its time when it was last asked, in seconds. */
@@ -551,23 +580,27 @@ class BrowserStage implements Stage {
     private queue(): void {
         if (this.queued) return
         this.queued = true
-        if (waiting === null) {
-            waiting = []
-            requestAnimationFrame(frame)
-        }
-        waiting.push(this)
+        ask().push(this)
+    }
+
+    /** Whether the page leaves what it is about to draw to it. */
+    fits(): boolean {
+        return true
     }
 
     /** Draws what changed. */
     frame(time: number): void {
         this.queued = false
-        const { core } = this
+        const { core, worn } = this
+        // the clock has it again
+        if (core.stage !== this) return
         core.sync()
         if (core.runs.length === 0) return
         const fresh = this.zero === null && this.timers === null
         // the browser has not said yet when the others started
         if (this.zero === null && !fresh) return this.queue()
         core.sort()
+        core.shown = true
         // work after a call does not eat its motion: a first frame advances by one at most
         const held = fresh
             ? Math.min(Math.max(0, time - this.asked!), 1000 / 60)
@@ -588,7 +621,10 @@ class BrowserStage implements Stage {
             item.changed = 0
             if (from.moving === 0) continue
             // what an application draws may wear a style at rest only, or change with no number
-            if (item.painters.some((painter) => painter.render !== null))
+            if (
+                (worn && item.lead === null) ||
+                item.painters.some((painter) => painter.render !== null)
+            )
                 core.show(from)
             for (const { target, render: own, index } of item.painters)
                 try {
@@ -601,7 +637,8 @@ class BrowserStage implements Stage {
                             from,
                             own,
                             index,
-                            (held / 1000) % (1 / 120)
+                            (held / 1000) % (1 / 120),
+                            worn
                         )
                     source = from
                     render = own
@@ -610,7 +647,7 @@ class BrowserStage implements Stage {
                         for (const animation of animate(
                             target as unknown as Element,
                             part,
-                            own !== null
+                            worn || own !== null
                         )) {
                             item.drawn.push(animation)
                             started.push(animation)
@@ -703,6 +740,8 @@ class BrowserStage implements Stage {
     }
 
     private readonly wake = (): void => {
+        // the clock has it again
+        if (this.core.stage !== this) return
         this.core.sync()
         if (this.core.runs.length === 0) return
         let due = false
@@ -757,6 +796,9 @@ class BrowserStage implements Stage {
 export const browser: Engine = /*@__PURE__*/ staged()
 
 function staged(): Engine {
-    const staging: Staging = { stage: (core) => new BrowserStage(core) }
+    const staging: Staging = {
+        stage: (core) => new BrowserStage(core),
+        chooser: null,
+    }
     return staging as unknown as Engine
 }

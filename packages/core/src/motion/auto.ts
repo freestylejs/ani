@@ -1,0 +1,201 @@
+/**
+ * Who draws a value that names no engine. Each time it is sent somewhere, the
+ * browser is given what it moves at least as well as the clock would, and a
+ * page that is busy cannot hold up: a transform, an opacity or a filter of an
+ * element. Everything else is the clock's, as it is with `ani.frames`.
+ *
+ * What the application may see of a motion decides too. One it is told of
+ * every frame (`onUpdate`), draws itself (`render`), drives (`scrub`), follows
+ * with a pointer or runs on a time of its own stays with the clock, and one
+ * the browser has comes back, from where it is, as soon as any of that begins.
+ */
+import type { Clock, Guest } from '~/loop'
+import type { Chooser, Core, Engine, Stage, Staging } from './core'
+import { ACCELERATED, BrowserStage, beforeFrame } from './native'
+import type { Shape } from './shape'
+
+/**
+ * The most elements the browser is given in one frame. An animation of the
+ * browser costs the page some 0.17 ms to start, a tenth of that by the clock:
+ * a hundred at once would take the whole frame they start in, and be seen
+ * (`pnpm bench:engine`).
+ */
+export const CROWD = 30
+/** One sent again sooner than this after it was drawn, in ms, follows a hand: each of its ways lives a frame or two. */
+const CHASE = 50
+
+const XHTML = 'http://www.w3.org/1999/xhtml'
+
+/** A clock that tells when its time is no longer the page's. */
+type Lender = Clock & {
+    lend(guest: Guest): void
+    unlend(guest: Guest): void
+    readonly lastFrame: number
+}
+
+/** What was given to the browser since the last frame, and how many elements that is. */
+const crowd = new Set<Core>()
+let crowded = 0
+/** It was too much: until the next frame the clock has everything. */
+let full = false
+
+function uncrowd(): void {
+    crowd.clear()
+    crowded = 0
+    full = false
+}
+
+/** Whether there is room for `count` more elements in this frame. When there is none, all of them stay together. */
+function joins(core: Core, count: number): boolean {
+    if (crowd.has(core)) return true
+    if (crowd.size === 0) beforeFrame(uncrowd)
+    crowd.add(core)
+    crowded += count
+    if (crowded <= CROWD) return true
+    full = true
+    const others = [...crowd]
+    crowd.clear()
+    for (const one of others) if (one !== core) one.reclaim()
+    return false
+}
+
+/** Whether the browser's time is there, and has what it takes to be given a motion. */
+const hasBrowser = (): boolean =>
+    typeof document === 'object' &&
+    typeof KeyframeEffect === 'function' &&
+    typeof Animation === 'function' &&
+    typeof requestAnimationFrame === 'function' &&
+    document.timeline !== undefined
+
+/** An element of this very page: another document has a time of its own, and a shape is drawn by the page in every browser. */
+function isElement(target: unknown): boolean {
+    const { ownerDocument, namespaceURI, animate } = target as Partial<Element>
+    return (
+        typeof animate === 'function' &&
+        ownerDocument === document &&
+        namespaceURI === XHTML
+    )
+}
+
+/** For each number of a shape, whether it only moves a style the browser has a thread for. */
+function lightOf(shape: Shape): readonly boolean[] {
+    if (shape.light !== null) return shape.light
+    const light = new Array<boolean>(shape.count).fill(false)
+    for (const { name, parts } of shape.declarations)
+        if (ACCELERATED.test(name))
+            for (const { lane } of parts) light[lane] = true
+    return (shape.light = light)
+}
+
+/** How many elements it moves, where the browser can draw all of that; 0 where it cannot. */
+function elementsOf({ items }: Core): number {
+    if (items.length > CROWD) return 0
+    let count = 0
+    for (const { moving, painters, lanes, shape } of items) {
+        if (moving === 0) continue
+        const light = lightOf(shape)
+        for (const lane of lanes) if (lane.moving && !light[lane.slot]) return 0
+        for (const { render, target } of painters)
+            if (render !== null || !isElement(target)) return 0
+        count += painters.length
+    }
+    return count <= CROWD ? count : 0
+}
+
+/** Whether it goes somewhere for longer than a moment. */
+function isCalm(core: Core): boolean {
+    const now = Math.floor(performance.now())
+    const chased = core.shown && now - core.sent < CHASE
+    core.sent = now
+    core.shown = false
+    return !chased
+}
+
+const NONE = /^(?:0s,\s*)*0s$/
+
+/** Whether the page's own styles move one of `names` too: they would play again what the browser leaves behind. */
+function hasTransition(element: Element, names: readonly string[]): boolean {
+    const { transitionDuration, transitionDelay, transitionProperty } =
+        getComputedStyle(element)
+    if (!transitionDuration || !transitionProperty) return false
+    if (NONE.test(transitionDuration) && NONE.test(transitionDelay))
+        return false
+    return transitionProperty
+        .split(',')
+        .some((one) => one.trim() === 'all' || names.includes(one.trim()))
+}
+
+class AutoStage extends BrowserStage {
+    protected override readonly worn = true
+
+    /** Read before anything of this frame is written. */
+    override fits(): boolean {
+        for (const { changed, moving, painters, shape } of this.core.items) {
+            if (!changed || moving === 0) continue
+            const names = shape.declarations.map(({ name }) =>
+                name === 'backdropFilter' ? 'backdrop-filter' : name
+            )
+            for (const { target } of painters)
+                if (hasTransition(target as unknown as Element, names)) {
+                    // it is not asked again: its page is written so
+                    this.core.pinned = true
+                    return false
+                }
+        }
+        return true
+    }
+
+    /** Another look is the application's to draw. */
+    override looksLike(): boolean {
+        return false
+    }
+}
+
+const chooser: Chooser = {
+    takes(core, sent) {
+        if (
+            full ||
+            core.pinned ||
+            core.listeners.length > 0 ||
+            core.read !== undefined
+        )
+            return false
+        const clock = core.clock as Partial<Lender>
+        if (clock.onDocumentTimeline !== true || clock.lend === undefined)
+            return false
+        // one that follows a hand is asked again and again: this first
+        if (sent && !isCalm(core)) return false
+        if (!hasBrowser()) return false
+        const count = elementsOf(core)
+        return count > 0 && (!sent || joins(core, count))
+    },
+    stage(core): Stage {
+        return new AutoStage(core)
+    },
+    lend(core) {
+        const clock = core.clock as Lender
+        clock.lend(core)
+        return clock.lastFrame
+    },
+    unlend(core) {
+        ;(core.clock as Lender).unlend(core)
+    },
+}
+
+const byClock = (): null => null
+
+const automatic: Staging = { stage: byClock, chooser }
+
+/** What draws a value that names no engine. */
+export const auto: Engine = automatic as unknown as Engine
+
+declare const FRAMES: unique symbol
+/** What `ani.frames` is: an engine that an input can still scrub. */
+export interface ClockEngine extends Engine {
+    readonly [FRAMES]: true
+}
+
+const always: Staging = { stage: byClock, chooser: null }
+
+/** Every frame of the clock draws, whatever moves. */
+export const frames: ClockEngine = always as unknown as ClockEngine

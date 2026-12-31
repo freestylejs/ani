@@ -23,7 +23,7 @@ class LinearTimingFunction extends TimingFunction
   ease(progress: number): number;
 const Link: Linking
 const ListLink: Linking
-type ListOn<E, G> = [E] extends [undefined] ? AniList<G> : AniBrowserList<G>;
+type ListOn<E, G> = [E] extends [ClockEngine | undefined] ? AniList<G> : AniBrowserList<G>;
 const MAX_SETTLE: 10000
 function noteOwnedWrite(target: object, property: string): void
 type OnlyStyles<S> = string extends keyof S ? unknown : { readonly [K in Exclude<keyof S, keyof Style>]: 'is no style'; };
@@ -45,7 +45,7 @@ const styleOf: (initial: unknown, render: Drawer, index: number) => Readonly<Rec
 const timing: { readonly linear: () => LinearTimingFunction; readonly ease: () => BezierTimingFunction; readonly easeIn: () => BezierTimingFunction; readonly easeOut: () => BezierTimingFunction; readonly easeInOut: () => BezierTimingFunction; }
 abstract class TimingFunction
   abstract ease(progress: number): number;
-type ValueOn<E, G> = [E] extends [undefined] ? AniValue<G> : AniBrowserValue<G>;
+type ValueOn<E, G> = [E] extends [ClockEngine | undefined] ? AniValue<G> : AniBrowserValue<G>;
 type ValuesOf<I> = { [K in keyof I]: I[K] extends AniText ? string : I[K] extends number ? number : I[K] extends readonly number[] ? Numbers<I[K]> : I[K]; };
 const watchLooks: (link: ComponentLink, asks: () => void) => (said?: object | undefined) => number
 reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
@@ -56,6 +56,7 @@ reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion:
 reached interface AniText { readonly [TEXT]: true; }
 reached interface AniValue<G> extends AniBrowserValue<G, Timeline>, Scrubbable<G> { }
 reached type Axis = 'X' | 'Y' | 'Z';
+reached interface ClockEngine extends Engine { readonly [FRAMES]: true; }
 reached interface Coord { x: number; y: number; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
 reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
@@ -65,6 +66,7 @@ reached type Drawer = Render | null;
 reached type Drawers<V, S> = { readonly [K in keyof S]: Drawer<V, S[K]> | undefined; };
 reached type Each<V> = V | ((index: number, count: number) => V);
 reached interface EachMotion<V> { readonly [EACH]: (value: V) => void; }
+reached interface Engine { readonly [ENGINE]: true; }
 reached type Extent = 'Width' | 'Height' | 'InlineSize' | 'BlockSize';
 reached type Flow = `${'Block' | 'Inline'}${'' | 'Start' | 'End'}`;
 reached type FunctionName = `${'translate' | 'scale' | 'rotate'}${Axis}` | `skew${'' | 'X' | 'Y'}`;

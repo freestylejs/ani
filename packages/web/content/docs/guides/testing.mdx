@@ -122,7 +122,7 @@ export function Notice(props: { isShown: boolean; clock?: Clock }) {
 
 -   Render it in `jsdom`, call `manual.frames(20)`, and read `element.style.opacity`.
 -   A value moves without rendering, so frames need no `act` of React and no `flush` of Solid. Changes of state still do.
--   `jsdom` has no Web Animations: binding a value with `engine: ani.browser` throws there. Leave `engine` out in such a test, or run it in a real browser.
+-   `jsdom` has no Web Animations: binding a value with `engine: ani.browser` throws there. Leave `engine` out in such a test, or run it in a real browser. In a real browser, a value without an `engine` may be [drawn by the browser](/en/docs/core-api/browser#what-is-chosen), and `element.style` then changes when the motion ends. With a clock turned by hand, or `engine: ani.frames`, it changes with every frame.
 -   `jsdom` has no layout and no real CSS. Test layout animation, and anything about what is seen, in a real browser.
 -   A layout change is measured in the task that makes it. Let that task end before you call `manual.frame()`, or the change is not animated ([`ANI_DEV_LAYOUT_STALE`](/en/docs/errors#ani_dev_layout_stale)).
 

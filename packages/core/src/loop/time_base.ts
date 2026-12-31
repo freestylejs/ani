@@ -51,6 +51,11 @@ export class TimeBase {
         return this.#scale
     }
 
+    /** The timestamp of the last frame. */
+    public get frame(): number {
+        return this.#frameTimestamp
+    }
+
     public get maxDeltaTime(): number {
         return this.#maxDeltaTime
     }

@@ -184,7 +184,7 @@ const ListLink: Linking
 *type* · `import type { ListOn } from '@freestylejs/ani-core/adapter'`
 
 ```text
-type ListOn<E, G> = [E] extends [undefined] ? AniList<G> : AniBrowserList<G>;
+type ListOn<E, G> = [E] extends [ClockEngine | undefined] ? AniList<G> : AniBrowserList<G>;
 ```
 
 ## `MAX_SETTLE`
@@ -353,7 +353,7 @@ abstract class TimingFunction
 *type* · `import type { ValueOn } from '@freestylejs/ani-core/adapter'`
 
 ```text
-type ValueOn<E, G> = [E] extends [undefined] ? AniValue<G> : AniBrowserValue<G>;
+type ValueOn<E, G> = [E] extends [ClockEngine | undefined] ? AniValue<G> : AniBrowserValue<G>;
 ```
 
 ## `ValuesOf`

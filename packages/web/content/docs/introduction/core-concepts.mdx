@@ -100,16 +100,16 @@ await entrance.finished; // "interrupted"
 
 ### Who draws
 
-A value is drawn frame by frame unless you say otherwise. With `engine: ani.browser` the browser draws the same motion with the Web Animations API.
+Ani draws a value frame by frame, or gives the same motion to the browser, which plays it with the Web Animations API. It [chooses](/en/docs/core-api/browser#what-is-chosen) unless you say: transforms and opacities of elements go to the browser where nothing asks for their frames. `engine: ani.browser` or `engine: ani.frames` decides.
 
-| | Frames (default) | [`ani.browser`](/en/docs/core-api/browser) |
+| | `ani.frames` | [`ani.browser`](/en/docs/core-api/browser) |
 | :--- | :--- | :--- |
 | **Runs** | On a frame loop, in JavaScript | In the browser, from keyframes worked out when a motion starts |
 | **While the page is busy** | Waits for the next frame | Goes on; transforms and opacity can run off the main thread |
 | **`onUpdate`** | Every frame | At the start, on `set`, and when everything stopped |
 | **`scrub`** | Yes | No |
 
-`value`, `velocity`, `status` and `finished` say the same with either.
+`value`, `velocity`, `status` and `finished` say the same with either. A value that names no engine can do everything of both columns: what only frames can do brings it back to them.
 
 ### The clock
 
