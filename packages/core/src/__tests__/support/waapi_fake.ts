@@ -207,6 +207,8 @@ export class WaapiFake {
     readCost = 0
     /** Whether its effects say they are the browser's own, which an effect may be copied from (set before `install`). */
     copies = false
+    /** How many effects were made, copies included. */
+    effects = 0
     /** Every frame callback ever requested, cancelled ones included. */
     readonly requested: FrameRequestCallback[] = []
     readonly #frames = new Map<number, FrameRequestCallback>()
@@ -215,6 +217,7 @@ export class WaapiFake {
     install(): void {
         FakeAnimation.env = this
         const copies = this.copies
+        const env = this
         class KeyframeEffectFake implements FakeEffect {
             target: unknown
             readonly keyframes: Keyframe[] | null
@@ -230,6 +233,7 @@ export class WaapiFake {
                 keyframes?: Keyframe[] | PropertyIndexedKeyframes | null,
                 options?: KeyframeEffectOptions
             ) {
+                env.effects++
                 if (target instanceof KeyframeEffectFake) {
                     this.target = target.target
                     this.keyframes = target.keyframes

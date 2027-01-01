@@ -303,8 +303,10 @@ export function launchOf(
     }
     cuts.sort((a, b) => a - b)
     // lanes that settle at once (a fade and a scale of one distance) cut once
-    for (let k = cuts.length - 1; k > 0; k--)
-        if (cuts[k]! - cuts[k - 1]! <= EPSILON) cuts.splice(k, 1)
+    let kept = 0
+    for (let k = 1; k < cuts.length; k++)
+        if (cuts[k]! - cuts[kept]! > EPSILON) cuts[++kept] = cuts[k]!
+    cuts.length = Math.min(cuts.length, kept + 1)
     cuts.push(until)
     // where it ends short of the curve's end, it goes to rest at once from there
     const whole = until === curve.until

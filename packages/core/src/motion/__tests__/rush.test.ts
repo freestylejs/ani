@@ -89,6 +89,7 @@ describe('a value sent somewhere again and again', () => {
             ),
             twin = ani.list({ translateX: 0 }, { clock: b.clock, count: 5 })
         list.bind(rows)
+        let byHand = 0
         for (let i = 1; i <= 400; i++) {
             if (i <= 20) {
                 const goal = ani.stagger(
@@ -100,6 +101,7 @@ describe('a value sent somewhere again and again', () => {
             }
             page.pass(8)
             b.run(0.008, 8)
+            if (i <= 20 && rows.every((row) => live(row) === 0)) byHand++
             rows.forEach((row, k) =>
                 near(
                     drawn(row, 'transform')[0]!,
@@ -108,6 +110,8 @@ describe('a value sent somewhere again and again', () => {
                 )
             )
         }
+        // from the third send on, a hand
+        expect(byHand).toBeGreaterThanOrEqual(17)
         for (const row of rows) {
             is(live(row), 0)
             is(row.style.transform, 'translateX(200px)')
@@ -128,5 +132,23 @@ describe('a value sent somewhere again and again', () => {
         page.pass(500)
         is(live(e), 0)
         is(page.waiting, 0)
+    })
+})
+
+describe('effects', () => {
+    it('one element is one effect; rows that play one reading share a copy', () => {
+        for (const count of [1, 2, 5]) {
+            const page = host({ copies: true }),
+                rows = Array.from({ length: count }, () => box()),
+                list = ani.list(
+                    { translateX: 0 },
+                    { engine: page.engine, count }
+                )
+            list.bind(rows)
+            // a goal of its own: no reading of another test's is at hand
+            list.to({ translateX: 100 + count }, way())
+            for (const row of rows) live(row)
+            is(page.effects, count === 1 ? 1 : count + 1)
+        }
     })
 })

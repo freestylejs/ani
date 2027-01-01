@@ -190,6 +190,10 @@ export function host({ copies = false } = {}) {
     })
     return {
         engine: ani.browser,
+        /** How many effects were made, copies included. */
+        get effects() {
+            return waapi.effects
+        },
         /** Lets `ms` pass, waking whoever asked to be. */
         pass(ms: number) {
             flush()

@@ -69,8 +69,8 @@ interface Read {
     layers: Keyframe[][] | null
     /** Of each, an effect of no element that the others copy, once a second part plays it. */
     readonly templates: KeyframeEffect[]
-    /** Of each, the one effect made so far, on its element: the second part makes the template of it. */
-    readonly firsts: (KeyframeEffect | undefined)[]
+    /** Of each, the one effect made so far, on its element: the second part makes the template of it. Held weakly: the element may go. */
+    readonly firsts: (WeakRef<KeyframeEffect> | undefined)[]
 }
 
 const recent: Baked[] = []
@@ -540,15 +540,16 @@ function animate(element: Element, part: Part, worn: boolean): Animation[] {
     return layers.map((frames, i) => {
         let effect: KeyframeEffect
         let template = templates[i]
+        const first = template === undefined ? firsts[i]?.deref() : undefined
         if (own || !canCopy()) {
             effect = new KeyframeEffect(element, readable(frames), timing)
-        } else if (template === undefined && firsts[i] === undefined) {
+        } else if (template === undefined && first === undefined) {
             effect = new KeyframeEffect(element, readable(frames), timing)
-            firsts[i] = effect
+            firsts[i] = new WeakRef(effect)
         } else {
             if (template === undefined) {
                 // of no element: the one the first was made for may go
-                template = new KeyframeEffect(firsts[i]!)
+                template = new KeyframeEffect(first!)
                 template.target = null
                 templates[i] = template
                 firsts[i] = undefined
@@ -878,7 +879,8 @@ export class BrowserStage implements Stage {
     /**
      * Whether an item sent somewhere now is one a hand sends, where that is a
      * hand (`rushed`): the last two times were each sooner than `REST` after
-     * the one before. Twice alone is baked twice, as it was.
+     * the one before. Twice alone is baked twice, as it was. Whatever changes
+     * where it goes counts: a send, and a bind, a seek or a play too.
      */
     private rushes(item: Item, time: number): boolean {
         if (!this.rushed) return false
