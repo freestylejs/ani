@@ -355,11 +355,35 @@ export function launchOf(item: Item, length: number): Launch | null {
     let p = 0
     // the first piece ends at a point of the curve, so that launches alike
     // share its easing, and a line goes on from there to the first cut
+    /** The progresses between which every lane the browser takes only so far, still on its way at `t`, stays where it takes it. */
+    const inside = (t: number): [number, number] => {
+        let least = Number.NEGATIVE_INFINITY
+        let most = Number.POSITIVE_INFINITY
+        for (let i = 0; i < lanes.length; i++) {
+            if (!lanes[i]!.moving || freeOf(bounds!, i)) continue
+            if (rests[i]! <= t + EPSILON) continue
+            const way = goals[i]! - starts[i]!
+            if (way === 0) continue
+            const a = (bounds!.least![i]! - starts[i]!) / way
+            const b = (bounds!.most[i]! - starts[i]!) / way
+            least = Math.max(least, Math.min(a, b))
+            most = Math.min(most, Math.max(a, b))
+        }
+        return [least, most]
+    }
     const bridge = curve.before(cuts[0]!)
-    if (bridge > EPSILON && bridge < cuts[0]! - EPSILON) cuts.unshift(bridge)
+    const [least, most] = inside(0)
+    const bridged =
+        bridge > EPSILON &&
+        bridge < cuts[0]! - EPSILON &&
+        // a line the browser takes as it is
+        [curve.shown(bridge), curve.at(cuts[0]!)].every(
+            (q) => q >= least && q <= most
+        )
+    if (bridged) cuts.unshift(bridge)
     for (let k = 0; k < cuts.length; k++) {
         const to = cuts[k]!
-        if (k === 1 && from === bridge) {
+        if (bridged && k === 1) {
             // the line: each on the curve at both ends
             const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
             frames.push(frameOf(shape, from / until, 'linear', placed(p, from)))
@@ -371,12 +395,12 @@ export function launchOf(item: Item, length: number): Launch | null {
         const q =
             k === cuts.length - 1 && whole
                 ? 1
-                : to === bridge
+                : bridged && k === 0
                   ? curve.shown(to)
                   : curve.at(to)
         // a piece is told between the least and the most of its progress, so
         // a piece that comes back near where it was is not told larger
-        const piece = curve.between(from, to, p, q)
+        const piece = curve.between(from, to, p, q, ...inside(from))
         if (piece === null) return null
         const { easing, lo, hi } = piece
         const first = placed(lo, from)
@@ -430,7 +454,9 @@ interface Curve {
         from: number,
         to: number,
         p: number,
-        q: number
+        q: number,
+        least: number,
+        most: number
     ): {
         readonly easing: string
         readonly lo: number
@@ -577,17 +603,13 @@ function makeCurve(
         out.push('1')
         return `linear(${out.join(', ')})`
     }
-    /**
-     * A piece of it from `from` to `to`, whose progresses are `p` and `q`:
-     * told between the least and the most progress it has on the way, so
-     * that no rounding is made larger, and starting and ending where it is.
-     */
-    const pieceOf = (
+    /** The progresses a piece from `from` to `to` is told between: its ends, or where it goes much further, the least and the most it has. */
+    const windowOf = (
         from: number,
         to: number,
         p: number,
         q: number
-    ): { easing: string; lo: number; hi: number } | null => {
+    ): readonly [number, number] => {
         let lo = Math.min(p, q)
         let hi = Math.max(p, q)
         for (let i = 0; i < times.length; i++) {
@@ -596,11 +618,21 @@ function makeCurve(
             lo = Math.min(lo, values[i]!)
             hi = Math.max(hi, values[i]!)
         }
-        // between its ends, where it is no more than a few times larger
-        if (hi - lo <= WIDER * Math.abs(q - p)) {
-            lo = p
-            hi = q
-        }
+        return hi - lo <= WIDER * Math.abs(q - p) ? [p, q] : [lo, hi]
+    }
+    /**
+     * A piece told between `lo` and `hi`, starting and ending where it is, so
+     * that no rounding is made larger by a piece that comes back near where
+     * it was.
+     */
+    const pieceOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number,
+        lo: number,
+        hi: number
+    ): { easing: string; lo: number; hi: number } | null => {
         const span = hi - lo
         // a part that stands still is told as no part of its way
         if (span === 0) return null
@@ -650,11 +682,23 @@ function makeCurve(
             const qb = times[hi] === undefined || b >= until ? 1 : values[hi]!
             return b > a ? qa + ((qb - qa) * (t - a)) / (b - a) : qb
         },
-        between(from, to, p, q) {
-            const key = `${from},${to},${p},${q}`
+        between(from, to, p, q, least, most) {
+            let [lo, hi] = windowOf(from, to, p, q)
+            // its keyframes stay where the browser takes them: past there
+            // only what it draws goes, as the value does
+            const wide = Math.abs(hi - lo)
+            if (lo < hi) {
+                lo = Math.max(lo, least)
+                hi = Math.min(hi, most)
+            } else {
+                lo = Math.min(lo, most)
+                hi = Math.max(hi, least)
+            }
+            if (!(Math.abs(hi - lo) * WIDER >= wide)) return null
+            const key = `${from},${to},${p},${q},${lo},${hi}`
             let piece = cut.get(key)
             if (piece !== undefined) return piece
-            piece = pieceOf(from, to, p, q)
+            piece = pieceOf(from, to, p, q, lo, hi)
             if (cut.size >= CUTS) cut.clear()
             cut.set(key, piece)
             return piece
