@@ -356,7 +356,7 @@ export function launchOf(item: Item, length: number): Launch | null {
     // the first piece ends at a point of the curve, so that launches alike
     // share its easing, and a line goes on from there to the first cut
     /** The progresses between which every lane the browser takes only so far, still on its way at `t`, stays where it takes it. */
-    const inside = (t: number): [number, number] => {
+    const inside = (t: number): readonly [number, number] => {
         let least = Number.NEGATIVE_INFINITY
         let most = Number.POSITIVE_INFINITY
         for (let i = 0; i < lanes.length; i++) {
@@ -400,11 +400,36 @@ export function launchOf(item: Item, length: number): Launch | null {
                   : curve.at(to)
         // a piece is told between the least and the most of its progress, so
         // a piece that comes back near where it was is not told larger
-        const piece = curve.between(from, to, p, q, ...inside(from))
+        // a lane the browser takes only so far that the whole piece is past:
+        // it draws it at that end all the way, and it holds the piece to none
+        const [lowest, highest] = curve.extent(from, to, p, q)
+        const held = new Map<number, number>()
+        let least = Number.NEGATIVE_INFINITY
+        let most = Number.POSITIVE_INFINITY
+        for (let i = 0; i < lanes.length; i++) {
+            if (!lanes[i]!.moving || freeOf(bounds!, i)) continue
+            if (rests[i]! <= from + EPSILON) continue
+            const way = goals[i]! - starts[i]!
+            if (way === 0) continue
+            const a = (bounds!.least![i]! - starts[i]!) / way
+            const b = (bounds!.most[i]! - starts[i]!) / way
+            const low = Math.min(a, b)
+            const high = Math.max(a, b)
+            if (lowest >= high)
+                held.set(i, a > b ? bounds!.least![i]! : bounds!.most[i]!)
+            else if (highest <= low)
+                held.set(i, a < b ? bounds!.least![i]! : bounds!.most[i]!)
+            else {
+                least = Math.max(least, low)
+                most = Math.min(most, high)
+            }
+        }
+        const piece = curve.between(from, to, p, q, least, most)
         if (piece === null) return null
         const { easing, lo, hi } = piece
         const first = placed(lo, from)
         const end = placed(hi, from)
+        for (const [i, at] of held) first[i] = end[i] = at
         // told from ends it does not reach: a style the browser takes only so
         // far (an opacity) is drawn by the fitted curves
         for (let i = 0; i < lanes.length; i++)
@@ -449,6 +474,13 @@ interface Curve {
     shown(t: number): number
     /** The time of its last point at `t` or before. */
     before(t: number): number
+    /** The least and the most progress it has from `from` to `to`, whose progresses are `p` and `q`. */
+    extent(
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): readonly [number, number]
     /** The easing from `from` to `to`, whose progresses are `p` and `q`. */
     between(
         from: number,
@@ -604,7 +636,7 @@ function makeCurve(
         return `linear(${out.join(', ')})`
     }
     /** The progresses a piece from `from` to `to` is told between: its ends, or where it goes much further, the least and the most it has. */
-    const windowOf = (
+    const extentOf = (
         from: number,
         to: number,
         p: number,
@@ -618,6 +650,15 @@ function makeCurve(
             lo = Math.min(lo, values[i]!)
             hi = Math.max(hi, values[i]!)
         }
+        return [lo, hi]
+    }
+    const windowOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): readonly [number, number] => {
+        const [lo, hi] = extentOf(from, to, p, q)
         return hi - lo <= WIDER * Math.abs(q - p) ? [p, q] : [lo, hi]
     }
     /**
@@ -661,6 +702,7 @@ function makeCurve(
         until,
         monotone,
         at: progress,
+        extent: extentOf,
         before(t) {
             let at = 0
             for (const time of times) if (time <= t) at = time
@@ -687,13 +729,8 @@ function makeCurve(
             // its keyframes stay where the browser takes them: past there
             // only what it draws goes, as the value does
             const wide = Math.abs(hi - lo)
-            if (lo < hi) {
-                lo = Math.max(lo, least)
-                hi = Math.min(hi, most)
-            } else {
-                lo = Math.min(lo, most)
-                hi = Math.max(hi, least)
-            }
+            lo = Math.min(most, Math.max(least, lo))
+            hi = Math.min(most, Math.max(least, hi))
             if (!(Math.abs(hi - lo) * WIDER >= wide)) return null
             const key = `${from},${to},${p},${q},${lo},${hi}`
             let piece = cut.get(key)
