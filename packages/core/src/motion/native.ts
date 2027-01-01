@@ -833,7 +833,7 @@ export class BrowserStage implements Stage {
             for (const animation of started)
                 animation.startTime = this.zero! + this.seen * 1000
         for (const item of hand) core.show(item)
-        this.arm()
+        this.arm(hand.length > 0)
     }
 
     /**
@@ -993,9 +993,18 @@ export class BrowserStage implements Stage {
     /**
      * Wakes when the next timeline is over, or a piece has to follow another.
      * One set for sooner stays: waking early costs a look, and a hand that
-     * sends it somewhere every frame would set one every frame.
+     * sends it somewhere every frame would set one every frame. Where a hand
+     * draws (`soon`), the next frame looks anyway: how long each timeline
+     * still is, worked out anew for every aim, is looked at only once the
+     * hand has rested, and no later, though no frame comes.
      */
-    private arm(): void {
+    private arm(soon = false): void {
+        if (soon) {
+            if (this.alarmAt !== Number.POSITIVE_INFINITY) return
+            this.alarmAt = this.seen + REST / 1000
+            this.alarm = setTimeout(this.wake, REST)
+            return
+        }
         let next = Number.POSITIVE_INFINITY
         for (const run of this.core.runs) next = Math.min(next, run.remains)
         for (const at of this.pieces.values())
