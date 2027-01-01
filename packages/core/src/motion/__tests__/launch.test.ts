@@ -89,8 +89,11 @@ describe('a launch as one curve of the browser', () => {
             frames.to(to, way)
             live(element)
             // one of many swings is fitted: the curve would take too many points
+            const [run] = element.runs
             if (
-                String(element.runs[0]!.frames[0]!.easing).startsWith('linear(')
+                String(
+                    run!.options.easing ?? run!.frames[0]!.easing
+                ).startsWith('linear(')
             )
                 curves++
             for (let i = 0; i < 3000; i++) {
@@ -183,6 +186,35 @@ describe('a launch as one curve of the browser', () => {
             for (const key of KEYS)
                 near(now[key], taken(twin.value, key), DRAWN[key])
         }
+    })
+
+    it('shows where it comes to rest from where it shows nothing new, though the page is busy and lands it late', () => {
+        for (const bounce of [-0.5, 0, 0.3])
+            for (const goal of [
+                { scale: 1.6 },
+                { opacity: 0.7 },
+                { translateX: 240, scale: 0.8 },
+            ]) {
+                withLinear()
+                const page = host(),
+                    b = bench(),
+                    element = box(),
+                    value = ani.value(START, { engine: page.engine }),
+                    twin = ani.value(START, { clock: b.clock }),
+                    how = ani.spring({ duration: 0.7, bounce })
+                value.bind(element)
+                value.to(goal, how)
+                twin.to(goal, how)
+                live(element)
+                // nothing lands it: the browser draws on, by itself
+                for (let i = 0; i < 300; i++) {
+                    page.block(10)
+                    b.run(0.01)
+                    const now = shown(element)
+                    for (const key of KEYS)
+                        near(now[key], taken(twin.value, key), DRAWN[key])
+                }
+            }
     })
 
     it('ends where it comes to rest as it did before', () => {

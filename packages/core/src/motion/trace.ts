@@ -208,12 +208,13 @@ export function framesOf(
  * Every lane stays within the limit its keyframes are held to (`limitOf`)
  * of the value, as the fitted curves do. A lane the value puts at rest while
  * the curve may still be further from there than that (its tolerance of rest
- * is half its limit or more) is put there at that very time by a tail: a
- * second animation from there on, which the browser draws over the first, and
- * goes on along the same curve for the others. The first is the whole curve,
- * the same two keyframes and easing for every launch alike; only the tail is
- * an element's own, and it is short. Both end where the item shows nothing
- * new, or where every lane is at rest, if that is sooner.
+ * is half its limit or more) steps there at that very time, and so does every
+ * lane where the item shows nothing new before the curve ends. It is one
+ * animation, as long as the curve, so the compositor takes it. Where the
+ * curve never comes back, its progress tells the time: the effect is eased by
+ * the curve, the same for every launch alike, and each step is a keyframe at
+ * the progress the curve has then, so an element's own keyframes are short.
+ * A curve that bounces is cut in time, each part of the way on its own piece.
  *
  * `null` where it is not a launch, where a goal is one the browser would draw
  * as another (an opacity past 1), or where the curve would take too many
@@ -299,7 +300,8 @@ export function launchOf(item: Item, length: number): Launch | null {
     const landed = landedFrame(item)
     // the browser's animation goes on to the curve's end, and is let go where
     // the item shows nothing new sooner: one easing for every launch alike
-    if (cuts.length === 0)
+    const short = until < curve.until - EPSILON
+    if (cuts.length === 0 && !short)
         return {
             frames: [frameOf(shape, 0, curve.easing, starts), landed],
             easing: null,
@@ -334,6 +336,11 @@ export function launchOf(item: Item, length: number): Launch | null {
             frames.push(frameOf(shape, q, 'linear', placed(q, before)))
             frames.push(frameOf(shape, q, 'linear', placed(q, cut)))
             before = cut
+        }
+        if (short) {
+            const q = curve.shown(until)
+            frames.push(frameOf(shape, q, 'linear', placed(q, before)))
+            frames.push({ ...landed, offset: q })
         }
         frames.push(landed)
         return { frames, easing: curve.easing, length: curve.until, until }
@@ -538,11 +545,12 @@ function makeCurve(
     const cut = new Map<string, string | null>()
     let monotone = true
     for (let i = 1; i < values.length; i++)
-        if (values[i]! < values[i - 1]!) monotone = false
+        // a flat would put a step where it starts, sooner than its time
+        if (values[i]! <= values[i - 1]!) monotone = false
     return {
         easing: easingOf(0, until, 0, 1)!,
         until,
-        monotone: monotone && values[values.length - 1]! <= 1,
+        monotone,
         at: progress,
         shown(t) {
             if (t <= 0) return 0
