@@ -1,3 +1,4 @@
+import type { Aims } from './aims'
 import { Core, type CoreOptions, unstyledError } from './core'
 import { type AniStyle, styled } from './css'
 import { fail, report, shown } from './fault'
@@ -20,6 +21,15 @@ export class List extends Core {
     private paired = false
     /** Elements bound to items there are not yet. */
     private readonly early = new Set<Painter>()
+
+    protected override alike(
+        aims: Aims,
+        a: number,
+        b: number,
+        n: number
+    ): boolean {
+        return startsAlike(aims, a, b, n)
+    }
 
     get count(): number {
         return this.items.length
@@ -237,4 +247,38 @@ export function list<const I extends Initial, E extends On = undefined>(
         options as CoreOptions,
         false
     ) as unknown as ListOn<E, ValuesOf<I>>
+}
+
+/**
+ * Whether the `n` entries of an item from `b` on start its lanes as those
+ * from `a` on start another's alike: the same keys, goals, ways, waits and
+ * speeds. A plan is the very one; a step after a wait is a plan made for it
+ * (`stepPlan`), so it is never alike.
+ */
+function startsAlike(aims: Aims, a: number, b: number, n: number): boolean {
+    const { keys, goals, hows, waits, speeds } = aims
+    for (let i = 0; i < n; i++) {
+        const p = a + i
+        const q = b + i
+        const how = hows[p]
+        if (
+            keys[p] !== keys[q] ||
+            how !== hows[q] ||
+            waits[p] !== waits[q] ||
+            !sameGoal(speeds[p], speeds[q])
+        )
+            return false
+        if (how === null ? goals[p] !== goals[q] : waits[p] !== 0) return false
+        if (!sameGoal(goals[p], goals[q])) return false
+    }
+    return true
+}
+
+/** Whether two goals (or speeds) are the same numbers. */
+function sameGoal(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+        return false
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
 }

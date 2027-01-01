@@ -825,6 +825,14 @@ export class Core {
             : 1
     }
 
+    /**
+     * Whether the `n` entries of an item from `b` on start its lanes as those
+     * from `a` on start another's alike. Only the items of a list share lanes.
+     */
+    protected alike(_aims: Aims, _a: number, _b: number, _n: number): boolean {
+        return false
+    }
+
     /** Puts the lanes of a timeline on its first step, on its own time, from 0. */
     private enter(run: Run, aims: Aims): void {
         const { size, pose, written } = aims
@@ -849,7 +857,7 @@ export class Core {
             if (
                 item.lanes === shared &&
                 end - at === entries &&
-                startsAlike(aims, first, at, entries)
+                this.alike(aims, first, at, entries)
             ) {
                 // it would be started as that one was: it is, once
                 for (let e = at; e < end; e++) {
@@ -2049,40 +2057,6 @@ function join(item: Item, copy: Item): void {
     item.moving = copy.moving
     item.shared = true
     copy.shared = true
-}
-
-/**
- * Whether the `n` entries of an item from `b` on start its lanes as those
- * from `a` on start another's alike: the same keys, goals, ways, waits and
- * speeds. A plan is the very one; a step after a wait is a plan made for it
- * (`stepPlan`), so it is never alike.
- */
-function startsAlike(aims: Aims, a: number, b: number, n: number): boolean {
-    const { keys, goals, hows, waits, speeds } = aims
-    for (let i = 0; i < n; i++) {
-        const p = a + i
-        const q = b + i
-        const how = hows[p]
-        if (
-            keys[p] !== keys[q] ||
-            how !== hows[q] ||
-            waits[p] !== waits[q] ||
-            !sameGoal(speeds[p], speeds[q])
-        )
-            return false
-        if (how === null ? goals[p] !== goals[q] : waits[p] !== 0) return false
-        if (!sameGoal(goals[p], goals[q])) return false
-    }
-    return true
-}
-
-/** Whether two goals (or speeds) are the same numbers. */
-function sameGoal(a: unknown, b: unknown): boolean {
-    if (a === b) return true
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
-        return false
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
-    return true
 }
 
 const numberOf = (goal: unknown, part: number): number =>
