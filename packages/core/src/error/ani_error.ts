@@ -116,7 +116,7 @@ export class AniError extends Error {
 
 /**
  * Creates a native `TypeError` / `RangeError` / `Error` that carries an ani
- * `code` and `docs` URL, so `isAniError` and `instanceof AniError` hold while
+ * `code` and `docs` URL, so `instanceof AniError` holds while
  * `instanceof TypeError` / `RangeError` keep working. For binding authors.
  *
  * `message` should be handed over as `DEV ? \`...\` : ''`, with the caller

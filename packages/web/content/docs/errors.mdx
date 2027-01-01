@@ -118,11 +118,11 @@ Something of your own on a clock, such as an [engine](/en/docs/core-api/channels
 It goes to the `onError` of the clock, or is an uncaught error without one. Correct the error in `cause`.
 
 ```ts
-import { createClock, AniError } from "@freestylejs/ani-core";
+import { AniError, createClock } from "@freestylejs/ani-core";
 
 const clock = createClock({
   onError: (error) => {
-    if ((error instanceof AniError) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if (error instanceof AniError && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn(error.cause);
     }
   },

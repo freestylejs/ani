@@ -133,7 +133,7 @@ export interface RecognizerOptions<E> {
 }
 export type Slop = number | { touch?: number; pen?: number; mouse?: number }
 export interface PanOptions extends RecognizerOptions<GestureEvent> { axis?: 'x' | 'y' | null; slop?: Slop; maxPointers?: number }
-export interface TapOptions extends RecognizerOptions<GestureEvent> {
+export interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> {  // discrete: onPress, onRecognize, onFail
   taps?: number; slop?: number
   maxDuration?: number; interval?: number          // seconds (G-1.5)
   timers?: Timers

@@ -101,11 +101,11 @@ Change `lagThreshold` and `maxDeltaTime` of any clock later, the shared one too,
 A callback that throws stops neither the others nor the next frame. Its error goes to `onError`, or is reported as an uncaught one. After **three frames in a row** that throw, the callback is taken off the clock, and one more error says so, with the code `ANI_SUBSCRIBER_QUARANTINED` and the last error as its `cause`.
 
 ```ts
-import { createClock, AniError } from "@freestylejs/ani-core";
+import { AniError, createClock } from "@freestylejs/ani-core";
 
 createClock({
   onError(error) {
-    if ((error instanceof AniError) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if (error instanceof AniError && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn("taken off the clock:", error.cause);
     }
   },
