@@ -328,6 +328,7 @@ const NAMED: Record<string, number[]> = {
 /** A CSS easing at `x`, by halving. */
 function eased(easing: string, x: number): number {
     if (easing === 'linear') return x
+    if (easing.startsWith('linear(')) return linearAt(easing, x)
     const [x1, y1, x2, y2] =
         NAMED[easing] ?? numbers(easing.slice('cubic-bezier'.length))
     const at = (u: number, a: number, b: number) =>
@@ -340,4 +341,44 @@ function eased(easing: string, x: number): number {
         else high = middle
     }
     return at((low + high) / 2, y1!, y2!)
+}
+
+/** CSS `linear()` at `x`: its points, each at the percent it names or spread between those that do. */
+function linearAt(easing: string, x: number): number {
+    const points = easing
+        .slice('linear('.length, -1)
+        .split(',')
+        .map((point) => {
+            const [output, percent] = point.trim().split(/\s+/)
+            return {
+                y: Number(output),
+                x:
+                    percent === undefined
+                        ? Number.NaN
+                        : Number.parseFloat(percent) / 100,
+            }
+        })
+    points[0]!.x = Number.isNaN(points[0]!.x) ? 0 : points[0]!.x
+    const last = points.at(-1)!
+    last.x = Number.isNaN(last.x) ? 1 : last.x
+    // those that name none are spread evenly between those that do
+    for (let i = 1; i < points.length - 1; i++) {
+        if (!Number.isNaN(points[i]!.x)) continue
+        let j = i
+        while (Number.isNaN(points[j]!.x)) j++
+        const from = points[i - 1]!.x
+        for (let k = i; k < j; k++)
+            points[k]!.x =
+                from + ((points[j]!.x - from) * (k - i + 1)) / (j - i + 1)
+    }
+    if (x <= points[0]!.x) return points[0]!.y
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!
+        const b = points[i]!
+        if (x <= b.x)
+            return b.x === a.x
+                ? b.y
+                : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x)
+    }
+    return last.y
 }

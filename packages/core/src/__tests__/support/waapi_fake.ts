@@ -99,8 +99,10 @@ export class FakeAnimation {
         return this.#finished.promise
     }
 
+    /** Its end time: its delay (which may be less than 0), then its duration. */
     get duration(): number {
-        return Number(this.effect.options.duration ?? 0)
+        const { duration, delay } = this.effect.options
+        return Math.max(0, Number(delay ?? 0) + Number(duration ?? 0))
     }
 
     get startTime(): number | null {

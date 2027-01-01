@@ -16,12 +16,23 @@ import type { Said } from './link'
 import type { Render } from './look'
 import { type Plan, samePlan } from './read'
 import type { Drawn, Item, Shape } from './shape'
-import { framesOf, paceOf, timeOf } from './trace'
+import {
+    framesOf,
+    landedFrame,
+    launchOf,
+    paceOf,
+    shownLengthOf,
+    timeOf,
+} from './trace'
 import { draw, viewsOf } from './views'
 
 /** How much of a movement is worked out at once, in seconds: sampled, and fitted. */
 const HORIZON = 10
 const FAR_HORIZON = 60
+/** How long an animation that only holds a look lasts, in ms: it is kept by its fill. */
+const STILL = 1
+/** How long after it shows nothing new an item takes to its look at rest, in ms. */
+const LANDING = 1
 /* ───────────── what is asked again and again ───────────── */
 
 /** Everything the rest of an item's movement depends on. */
@@ -48,9 +59,15 @@ interface Part {
     readonly more: boolean
     /** The styles that some of its keyframes lack. */
     readonly bare: readonly string[]
-    /** Its keyframes, one list for each animation it takes. */
+    /** What the browser has read of its keyframes, shared by every part that plays them. */
+    readonly read: Read
+}
+
+/** Keyframes as the browser takes them: each part that plays them, later than another or not, reads them once. */
+interface Read {
+    /** One list for each animation it takes. */
     layers: Keyframe[][] | null
-    /** The same, read by the browser already. */
+    /** The first effect made of each, which the others copy. */
     readonly templates: KeyframeEffect[]
 }
 
@@ -98,22 +115,27 @@ function stateOf(item: Item, wait: number, worn: boolean): State {
     return { numbers, facts }
 }
 
-/** The movement of one that waited `was`, after `wait`; `null` where more is to come. */
+/**
+ * The movement of one that waited `was`, after `wait`: the same keyframes,
+ * played that much later (or sooner, its own wait cut short). `null` where
+ * more is to come.
+ */
 function after(
     [part]: readonly Part[],
     was: number,
     wait: number
 ): readonly Part[] | null {
-    const { frames, end, more } = part!
-    const until = end / 1000
-    const over = until - was + wait
+    const { end, more, timing } = part!
+    const over = end / 1000 - was + wait
     if (more || over > HORIZON) return null
-    const later = frames.map((frame) => ({
-        ...frame,
-        // the first stands at 0, from where it waits
-        offset: frame.offset! && (frame.offset! * until - was + wait) / over,
-    }))
-    return [passage(later, over * 1000, more)]
+    const later = (wait - was) * 1000
+    return [
+        {
+            ...part!,
+            timing: { ...timing, delay: (timing.delay ?? 0) + later },
+            end: end + later,
+        },
+    ]
 }
 
 /** An animation up to `end`, in ms. */
@@ -128,8 +150,7 @@ const passage = (
     timing: { duration: end, fill: 'both' },
     end,
     more,
-    layers: null,
-    templates: [],
+    read: { layers: null, templates: [] },
 })
 
 function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
@@ -238,6 +259,27 @@ function bake(
     return parts
 }
 
+/**
+ * Keyframes over `end` ms that stop where the item shows nothing new, and the
+ * look it comes to rest with just after: a step smaller than any keyframe may
+ * be off. The new length.
+ */
+function land(frames: Keyframe[], item: Item, end: number): number {
+    const last = frames.at(-1)!
+    const landed = landedFrame(item)
+    let same = true
+    for (const name in landed)
+        if (name !== 'offset' && landed[name] !== last[name]) same = false
+    if (same) {
+        frames[frames.length - 1] = landed
+        return end
+    }
+    const longer = end + LANDING
+    for (const frame of frames) frame.offset = (frame.offset! * end) / longer
+    frames.push(landed)
+    return longer
+}
+
 /** An item's movement from now: up to its end, or up to where it only repeats itself, and then one turn of that. */
 function passages(
     item: Item,
@@ -249,15 +291,33 @@ function passages(
     const loop = length === Number.POSITIVE_INFINITY ? loopOf(item) : null
     const parts: Part[] = []
     const most = render === null && item.shape.fitted ? FAR_HORIZON : HORIZON
-    const until = loop === null ? Math.min(length, most) : loop[0]
-    if (until > EPSILON) {
+    // what it draws once it shows nothing new is nothing: it ends there
+    const shown =
+        render === null && loop === null
+            ? Math.min(length, shownLengthOf(item))
+            : length
+    const until = loop === null ? Math.min(shown, most) : loop[0]
+    const launch =
+        render === null && loop === null && item.shape.fitted && drawsLinear()
+            ? launchOf(item, length)
+            : null
+    if (launch !== null)
+        parts.push(passage(launch.frames, launch.until * 1000, false))
+    else if (loop === null && !(shown > EPSILON) && length > EPSILON) {
+        // all it shows from now on is where it comes to rest
+        const last = landedFrame(item)
+        parts.push(passage([{ ...last, offset: 0 }, last], STILL, false))
+    } else if (until > EPSILON) {
         const frames = framesOf(item, render, index, 0, until, false, phase)
+        let end = until * 1000
+        // then, at once, as it is when it comes to rest, to the letter
+        if (until === shown && shown < length) end = land(frames, item, end)
         parts.push(
             passage(
                 frames,
-                until * 1000,
+                end,
                 // the rest is worked out when it is near
-                until < length && loop === null,
+                until < shown && loop === null,
                 render === null ? [] : bareOf(frames)
             )
         )
@@ -274,8 +334,7 @@ function passages(
                 iterations: Number.POSITIVE_INFINITY,
                 fill: from > EPSILON ? 'none' : 'backwards',
             },
-            layers: null,
-            templates: [],
+            read: { layers: null, templates: [] },
             end: Number.POSITIVE_INFINITY,
             more: false,
         })
@@ -283,6 +342,24 @@ function passages(
     // back to now: what is worked out later starts from here
     for (const lane of item.lanes) if (lane.moving) lane.value(timeOf(lane))
     return parts
+}
+
+/** Whether the browser draws an easing of CSS `linear()`, as the page's `CSS` said last. */
+let linear: { readonly of: unknown; readonly is: boolean } | null = null
+function drawsLinear(): boolean {
+    const css = typeof CSS === 'object' ? CSS : null
+    if (linear?.of !== css)
+        linear = {
+            of: css,
+            is:
+                css !== null &&
+                typeof css.supports === 'function' &&
+                css.supports(
+                    'animation-timing-function',
+                    'linear(0, 0.5 25%, 1)'
+                ),
+        }
+    return linear.is
 }
 
 let copies: boolean | null = null
@@ -297,8 +374,10 @@ const canCopy = (): boolean => {
  * one in two thirds of the time it takes for a list a style, and Chromium the
  * other way round.
  */
+let apple: boolean | null = null
 function readable(frames: Keyframe[]): Keyframe[] | PropertyIndexedKeyframes {
-    if (/^Apple/.test(navigator.vendor)) return frames
+    apple ??= /^Apple/.test(navigator.vendor)
+    if (apple) return frames
     const lists: Record<string, unknown[]> = {}
     // each of them has every style
     for (const name in frames[0]!) {
@@ -438,21 +517,32 @@ function layersOf(
     })
 }
 
-/** The animations of an element. A copy of an effect takes its keyframes as they were read. */
+/**
+ * The animations of an element. The first effect of a part's keyframes is
+ * read from them; the next are copies of it, which take its keyframes as they
+ * were read, and their own time.
+ */
 function animate(element: Element, part: Part, worn: boolean): Animation[] {
-    const { templates, timing, bare } = part
+    const { read, timing, bare } = part
     // what is beneath is each element's own
     const own = bare.length > 0
     const layers = own
         ? layersOf(dressed(part.frames, bare, element), true, bare)
-        : (part.layers ??= layersOf(part.frames, worn, bare))
+        : (read.layers ??= layersOf(part.frames, worn, bare))
+    const { templates } = read
     return layers.map((frames, i) => {
         let effect: KeyframeEffect
-        if (!own && canCopy()) {
-            templates[i] ??= new KeyframeEffect(null, readable(frames), timing)
-            effect = new KeyframeEffect(templates[i]!)
+        const template = templates[i]
+        if (own || template === undefined || !canCopy()) {
+            effect = new KeyframeEffect(element, readable(frames), timing)
+            if (!own) templates[i] = effect
+        } else {
+            effect = new KeyframeEffect(template)
             effect.target = element
-        } else effect = new KeyframeEffect(element, readable(frames), timing)
+            const delay = timing.delay ?? 0
+            if (template.getTiming().delay !== delay)
+                effect.updateTiming({ delay })
+        }
         return new Animation(effect, document.timeline)
     })
 }
@@ -522,6 +612,8 @@ export class BrowserStage implements Stage {
     private asked: number | null = null
     private queued = false
     private alarm: ReturnType<typeof setTimeout> | undefined
+    /** When the alarm wakes it, in seconds of its time. */
+    private alarmAt = Number.POSITIVE_INFINITY
     /** Movements drawn piece by piece: when each needs its next one. */
     private readonly pieces = new Map<Item, number>()
     /** When a hand last put a value of an item in place, in ms of the page. */
@@ -817,15 +909,23 @@ export class BrowserStage implements Stage {
         this.held = held / 1000
     }
 
-    /** Wakes when the next timeline is over, or a piece has to follow another. */
+    /**
+     * Wakes when the next timeline is over, or a piece has to follow another.
+     * One set for sooner stays: waking early costs a look, and a hand that
+     * sends it somewhere every frame would set one every frame.
+     */
     private arm(): void {
-        clearTimeout(this.alarm)
         let next = Number.POSITIVE_INFINITY
         for (const run of this.core.runs) next = Math.min(next, run.remains)
         for (const at of this.pieces.values())
             next = Math.min(next, at - this.seen)
-        if (next === Number.POSITIVE_INFINITY) return
+        // asked, its time starts where the browser's did
         const since = this.now() - this.seen
+        const at = this.seen + next
+        if (at >= this.alarmAt) return
+        clearTimeout(this.alarm)
+        this.alarmAt = at
+        if (next === Number.POSITIVE_INFINITY) return
         this.alarm = setTimeout(
             this.wake,
             Math.min(LONGEST, Math.max(0, (next - since) * 1000))
@@ -833,6 +933,7 @@ export class BrowserStage implements Stage {
     }
 
     private readonly wake = (): void => {
+        this.alarmAt = Number.POSITIVE_INFINITY
         // the clock has it again
         if (this.core.stage !== this) return
         this.core.sync()
@@ -881,6 +982,7 @@ export class BrowserStage implements Stage {
 
     rest(): void {
         clearTimeout(this.alarm)
+        this.alarmAt = Number.POSITIVE_INFINITY
         this.zero = null
         this.timers = null
         this.asked = null

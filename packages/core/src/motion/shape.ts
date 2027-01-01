@@ -87,6 +87,8 @@ export class Shape {
     readonly unstyled: Key | undefined
     /** For each of its numbers, whether it moves only what the browser has a thread for, once it was asked. */
     light: readonly boolean[] | null = null
+    /** The finest grid each number is written on (`trace.ts`), once asked. */
+    grids: readonly number[] | null = null
     private last: Look | null = null
     /** Every key at 0, in order: a plain value's snapshot is a copy of it (one hidden class), then its numbers. */
     readonly template: Record<string, number> | null

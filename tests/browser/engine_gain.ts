@@ -169,64 +169,6 @@ async function measureStarts(browser: Browser, label: string): Promise<void> {
 const chromiumBrowser = await chromium.launch()
 const webkitBrowser = await webkit.launch()
 const failures: string[] = []
-// TEMPORARY: what the browser's side of a start costs, by the shape of what it is given
-{
-    const probeCode = await bundleForBrowser(
-        fileURLToPath(new URL('./waapi_probe_page.ts', import.meta.url)),
-        { mode: 'production' }
-    )
-    const WAYS = [
-        'copy',
-        'effect',
-        'animate11',
-        'animate11list',
-        'lin2',
-        'lin2effect',
-        'lin2split',
-        'shared',
-        'script',
-    ]
-    for (const [label, browser] of [
-        ['chromium', chromiumBrowser],
-        ['webkit', webkitBrowser],
-    ] as const) {
-        const got: Record<
-            string,
-            { total: number[]; four: number[]; call: number[] }
-        > = {}
-        for (let turn = 0; turn < 5; turn++) {
-            const page = await browser.newPage({
-                viewport: { width: 900, height: 600 },
-            })
-            await page.setContent(
-                '<!doctype html><body style="margin:0"></body>'
-            )
-            await page.addScriptTag({ type: 'module', content: probeCode })
-            await page.waitForFunction(() => '__probe' in window)
-            for (const n of [100, 1000])
-                for (let k = 0; k < WAYS.length; k++) {
-                    const way = WAYS[(k + turn) % WAYS.length]!
-                    for (let rep = 0; rep < 3; rep++) {
-                        const r = (await page.evaluate(
-                            ([w, m]) => (window as any).__probe(w, m),
-                            [way, n] as const
-                        )) as { call: number; first: number; next: number }
-                        if (rep === 0) continue
-                        const key = `${n} ${way}`
-                        got[key] ??= { total: [], four: [], call: [] }
-                        got[key].total.push(r.call + r.first)
-                        got[key].four.push(r.call + r.first + r.next)
-                        got[key].call.push(r.call)
-                    }
-                }
-            await page.close()
-        }
-        for (const [key, { total, four, call }] of Object.entries(got))
-            console.log(
-                `PROBE ${label} ${key} call ${round(median(call))} total ${round(median(total))} four ${round(median(four))}`
-            )
-    }
-}
 try {
     await measureStarts(chromiumBrowser, 'chromium')
     await measureStarts(webkitBrowser, 'webkit')
