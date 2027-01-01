@@ -353,9 +353,27 @@ export function launchOf(item: Item, length: number): Launch | null {
     const frames: Keyframe[] = []
     let from = 0
     let p = 0
+    // the first piece ends at a point of the curve, so that launches alike
+    // share its easing, and a line goes on from there to the first cut
+    const bridge = curve.before(cuts[0]!)
+    if (bridge > EPSILON && bridge < cuts[0]! - EPSILON) cuts.unshift(bridge)
     for (let k = 0; k < cuts.length; k++) {
         const to = cuts[k]!
-        const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
+        if (k === 1 && from === bridge) {
+            // the line: each on the curve at both ends
+            const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
+            frames.push(frameOf(shape, from / until, 'linear', placed(p, from)))
+            frames.push(frameOf(shape, to / until, 'linear', placed(q, from)))
+            from = to
+            p = q
+            continue
+        }
+        const q =
+            k === cuts.length - 1 && whole
+                ? 1
+                : to === bridge
+                  ? curve.shown(to)
+                  : curve.at(to)
         // a piece is told between the least and the most of its progress, so
         // a piece that comes back near where it was is not told larger
         const piece = curve.between(from, to, p, q)
@@ -405,6 +423,8 @@ interface Curve {
     at(t: number): number
     /** Its progress at `t` seconds as the browser draws it: between its points. */
     shown(t: number): number
+    /** The time of its last point at `t` or before. */
+    before(t: number): number
     /** The easing from `from` to `to`, whose progresses are `p` and `q`. */
     between(
         from: number,
@@ -425,7 +445,7 @@ const CURVES = 16
 /** The most points a curve may have: past that the fitted curves are shorter. */
 const POINTS = 400
 /** How many easings of a curve's parts are kept. */
-const CUTS = 32
+const CUTS = 128
 /** How much larger than the way between its ends a piece may be told. */
 const WIDER = 4
 
@@ -609,6 +629,11 @@ function makeCurve(
         until,
         monotone,
         at: progress,
+        before(t) {
+            let at = 0
+            for (const time of times) if (time <= t) at = time
+            return at
+        },
         shown(t) {
             if (t <= 0) return 0
             if (t >= until) return 1
