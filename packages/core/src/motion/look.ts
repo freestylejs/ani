@@ -205,10 +205,19 @@ export class Painter {
     private first: Look | null = null
     /** Whether its texts are another's: its own numbers are behind. */
     private copied = false
-    /** What it wrote of the styles `render` gave, by name. */
-    sheeted: Record<string, unknown> | null = null
-    /** How many those are. */
-    names = 0
+    /**
+     * How many styles `render` gave that it wrote; -1: none ever was. They
+     * are kept in the order first written, each name with what it wrote: the
+     * first two, all most renders give, in fields of their own, and the rest
+     * in `more`, a name then its value. A render gives the same names frame
+     * after frame, so each is found where it was last.
+     */
+    sheeted = -1
+    private name0: string | null = null
+    private said0: unknown = undefined
+    private name1: string | null = null
+    private said1: unknown = undefined
+    private more: unknown[] | null = null
 
     constructor(target: Target, index: number, render: Render | null) {
         this.target = target
@@ -314,36 +323,116 @@ export class Painter {
 
     /** Shows styles the application drew. */
     sheet(style: Given): void {
-        this.sheeted ??= {}
-        const { sheeted } = this
+        if (this.sheeted < 0) this.sheeted = 0
         let given = 0
+        // where the next name was last
+        let next = 0
         for (const name in style) {
             const said = style[name]
             if (said === undefined) continue
             given++
             const value = cssOf(name, said)
-            if (sheeted[name] === value) continue
-            if (!(name in sheeted)) this.names++
-            sheeted[name] = value
-            write(this, name, value)
+            let at =
+                next < this.sheeted && this.nameAt(next) === name
+                    ? next
+                    : this.find(name)
+            if (at < 0) {
+                at = this.sheeted++
+                this.put(at, name, value)
+                write(this, name, value)
+            } else if (this.saidAt(at) !== value) {
+                this.put(at, name, value)
+                write(this, name, value)
+            }
+            next = at + 1
         }
-        if (given === this.names) return
+        if (given === this.sheeted) return
         // what it no longer says is the page's again
-        for (const name in sheeted) {
-            if (style[name] !== undefined) continue
-            delete sheeted[name]
-            this.names--
-            write(this, name, '')
+        const count = this.sheeted
+        let kept = 0
+        for (let i = 0; i < count; i++) {
+            const name = this.nameAt(i)!
+            if (style[name] === undefined) {
+                write(this, name, '')
+                continue
+            }
+            if (kept < i) this.put(kept, name, this.saidAt(i))
+            kept++
         }
+        this.cut(kept)
+    }
+
+    /** What it wrote, as though a render had given the texts it shows. */
+    sheetAs(declarations: readonly Declaration[]): void {
+        const { texts } = this
+        this.cut(0)
+        for (let i = 0; i < texts.length; i++) {
+            const { name } = declarations[i]!
+            // a name said twice is kept once, with what was said last
+            const at = this.find(name)
+            this.put(at < 0 ? this.sheeted++ : at, name, texts[i])
+        }
+    }
+
+    private nameAt(i: number): string | null {
+        if (i === 0) return this.name0
+        if (i === 1) return this.name1
+        return this.more![2 * i - 4] as string
+    }
+
+    private saidAt(i: number): unknown {
+        if (i === 0) return this.said0
+        if (i === 1) return this.said1
+        return this.more![2 * i - 3]
+    }
+
+    /** Keeps `name`, and what was written there, at `i`: one it has, or the next. */
+    private put(i: number, name: string, said: unknown): void {
+        if (i === 0) {
+            this.name0 = name
+            this.said0 = said
+        } else if (i === 1) {
+            this.name1 = name
+            this.said1 = said
+        } else {
+            const more = (this.more ??= [])
+            more[2 * i - 4] = name
+            more[2 * i - 3] = said
+        }
+    }
+
+    private find(name: string): number {
+        for (let i = 0; i < this.sheeted; i++)
+            if (this.nameAt(i) === name) return i
+        return -1
+    }
+
+    /** Keeps the first `count`. */
+    private cut(count: number): void {
+        if (count < 2) {
+            this.name1 = null
+            this.said1 = undefined
+            if (count < 1) {
+                this.name0 = null
+                this.said0 = undefined
+            }
+        }
+        if (this.more !== null) {
+            if (count <= 2) this.more = null
+            else this.more.length = 2 * count - 4
+        }
+        this.sheeted = count
     }
 
     /** Writes what it shows and the page does not: a render of its owner may have written there. */
     again({ declarations }: Shape): void {
         const { style, sheeted, texts } = this
-        if (sheeted !== null) {
-            for (const name in sheeted)
-                if (style[name] !== sheeted[name])
-                    write(this, name, sheeted[name])
+        if (sheeted >= 0) {
+            for (let i = 0; i < sheeted; i++) {
+                const name = this.nameAt(i)!
+                const said = this.saidAt(i)
+                if (style[name] !== said) write(this, name, said)
+            }
         } else if (texts !== NO_TEXTS)
             for (let i = 0; i < declarations.length; i++) {
                 const { name } = declarations[i]!

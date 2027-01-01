@@ -151,12 +151,8 @@ function dress(
     render: Render,
     { declarations }: Shape
 ): void {
-    const { texts } = painter
     painter.render = render
-    painter.sheeted = {}
-    for (let i = 0; i < texts.length; i++)
-        painter.sheeted[declarations[i]!.name] = texts[i]
-    painter.names = texts.length
+    painter.sheetAs(declarations)
 }
 
 export class Link implements ComponentLink {

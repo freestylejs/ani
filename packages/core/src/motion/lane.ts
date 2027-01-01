@@ -301,9 +301,10 @@ export class Lane {
             course.turn = 0
             this.look()
         }
-        const { steps, cycle } = plan
-        const n = steps.length
+        // most frames pass no step: the plan is not read then
         while (t >= block[base + DUE]! - EPSILON) {
+            const { steps, cycle } = plan
+            const n = steps.length
             const at = block[base + DUE]!
             const step =
                 course.next < n

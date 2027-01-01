@@ -395,7 +395,11 @@ export class Item {
         const out: Record<string, number> = { ...template }
         const { keys } = this.shape
         const { block } = this
-        for (let k = 0; k < keys.length; k++) {
+        const n = keys.length
+        // a store of its own for each of the first keys: each sees one name
+        if (n > 0) out[keys[0]!.name] = block[keys[0]!.first]!
+        if (n > 1) out[keys[1]!.name] = block[keys[1]!.first]!
+        for (let k = 2; k < n; k++) {
             const key = keys[k]!
             out[key.name] = block[key.first]!
         }
