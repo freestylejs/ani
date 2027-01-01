@@ -2,7 +2,7 @@ import { Core, type CoreOptions, unstyledError } from './core'
 import { type AniStyle, styled } from './css'
 import { fail, report, shown } from './fault'
 import { STRAIGHT } from './how'
-import { alike, type Lane } from './lane'
+import { alike } from './lane'
 import type { Painter, Render, Target } from './look'
 import type { Run } from './run'
 import type { Item } from './shape'
@@ -18,8 +18,8 @@ declare const __ANI_DEV__: boolean
 export class List extends Core {
     /** Whether some item is drawn from another. */
     private paired = false
-    /** Elements bound to items there are not yet, with the style each asked for. */
-    private readonly early = new Map<Painter, AniStyle | null>()
+    /** Elements bound to items there are not yet. */
+    private readonly early = new Set<Painter>()
 
     get count(): number {
         return this.items.length
@@ -41,6 +41,8 @@ export class List extends Core {
             this.ones.length = count
         while (items.length > count) {
             const item = items.pop()!
+            // the lanes it shares are those of the items that stay
+            item.own()
             // it stays as it is
             this.show(item)
             this.stage?.land(item)
@@ -48,14 +50,15 @@ export class List extends Core {
             this.forget(item)
             // an item that comes back finds its elements again
             for (let one = item.painter; one !== null; one = one.next)
-                early.set(one, null)
+                early.add(one)
         }
         this.grow(count)
-        for (const [painter, asked] of early) {
+        for (const painter of early) {
             const item = items[painter.index]
             if (item === undefined) continue
             early.delete(painter)
-            // its look is made for the item it finds
+            // its look is made for the item it finds, whose keys may be others
+            const { asked } = painter
             if (asked !== null) painter.look = styled(item.shape, asked)
             item.adopt(painter)
             const { unstyled } = item.shape
@@ -68,7 +71,10 @@ export class List extends Core {
 
     protected override attach(painter: Painter, asked: AniStyle | null): void {
         if (painter.index < this.count) super.attach(painter, asked)
-        else this.early.set(painter, asked)
+        else {
+            painter.asked = asked
+            this.early.add(painter)
+        }
     }
 
     override unbind(painter: Painter): void {
@@ -117,17 +123,12 @@ export class List extends Core {
         for (const item of this.items) {
             const { lead } = item
             if (lead === null) continue
-            // lanes of its own again, as they were when it began to move like
-            // its lead, and its numbers: the ones on the screen
-            const block = item.block.slice()
+            // its numbers again: the ones on the screen. Its lanes are as they
+            // were when it began to move like its lead, and stay the copy its
+            // lead's twins share until one of them is written (`Item.own`)
+            const { block } = item
             const { count } = item.shape
             for (let i = 0; i < count; i++) block[i] = lead.block[i]!
-            const shared = item.lanes
-            const lanes = new Array<Lane>(shared.length)
-            for (let k = 0; k < shared.length; k++)
-                lanes[k] = shared[k]!.copy(block)
-            item.lanes = lanes
-            item.block = block
             item.snapshot = lead.snapshot
             if (lead.dirty) this.touch(item)
             item.lead = null
@@ -147,16 +148,22 @@ export class List extends Core {
             if (item.moving === 0) continue
             if (lead === null || !movesLike(item, lead)) {
                 lead = item
+                // a frame moves the lanes of a lead: they are its own
+                item.own()
                 continue
             }
             item.lead = lead
-            // the twins of a lead keep one copy of lanes: the first one's, as
-            // they are now; nothing moves them while they are twins
-            if (lead.twins === null) lead.twins = [item]
-            else {
-                const { lanes, block } = lead.twins[0]!
-                item.lanes = lanes
-                item.block = block
+            // the twins of a lead keep one copy of lanes, nobody else's: the
+            // first one's, as they are now. A frame does not move them; one
+            // that is written while it is a twin takes its own (`Item.own`)
+            if (lead.twins === null) {
+                item.own()
+                lead.twins = [item]
+            } else {
+                const first = lead.twins[0]!
+                item.lanes = first.lanes
+                item.block = first.block
+                item.shared = first.shared = true
                 lead.twins.push(item)
             }
             this.paired = true

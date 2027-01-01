@@ -391,7 +391,7 @@ export class Core {
         const { shape } = fresh
         this.initial = initial
         item.snapshot = null
-        if (this.held?.delete(item)) this.hands--
+        this.held?.delete(item)
         if (item.lanes.length === 0) {
             item.shape = shape
             item.block = fresh.block
@@ -472,7 +472,7 @@ export class Core {
     /** An item that is gone: nothing of it is kept for it any more. */
     protected forget(item: Item): void {
         this.chases?.delete(item)
-        if (this.held?.delete(item)) this.hands--
+        this.held?.delete(item)
     }
 
     /** Nothing moves it any more: whoever did lost it. */
@@ -608,6 +608,7 @@ export class Core {
         }
         const { at } = run
         let woke = false
+        item.own()
         for (const name in goal) {
             const key = byName.get(name)!
             const goalOf = goal[name]
@@ -651,6 +652,9 @@ export class Core {
         const measure = fresh && took >= HAND_MIN
         this.set(goal, only)
         if (this.disposed) return
+        // it may move like another again since (`List.pair`): what the hand
+        // gives is its own, whoever shares its lanes
+        item.own()
         const { byName } = item.shape
         for (const name in goal) {
             const key = byName.get(name)
@@ -673,7 +677,6 @@ export class Core {
                 from: item.block.slice(0, item.shape.count),
                 speeds: new Array<number>(item.shape.count).fill(0),
             })
-            this.hands++
         } else if (!fresh || measure) {
             hand.at = now
             for (let i = 0; i < item.shape.count; i++)
@@ -687,8 +690,6 @@ export class Core {
      * moment. Most items are never put in place so: they keep no field for it.
      */
     private held: Map<Item, Hand> | null = null
-    /** How many items a hand moves, or moved: counted as they are taken. */
-    private hands = 0
 
     /** The items a timeline takes from a hand keep the hand's speed only while it moved a moment ago. */
     private letGo(run: Run): void {
@@ -698,10 +699,10 @@ export class Core {
             const hand = held.get(item)
             if (hand === undefined) continue
             held.delete(item)
-            this.hands--
             if ((now - hand.at) / 1000 <= HAND) continue
-            // a twin shares its lanes with its lead's other twins: it takes its own first
-            if (item.lead !== null) this.open()
+            // lanes it shares (a twin's) are others' too: it takes its own;
+            // a lead's are its own already (`List.pair`)
+            item.own()
             for (const lane of item.lanes)
                 if (lane.run === null && !lane.moving) lane.calm()
         }
@@ -746,7 +747,7 @@ export class Core {
      * already, and is then the one that does it.
      */
     launch(run: Run, again: boolean): Run {
-        if (this.hands > 0) this.letGo(run)
+        if (this.held !== null && this.held.size > 0) this.letGo(run)
         const aims = spare ?? new Aims()
         spare = null
         aims.list(run)
@@ -830,26 +831,75 @@ export class Core {
         const pace = this.paceOf(written)
         let left = 0
         let lanes = 0
-        for (let at = 0; at < size; at++) {
+        // the last item that shared its lanes took a copy of them (`copy`):
+        // its entries from `first` on, how many lanes they moved, and whether
+        // it changed. One that shared the same is started on that copy.
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        let first = 0
+        let entries = 0
+        let moved = 0
+        let touched = false
+        for (let at = 0; at < size; ) {
             const item = aims.items[at]!
-            const key = aims.keys[at]!
+            // an item's entries come one after another
+            let end = at + 1
+            while (end < size && aims.items[end] === item) end++
             item.changed = 1
-            for (let part = 0; part < key.size; part++, lanes++) {
-                const lane = item.lanes[key.first + part]!
-                start(lane, lane, aims, at, part, pace)
-                const { run: before } = lane
-                if (before !== run) {
-                    before?.lose(lane.moving)
-                    lane.run = run
+            if (
+                item.lanes === shared &&
+                end - at === entries &&
+                startsAlike(aims, first, at, entries)
+            ) {
+                // it would be started as that one was: it is, once
+                for (let e = at; e < end; e++) {
+                    const key = aims.keys[e]!
+                    const again = aims.keys.indexOf(key, at) < e
+                    for (let part = 0; part < key.size; part++, lanes++) {
+                        const { run: before, moving } =
+                            item.lanes[key.first + part]!
+                        if (before !== run && !again) before?.lose(moving)
+                    }
                 }
-                const moves = !lane.settled(0)
-                if (moves) left++
-                turn(item, lane, moves)
-                // a step at 0, and one that is over by now, is there
-                if (!moves || lane.plan !== null) {
-                    item.block[lane.slot] = lane.value(0)
-                    this.touch(item)
+                left += moved
+                join(item, copy!)
+                if (touched) this.touch(item)
+                at = end
+                continue
+            }
+            const was = left
+            let changes = false
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+                first = at
+                entries = end - at
+            }
+            for (; at < end; at++) {
+                const key = aims.keys[at]!
+                for (let part = 0; part < key.size; part++, lanes++) {
+                    const lane = item.lanes[key.first + part]!
+                    start(lane, lane, aims, at, part, pace)
+                    const { run: before } = lane
+                    if (before !== run) {
+                        before?.lose(lane.moving)
+                        lane.run = run
+                    }
+                    const moves = !lane.settled(0)
+                    if (moves) left++
+                    turn(item, lane, moves)
+                    // a step at 0, and one that is over by now, is there
+                    if (!moves || lane.plan !== null) {
+                        item.block[lane.slot] = lane.value(0)
+                        this.touch(item)
+                        changes = true
+                    }
                 }
+            }
+            if (copy === item) {
+                moved = left - was
+                touched = changes
             }
         }
         // one step a key is over when it has settled, however long it was written
@@ -929,7 +979,19 @@ export class Core {
         this.place(run, drive.next, 'PLAYING')
         run.drive = drive
         drive.was = run.at
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (const item of this.items) {
+            if (!holds(item, run)) continue
+            if (item.lanes === shared) {
+                join(item, copy!)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes)
                 if (lane.run === run) turn(item, lane, true)
         }
@@ -950,8 +1012,25 @@ export class Core {
         const moved = at !== run.at
         run.at = at
         run.left = 0
+        // one that shares the lanes another took a copy of is placed on it
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        let left = 0
         for (const item of this.itemsOf(run)) {
             item.changed = 1
+            if (!holds(item, run)) continue
+            if (item.lanes === shared) {
+                run.left += left
+                join(item, copy!)
+                if (moved || this.stage !== null) this.touch(item)
+                continue
+            }
+            const was = run.left
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 if (moved) item.block[lane.slot] = lane.value(at)
@@ -960,21 +1039,35 @@ export class Core {
                 if (moves) run.left++
                 turn(item, lane, moves)
             }
+            if (copy === item) left = run.left - was
         }
     }
 
     /** One that was cut lets go of what it still holds: it stays where it is. */
     release(run: Run): void {
         this.open()
-        for (const item of this.items)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        for (const item of this.items) {
+            if (!holds(item, run)) continue
+            item.changed = 1
+            this.touch(item)
+            if (item.lanes === shared) {
+                join(item, copy!)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 turn(item, lane, false)
-                item.changed = 1
-                this.touch(item)
                 lane.hold(item.block[lane.slot]!, 0)
                 lane.run = null
             }
+        }
         run.left = 0
         this.leaves(run)
         this.settle()
@@ -1008,10 +1101,33 @@ export class Core {
         // a hand puts it there: it is as quick as the clock
         if (this.chooser !== null) this.quit()
         let lost = this.stage !== null
+        // one that shares the lanes another took a copy of is put on it
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (let i = from; i < until; i++) {
             const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
             item.changed = 2
+            if (item.lanes === shared) {
+                for (const name in own) {
+                    if (own[name] === undefined) continue
+                    const key = item.shape.byName.get(name)!
+                    for (let part = 0; part < key.size; part++) {
+                        const { run, moving } = item.lanes[key.first + part]!
+                        if (run === null) continue
+                        run.lose(moving)
+                        lost = true
+                    }
+                }
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared && each === null) {
+                shared = item.lanes
+                copy = item
+            }
+            item.own()
             for (const name in own) {
                 if (own[name] === undefined) continue
                 const key = item.shape.byName.get(name)!
@@ -1042,7 +1158,25 @@ export class Core {
         if (this.disposed || run.cut || run.state === 'ENDED') return
         this.open()
         if (run.left === 0) run.lose(false)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (const item of this.itemsOf(run)) {
+            if (!holds(item, run)) {
+                this.touch(item)
+                continue
+            }
+            if (item.lanes === shared) {
+                for (const lane of item.lanes)
+                    if (lane.run === run) run.lose(lane.moving)
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes)
                 if (lane.run === run) {
                     this.free(item, lane)
@@ -1060,7 +1194,20 @@ export class Core {
         this.open()
         // one that only waits holds no lane that moves
         for (const run of this.runs) if (run.left === 0) run.lose(false)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (const item of this.items) {
+            if (item.lanes === shared) {
+                for (const lane of item.lanes) lane.run?.lose(lane.moving)
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 this.free(item, lane)
                 lane.hold(item.block[lane.slot]!, 0)
@@ -1329,14 +1476,22 @@ export class Core {
         run.left--
         const { twins } = item
         if (twins === null) return
-        // its twins share one copy of their lanes (`List.pair`): each counts its own
+        // its twins share one copy of their lanes (`List.pair`), but for one
+        // written since, which has its own: each counts its own
         const shared = twins[0]!.lanes[k]!
         const moved = shared.moving
-        shared.moving = false
         for (let i = 0; i < twins.length; i++) {
-            if (moved) twins[i]!.moving--
+            const twin = twins[i]!
+            const own = twin.lanes[k]!
+            if (own === shared) {
+                if (moved) twin.moving--
+            } else if (own.moving) {
+                own.moving = false
+                twin.moving--
+            }
             run.left--
         }
+        shared.moving = false
     }
 
     /** Lists the items a frame works out. */
@@ -1566,6 +1721,8 @@ export class Core {
         this.wake()
         this.sync()
         return this.shape((item) => {
+            // a speed is read by walking its lanes: those it shares are others' too
+            if (item.lead === null) item.own()
             const { lanes } = item.lead ?? item
             return item.record((slot) => {
                 const lane = lanes[slot]!
@@ -1653,6 +1810,8 @@ export class Core {
                 )
             const from = item.lead ?? item
             if (speeds) {
+                // a speed is read by walking its lanes: those it shares are others' too
+                from.own()
                 const { lanes } = from
                 for (let slot = 0; slot < stride; slot++) {
                     const lane = lanes[slot]!
@@ -1728,6 +1887,7 @@ export class Core {
     protected attach(painter: Painter, asked: AniStyle | null): void {
         this.sync()
         const item = this.items[painter.index]!
+        painter.asked = asked
         if (asked !== null) painter.look = styled(item.shape, asked)
         item.adopt(painter)
         this.show(item.lead ?? item)
@@ -1803,7 +1963,6 @@ export class Core {
         this.over = 0
         this.chases = null
         this.held = null
-        this.hands = 0
         this.tick()
         const { items } = this
         for (let i = 0; i < items.length; i++) {
@@ -1881,6 +2040,60 @@ function turn(item: Item, lane: Lane, moves: boolean): void {
     if (moves === lane.moving) return
     lane.moving = moves
     item.moving += moves ? 1 : -1
+}
+
+/** Whether a timeline has one of its lanes. */
+function holds(item: Item, run: Run): boolean {
+    const { lanes } = item
+    for (let k = 0; k < lanes.length; k++)
+        if (lanes[k]!.run === run) return true
+    return false
+}
+
+/**
+ * An item that shared its lanes with `copy` is written as `copy` was, which
+ * took a copy of them (`Item.own`): it takes that copy, as it is now, and
+ * the two share it.
+ */
+function join(item: Item, copy: Item): void {
+    item.lanes = copy.lanes
+    item.block = copy.block
+    item.moving = copy.moving
+    copy.shared = true
+}
+
+/**
+ * Whether the `n` entries of an item from `b` on start its lanes as those
+ * from `a` on start another's alike: the same keys, goals, ways, waits and
+ * speeds. A plan is the very one; a step after a wait is a plan made for it
+ * (`stepPlan`), so it is never alike.
+ */
+function startsAlike(aims: Aims, a: number, b: number, n: number): boolean {
+    const { keys, goals, hows, waits, speeds } = aims
+    for (let i = 0; i < n; i++) {
+        const p = a + i
+        const q = b + i
+        const how = hows[p]
+        if (
+            keys[p] !== keys[q] ||
+            how !== hows[q] ||
+            waits[p] !== waits[q] ||
+            !sameGoal(speeds[p], speeds[q])
+        )
+            return false
+        if (how === null ? goals[p] !== goals[q] : waits[p] !== 0) return false
+        if (!sameGoal(goals[p], goals[q])) return false
+    }
+    return true
+}
+
+/** Whether two goals (or speeds) are the same numbers. */
+function sameGoal(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+        return false
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
 }
 
 const numberOf = (goal: unknown, part: number): number =>

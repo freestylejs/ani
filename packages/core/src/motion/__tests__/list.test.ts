@@ -248,6 +248,23 @@ describe('ani.list', () => {
         is(es[2]!.style.transform, 'translateX(10px)')
     })
 
+    it('an element whose item comes back with other keys takes its style for them', () => {
+        const b = bench(),
+            es = [box(), box()]
+        let wide = false
+        const l = ani.list(() => (wide ? { y: 5, x: 0 } : { x: 0 }), {
+            count: 2,
+            clock: b.clock,
+        })
+        const look = ani.style({ transform: ani.css`translateX(${'x'}px)` })
+        l.bind(es, look)
+        l.resize(1)
+        wide = true
+        l.resize(2)
+        l.at(1).set({ x: 10 })
+        is(es[1]!.style.transform, 'translateX(10px)')
+    })
+
     it("one item moved from another value's onUpdate leaves the others alone", () => {
         const b = bench(),
             es = [box(), box(), box()],

@@ -2,6 +2,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
 import { cssOf, formOf, quantize } from '~/style/keys'
+import type { AniStyle } from './css'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -205,6 +206,8 @@ export class Painter {
     render: Render | null
     /** How it draws its item where `ani.style` says, in place of a style a key. */
     look: Shape | null = null
+    /** The `ani.style` it was bound with: its `look` is made of it for the item it shows. */
+    asked: AniStyle | null = null
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */

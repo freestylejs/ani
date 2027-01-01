@@ -305,6 +305,13 @@ export class Item {
     twins: Item[] | null = null
     /** The item this one is drawn from. */
     lead: Item | null = null
+    /**
+     * Whether its lanes and block may be another item's too: the twins of a
+     * lead keep one copy (`List.pair`), and items that were started alike go
+     * on keeping the one copy (`Core.enter`). It takes one of its own before
+     * they are written (`own`).
+     */
+    shared = false
 
     /** `block`: its numbers. Items that start alike share them until one is to move. */
     constructor(shape: Shape, block: number[]) {
@@ -341,6 +348,22 @@ export class Item {
             }
         }
         shape.resting ??= block.slice()
+        this.lanes = lanes
+        this.block = block
+    }
+
+    /**
+     * Lanes and a block of its own, as they are: they are to be written, and
+     * no other item is to see it. One it shares keeps them.
+     */
+    own(): void {
+        if (!this.shared) return
+        this.shared = false
+        const block = this.block.slice()
+        const shared = this.lanes
+        const lanes = new Array<Lane>(shared.length)
+        for (let k = 0; k < shared.length; k++)
+            lanes[k] = shared[k]!.copy(block)
         this.lanes = lanes
         this.block = block
     }

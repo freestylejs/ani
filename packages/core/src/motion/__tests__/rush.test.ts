@@ -157,6 +157,25 @@ describe('a value sent somewhere again and again', () => {
         is(live(e), 0)
         is(page.waiting, 0)
     })
+    it('gives the speed of a hand to the item it moves, not to one that moves like it', () => {
+        const page = host(),
+            list = ani.list({ x: 0, y: 0 }, { count: 4, engine: page.engine })
+        list.bind([box(), box(), box(), box()], ({ x, y }) => ({
+            transform: `translate(${x}px, ${y}px)`,
+        }))
+        list.to({ y: 100 }, ani.curve({ duration: 1, ease: 'linear' }))
+        page.pass(16)
+        list.at(1).set({ x: 20 })
+        list.at(3).set({ x: 20 })
+        // put where the two others are, it moves like them again
+        list.at(2).follow({ x: 10 }, ani.instant)
+        page.pass(20)
+        list.at(2).follow({ x: 20 }, ani.instant)
+        list.at(0).set({ y: 50 })
+        is(list.at(3).velocity.x, 0)
+        near(list.at(2).velocity.x, 500, 1e-6)
+        list.dispose()
+    })
 })
 
 describe('effects', () => {
