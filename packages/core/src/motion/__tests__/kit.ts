@@ -299,11 +299,23 @@ export function drawn(element: Box, name: string): number[] {
         if (playState === 'idle' || startTime === null) continue
         // another animation of the element draws that one
         if (!(name in keyframes[0]!)) continue
-        const { delay = 0, duration, iterations = 1, fill } = effect.options
+        const {
+            delay = 0,
+            duration,
+            endDelay = 0,
+            iterations = 1,
+            fill,
+        } = effect.options
         const length = duration as number
         const time = browser!.waapi.now - startTime - delay
         if (time < 0 && fill !== 'both' && fill !== 'backwards') continue
-        const turns = Math.min(iterations, Math.max(0, time / length))
+        // an end delay less than 0 cuts it short there
+        const active = length * iterations + Math.min(0, endDelay)
+        if (time > active && fill !== 'both' && fill !== 'forwards') continue
+        const turns = Math.min(
+            iterations,
+            Math.max(0, Math.min(time, active) / length)
+        )
         shown = between(keyframes, name, iterations === 1 ? turns : turns % 1)
     }
     return shown

@@ -123,21 +123,22 @@ function stateOf(item: Item, wait: number, worn: boolean): State {
  * more is to come.
  */
 function after(
-    [part]: readonly Part[],
+    parts: readonly Part[],
     was: number,
     wait: number
 ): readonly Part[] | null {
-    const { end, more, timing } = part!
-    const over = end / 1000 - was + wait
-    if (more || over > HORIZON) return null
     const later = (wait - was) * 1000
-    return [
-        {
-            ...part!,
+    const moved: Part[] = []
+    for (const part of parts) {
+        const { end, more, timing } = part
+        if (more || end / 1000 - was + wait > HORIZON) return null
+        moved.push({
+            ...part,
             timing: { ...timing, delay: (timing.delay ?? 0) + later },
             end: end + later,
-        },
-    ]
+        })
+    }
+    return moved
 }
 
 /** An animation up to `end`, in ms. */
@@ -303,9 +304,29 @@ function passages(
         render === null && loop === null && item.shape.fitted && drawsLinear()
             ? launchOf(item, length)
             : null
-    if (launch !== null)
-        parts.push(passage(launch.frames, launch.until * 1000, false))
-    else if (loop === null && !(shown > EPSILON) && length > EPSILON) {
+    if (launch !== null) {
+        const { all, tail } = launch
+        const end = launch.until * 1000
+        // the whole curve, cut short where it shows nothing new sooner
+        parts.push({
+            ...passage(all.frames, end, false),
+            timing: {
+                duration: all.length * 1000,
+                endDelay: end - all.length * 1000,
+                fill: 'both',
+            },
+        })
+        // drawn over it from where a lane comes to rest
+        if (tail !== null)
+            parts.push({
+                ...passage(tail.frames, end, false),
+                timing: {
+                    delay: tail.from * 1000,
+                    duration: end - tail.from * 1000,
+                    fill: 'forwards',
+                },
+            })
+    } else if (loop === null && !(shown > EPSILON) && length > EPSILON) {
         // all it shows from now on is where it comes to rest
         const last = landedFrame(item)
         parts.push(passage([{ ...last, offset: 0 }, last], STILL, false))

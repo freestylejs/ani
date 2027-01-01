@@ -149,12 +149,14 @@ describe('a launch as one curve of the browser', () => {
             ani.spring({ duration: 3, bounce: 0 })
         )
         live(element)
-        const { frames } = element.runs[0]!
-        // a cut: the curve to there, the scale at rest at once, the rest of the curve, at rest
-        is(frames.length, 4)
-        is(frames[1]!.offset, frames[2]!.offset)
-        expect(frames[2]!.easing).toMatch(/^linear\(/)
-        expect(String(frames[2]!.transform)).toMatch(/scale\(1\.2\)$/)
+        // the whole curve, and over it, from where the scale is at rest, its tail
+        is(element.runs.length, 2)
+        const [all, tail] = element.runs
+        is(all!.frames.length, 2)
+        const { frames } = tail!
+        is(frames.length, 2)
+        expect(frames[0]!.easing).toMatch(/^linear\(/)
+        expect(String(frames[0]!.transform)).toMatch(/scale\(1\.2\)$/)
     })
 
     it('cuts once where a fade and a scale come to rest at once', () => {
@@ -170,8 +172,11 @@ describe('a launch as one curve of the browser', () => {
         value.to(goal, how)
         twin.to(goal, how)
         live(element)
-        const { frames } = element.runs[0]!
-        expect(frames.length).toBeLessThanOrEqual(5)
+        // the whole curve, and one tail from where both are at rest
+        is(element.runs.length, 2)
+        is(element.runs[0]!.frames.length, 2)
+        const { frames } = element.runs[1]!
+        expect(frames.length).toBeLessThanOrEqual(3)
         for (const frame of frames.slice(0, -1))
             expect(frame.easing ?? 'linear').toMatch(/^linear/)
         for (let i = 0; i < 200; i++) {

@@ -208,18 +208,18 @@ export function framesOf(
  * Every lane stays within the limit its keyframes are held to (`limitOf`)
  * of the value, as the fitted curves do. A lane the value puts at rest while
  * the curve may still be further from there than that (its tolerance of rest
- * is half its limit or more) is put there by the keyframes at that very time:
- * there the curve is cut, and goes on from the same point for the others. It ends where the item
- * shows nothing new, or where every lane is at rest, if that is sooner.
+ * is half its limit or more) is put there at that very time by a tail: a
+ * second animation from there on, which the browser draws over the first, and
+ * goes on along the same curve for the others. The first is the whole curve,
+ * the same two keyframes and easing for every launch alike; only the tail is
+ * an element's own, and it is short. Both end where the item shows nothing
+ * new, or where every lane is at rest, if that is sooner.
  *
  * `null` where it is not a launch, where a goal is one the browser would draw
  * as another (an opacity past 1), or where the curve would take too many
  * points: the fitted curves draw those.
  */
-export function launchOf(
-    item: Item,
-    length: number
-): { frames: Keyframe[]; until: number } | null {
+export function launchOf(item: Item, length: number): Launch | null {
     const { shape, lanes } = item
     if (bounds === null || bounds.shape !== shape) bounds = boundsOf(shape)
     const { limits } = bounds
@@ -297,10 +297,11 @@ export function launchOf(
         if (rest < until - EPSILON && rest > EPSILON) cuts.push(rest)
     }
     const landed = landedFrame(item)
-    if (cuts.length === 0 && until === curve.until) {
-        const first = frameOf(shape, 0, curve.easing, starts)
-        return { frames: [first, landed], until }
+    const all = {
+        frames: [frameOf(shape, 0, curve.easing, starts), landed],
+        length: curve.until,
     }
+    if (cuts.length === 0) return { all, tail: null, until }
     cuts.sort((a, b) => a - b)
     // lanes that settle at once (a fade and a scale of one distance) cut once
     let kept = 0
@@ -310,24 +311,33 @@ export function launchOf(
     cuts.push(until)
     // where it ends short of the curve's end, it goes to rest at once from there
     const whole = until === curve.until
+    const begins = cuts[0]!
+    const span = until - begins
     const frames: Keyframe[] = []
-    let values = starts
-    let from = 0
-    let p = 0
-    for (let k = 0; k < cuts.length; k++) {
+    let from = begins
+    let p = curve.at(from)
+    // on the curve there, and those the value puts at rest by then at rest
+    let values = starts.slice()
+    for (let i = 0; i < lanes.length; i++)
+        if (lanes[i]!.moving)
+            values[i] =
+                rests[i]! <= from + EPSILON
+                    ? goals[i]!
+                    : starts[i]! + (goals[i]! - starts[i]!) * p
+    for (let k = 1; k < cuts.length; k++) {
         const to = cuts[k]!
         const last = k === cuts.length - 1
         const q = last && whole ? 1 : curve.at(to)
         const easing = curve.between(from, to, p, q)
         if (easing === null) return null
-        frames.push(frameOf(shape, from / until, easing, values))
+        frames.push(frameOf(shape, (from - begins) / span, easing, values))
         if (last && whole) break
         // each on the curve there, but those at rest before
         const end = values.slice()
         for (let i = 0; i < lanes.length; i++)
             if (lanes[i]!.moving && rests[i]! > from + EPSILON)
                 end[i] = starts[i]! + (goals[i]! - starts[i]!) * q
-        frames.push(frameOf(shape, to / until, 'linear', end))
+        frames.push(frameOf(shape, (to - begins) / span, 'linear', end))
         if (last) break
         // those the value puts at rest now go there at once
         values = end.slice()
@@ -338,7 +348,18 @@ export function launchOf(
         p = q
     }
     frames.push(landed)
-    return { frames, until }
+    return { all, tail: { frames, from: begins }, until }
+}
+
+/**
+ * A launch: the whole curve, whose animation is cut short at `until` where it
+ * is longer, and the tail from the first lane the value puts at rest, if any.
+ * Seconds from now.
+ */
+export interface Launch {
+    readonly all: { readonly frames: Keyframe[]; readonly length: number }
+    readonly tail: { readonly frames: Keyframe[]; readonly from: number } | null
+    readonly until: number
 }
 
 /** The curve of a launch: the easing of all of it, and its points, to be cut. */
