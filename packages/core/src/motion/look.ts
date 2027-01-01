@@ -2,7 +2,6 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
 import { cssOf, formOf, quantize } from '~/style/keys'
-import type { AniStyle } from './css'
 import type { Codec, Key, Shape, Values } from './shape'
 
 declare const __ANI_DEV__: boolean
@@ -184,6 +183,19 @@ interface Assignable {
  * An element that shows an item. It is written only where a number moved on
  * its grid, and several that show the same numbers take the texts of one.
  */
+/** Which part of a component's value each element shows, where that is one: few are. */
+const parts = /*@__PURE__*/ new WeakMap<Painter, string>()
+
+/** The part of a component's value `painter` shows. */
+export const partShown = (painter: Painter): string | undefined =>
+    parts.get(painter)
+
+/** `painter` shows the part `name` of a component's value. */
+export function showsPart(painter: Painter, name: string | undefined): void {
+    if (name === undefined) parts.delete(painter)
+    else parts.set(painter, name)
+}
+
 export class Painter {
     readonly target: Target
     /** Its style: the same object as long as the element lives, and asking costs. */
@@ -193,18 +205,12 @@ export class Painter {
     render: Render | null
     /** How it draws its item where `ani.style` says, in place of a style a key. */
     look: Shape | null = null
-    /** The `ani.style` it was bound with: its item may come later. */
-    asked: AniStyle | null = null
-    /** Which part of a component's value it shows, where that is one. */
-    part: string | undefined = undefined
     /** The numbers it shows, on their grids. */
     private seen: number[] = NO_NUMBERS
     /** What it wrote: a text a declaration. */
     texts: readonly unknown[] = NO_TEXTS
     /** The look it opened with, until it shows another: its texts are everyone's. */
     private first: Look | null = null
-    /** Whether its texts are another's: its own numbers are behind. */
-    private copied = false
     /**
      * How many styles `render` gave that it wrote; -1: none ever was. They
      * are kept in the order first written, each name with what it wrote: the
@@ -218,6 +224,8 @@ export class Painter {
     private name1: string | null = null
     private said1: unknown = undefined
     private more: unknown[] | null = null
+    /** The next element that shows the same item (`Item.painter`). */
+    next: Painter | null = null
 
     constructor(target: Target, index: number, render: Render | null) {
         this.target = target
@@ -230,6 +238,8 @@ export class Painter {
     draw(shape: Shape, values: readonly number[]): void {
         if (this.texts === NO_TEXTS) return this.open(shape, values)
         const { first } = this
+        // its texts are another's (`copy`): its own numbers are behind
+        const copied = first === null && this.seen === NO_NUMBERS
         if (first !== null) {
             let i = 0
             while (i < shape.count && values[i] === first.values[i]) i++
@@ -269,11 +279,10 @@ export class Painter {
                 if (!changed) continue
                 text = textOf(d, seen, shape.seats !== shape.count)
             }
-            if (this.copied && text === texts[i]) continue
+            if (copied && text === texts[i]) continue
             texts[i] = text
             write(this, d.name, text)
         }
-        this.copied = false
     }
 
     /** Shows `values` first: what many elements start with is worked out once. */
@@ -317,7 +326,7 @@ export class Painter {
             texts[i] = text
             write(this, declarations[i]!.name, text)
         }
-        this.copied = true
+        // its own numbers are behind from now on: `draw` tells by them
         this.seen = NO_NUMBERS
     }
 

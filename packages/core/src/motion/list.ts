@@ -2,7 +2,7 @@ import { Core, type CoreOptions, unstyledError } from './core'
 import type { AniStyle } from './css'
 import { fail, report, shown } from './fault'
 import { STRAIGHT } from './how'
-import { alike } from './lane'
+import { alike, type Lane } from './lane'
 import type { Painter, Render, Target } from './look'
 import type { Run } from './run'
 import type { Item } from './shape'
@@ -45,15 +45,17 @@ export class List extends Core {
             this.show(item)
             this.stage?.land(item)
             for (const lane of item.lanes) this.free(item, lane)
+            this.forget(item)
             // an item that comes back finds its elements again
-            for (const painter of item.painters) early.add(painter)
+            for (let one = item.painter; one !== null; one = one.next)
+                early.add(one)
         }
         this.grow(count)
         for (const painter of early) {
             const item = items[painter.index]
             if (item === undefined) continue
             early.delete(painter)
-            item.painters = [...item.painters, painter]
+            item.adopt(painter)
             const { unstyled } = item.shape
             if (unstyled !== undefined && painter.render === null)
                 report(unstyledError(unstyled.name))
@@ -62,8 +64,8 @@ export class List extends Core {
         this.settle()
     }
 
-    protected override attach(painter: Painter): void {
-        if (painter.index < this.count) super.attach(painter)
+    protected override attach(painter: Painter, asked: AniStyle | null): void {
+        if (painter.index < this.count) super.attach(painter, asked)
         else this.early.add(painter)
     }
 
@@ -113,9 +115,17 @@ export class List extends Core {
         for (const item of this.items) {
             const { lead } = item
             if (lead === null) continue
-            // its own numbers again: the ones on the screen
+            // lanes of its own again, as they were when it began to move like
+            // its lead, and its numbers: the ones on the screen
+            const block = item.block.slice()
             const { count } = item.shape
-            for (let i = 0; i < count; i++) item.block[i] = lead.block[i]!
+            for (let i = 0; i < count; i++) block[i] = lead.block[i]!
+            const shared = item.lanes
+            const lanes = new Array<Lane>(shared.length)
+            for (let k = 0; k < shared.length; k++)
+                lanes[k] = shared[k]!.copy(block)
+            item.lanes = lanes
+            item.block = block
             item.snapshot = lead.snapshot
             if (lead.dirty) this.touch(item)
             item.lead = null
@@ -138,8 +148,15 @@ export class List extends Core {
                 continue
             }
             item.lead = lead
-            lead.twins ??= []
-            lead.twins.push(item)
+            // the twins of a lead keep one copy of lanes: the first one's, as
+            // they are now; nothing moves them while they are twins
+            if (lead.twins === null) lead.twins = [item]
+            else {
+                const { lanes, block } = lead.twins[0]!
+                item.lanes = lanes
+                item.block = block
+                lead.twins.push(item)
+            }
             this.paired = true
         }
     }

@@ -112,16 +112,17 @@ function lightOf(shape: Shape): readonly boolean[] {
 function elementsOf({ items }: Core): number {
     if (items.length > CROWD) return 0
     let count = 0
-    for (const { moving, painters, lanes, shape } of items) {
+    for (const { moving, painter: first, lanes, shape } of items) {
         if (moving === 0) continue
-        for (const { render, target, look } of painters) {
+        for (let painter = first; painter !== null; painter = painter.next) {
+            const { render, target, look } = painter
             if (render !== null || !isElement(target)) return 0
             // a style written with ani.style is a definition: the browser takes it as it does a key's
             const light = lightOf(look ?? shape)
             for (const lane of lanes)
                 if (lane.moving && !light[lane.slot]) return 0
+            count++
         }
-        count += painters.length
     }
     return count <= CROWD ? count : 0
 }
@@ -162,9 +163,15 @@ class AutoStage extends BrowserStage {
 
     /** Read before anything of this frame is written. */
     override fits(): boolean {
-        for (const { changed, moving, painters, shape } of this.core.items) {
+        for (const { changed, moving, painter: first, shape } of this.core
+            .items) {
             if (!changed || moving === 0) continue
-            for (const { target, look } of painters)
+            for (
+                let painter = first;
+                painter !== null;
+                painter = painter.next
+            ) {
+                const { target, look } = painter
                 if (
                     hasTransition(
                         target as unknown as Element,
@@ -175,6 +182,7 @@ class AutoStage extends BrowserStage {
                     this.core.pinned = true
                     return false
                 }
+            }
         }
         return true
     }

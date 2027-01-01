@@ -222,6 +222,29 @@ export class Lane {
         if (this.how === null) block[base + V0] = block[base + V0]! / ratio
     }
 
+    /** The same lane, on `block`: a copy of this one's, at the same places. */
+    copy(block: number[]): Lane {
+        const lane = new Lane(block, this.slot, this.base, this.rest)
+        const { plan, course } = this
+        lane.how = this.how
+        lane.plan = plan
+        // only a plan walks its course: without one it is read by nobody
+        lane.course =
+            plan === null || course === null
+                ? course
+                : {
+                      first: course.first,
+                      how: course.how,
+                      part: course.part,
+                      wait: course.wait,
+                      next: course.next,
+                      turn: course.turn,
+                  }
+        lane.run = this.run
+        lane.moving = this.moving
+        return lane
+    }
+
     /** The same lane beside itself: what would come of a motion is tried on it. */
     ghost(): Lane {
         const { block, base } = this

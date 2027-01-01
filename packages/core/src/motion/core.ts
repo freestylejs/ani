@@ -135,11 +135,19 @@ function assertFollow(way: How): How {
     return way
 }
 
+/** Where and when a hand last put an item (`ani.instant`), and the speeds it gave. */
+interface Hand {
+    at: number
+    readonly from: number[]
+    readonly speeds: number[]
+}
+
 /** Shared by every value until it has its own: never written to. */
 const NO_RUNS: Run[] = []
 const NO_ITEMS: readonly Item[] = []
-const NO_PAINTERS: readonly Painter[] = []
 const NO_LISTENERS: readonly Listener[] = []
+const NO_WAKES: number[] = []
+const NO_SLEEPERS: (Run | null)[] = []
 
 /** Every way of coming to rest that was asked for, one object each: values told alike share it. */
 const RESTS = new Map<string, Rest>()
@@ -244,18 +252,20 @@ export class Core {
     /** It follows something (`follow`): the clock draws it while it does. */
     get chasing(): boolean {
         // most never follow: one item's retarget in a long list stays O(1)
-        if (this.chasers === 0) return false
-        // the first live one answers, as before
-        for (const { chase } of this.items)
-            if (chase !== null && !chase.cut && chase.state === 'PLAYING')
-                return true
+        const { chases } = this
+        if (chases === null || chases.size === 0) return false
+        for (const chase of chases.values())
+            if (!chase.cut && chase.state === 'PLAYING') return true
         // none is live any more: let them go, so the next read is O(1) again
-        for (const item of this.items) item.chase = null
-        this.chasers = 0
+        chases.clear()
         return false
     }
-    /** How many items hold a timeline they follow (live or not); 0 once a read found none live. */
-    private chasers = 0
+    /**
+     * The timeline `follow` aims anew while it plays, of each item that holds
+     * one (live or not); emptied once a read found none live. Most items
+     * never follow: they keep no field for it.
+     */
+    private chases: Map<Item, Run> | null = null
     /** The way `follow` was last given, checked. */
     private followed: How | null = null
     /** What `settled()` gave, and what resolves it, until it rests. */
@@ -279,6 +289,16 @@ export class Core {
     private over = 0
     /** The items a frame works out: those with lanes that move. */
     protected movers: readonly Item[] = NO_ITEMS
+    /**
+     * Until when nothing of each of `movers` changes, on the time of its
+     * timeline in `sleepers`: a frame passes it by. A value keeps its one
+     * item's in `due` and `sleeper`. Kept here, not by the items: most of a
+     * list's never move, or move like another.
+     */
+    private due = 0
+    private sleeper: Run | null = null
+    private wakes: number[] = NO_WAKES
+    private sleepers: (Run | null)[] = NO_SLEEPERS
     /** `movers` no longer holds. */
     protected stale = true
     private painting = false
@@ -371,7 +391,7 @@ export class Core {
         const { shape } = fresh
         this.initial = initial
         item.snapshot = null
-        item.hand = null
+        this.held?.delete(item)
         if (item.lanes.length === 0) {
             item.shape = shape
             item.block = fresh.block
@@ -447,6 +467,12 @@ export class Core {
         const rest = restFor(position, speed)
         this.rests.set(key, rest)
         return rest
+    }
+
+    /** An item that is gone: nothing of it is kept for it any more. */
+    protected forget(item: Item): void {
+        this.chases?.delete(item)
+        this.held?.delete(item)
     }
 
     /** Nothing moves it any more: whoever did lost it. */
@@ -533,8 +559,7 @@ export class Core {
         run.chased = true
         // nobody else's timeline is taken for it, nor is it handed to anybody;
         // it is the item's before it starts, so the engine that is chosen knows
-        if (item.chase === null) this.chasers++
-        item.chase = run
+        ;(this.chases ??= new Map()).set(item, run)
         this.launch(run, true)
         // on `ani.browser` it is a hand's from the first call: drawn by frames
         // while calls come, and given to the browser once, when they stop
@@ -556,9 +581,9 @@ export class Core {
             if (this.chooser !== null) return false
             this.sync()
         }
-        const run = item.chase
+        const run = this.chases?.get(item)
         if (
-            run === null ||
+            run === undefined ||
             run.cut ||
             run.state !== 'PLAYING' ||
             run.place !== LISTED ||
@@ -619,7 +644,7 @@ export class Core {
     private hand(goal: Values, only: number): void {
         const now = this.timed === null ? performance.now() : this.timed.now()
         const item = this.items[only < 0 ? 0 : only]!
-        const hand = item.hand
+        const hand = this.held?.get(item) ?? null
         const took = hand === null ? 0 : (now - hand.at) / 1000
         const fresh = hand !== null && took <= HAND
         // events closer than that are one: the speed measured before stays
@@ -643,11 +668,11 @@ export class Core {
             }
         }
         if (hand === null) {
-            item.hand = {
+            ;(this.held ??= new Map()).set(item, {
                 at: now,
                 from: item.block.slice(0, item.shape.count),
                 speeds: new Array<number>(item.shape.count).fill(0),
-            }
+            })
             this.hands++
         } else if (!fresh || measure) {
             hand.at = now
@@ -656,16 +681,23 @@ export class Core {
         }
     }
 
-    /** How many items a hand moves, or moved: their speeds are the hand's for a moment. */
+    /**
+     * Where and when a hand last put each item it moves, or moved
+     * (`ani.instant`), and the speeds it gave: they are the hand's for a
+     * moment. Most items are never put in place so: they keep no field for it.
+     */
+    private held: Map<Item, Hand> | null = null
+    /** How many items a hand moves, or moved: counted as they are taken. */
     private hands = 0
 
     /** The items a timeline takes from a hand keep the hand's speed only while it moved a moment ago. */
     private letGo(run: Run): void {
         const now = this.timed === null ? performance.now() : this.timed.now()
+        const held = this.held!
         for (const item of this.itemsOf(run)) {
-            const { hand } = item
-            if (hand === null) continue
-            item.hand = null
+            const hand = held.get(item)
+            if (hand === undefined) continue
+            held.delete(item)
             this.hands--
             if ((now - hand.at) / 1000 <= HAND) continue
             for (const lane of item.lanes)
@@ -1022,8 +1054,7 @@ export class Core {
     /** Everything stays where it is. */
     stop(): void {
         if (this.disposed) return
-        for (const item of this.items) item.chase = null
-        this.chasers = 0
+        this.chases?.clear()
         this.open()
         // one that only waits holds no lane that moves
         for (const run of this.runs) if (run.left === 0) run.lose(false)
@@ -1254,11 +1285,13 @@ export class Core {
                 drive.took = seconds
             }
         }
+        const { wakes, sleepers, one } = this
         let still = false
         for (let i = 0; i < movers.length; i++) {
             const item = movers[i]!
-            const { block, lanes, wakes } = item
-            if (item.sleeper!.at < wakes - EPSILON) continue
+            const sleeper = one ? this.sleeper : sleepers[i]!
+            if (sleeper!.at < (one ? this.due : wakes[i]!) - EPSILON) continue
+            const { block, lanes } = item
             for (let k = 0; k < lanes.length; k++) {
                 const lane = lanes[k]!
                 if (!lane.moving) continue
@@ -1288,12 +1321,19 @@ export class Core {
 
     /** A lane of an item settled, and so did those that copy it. */
     private land(item: Item, k: number): void {
+        const lane = item.lanes[k]!
+        const run = lane.run!
+        turn(item, lane, false)
+        run.left--
         const { twins } = item
-        for (let i = -1; i < (twins?.length ?? 0); i++) {
-            const one = i < 0 ? item : twins![i]!
-            const lane = one.lanes[k]!
-            turn(one, lane, false)
-            lane.run!.left--
+        if (twins === null) return
+        // its twins share one copy of their lanes (`List.pair`): each counts its own
+        const shared = twins[0]!.lanes[k]!
+        const moved = shared.moving
+        shared.moving = false
+        for (let i = 0; i < twins.length; i++) {
+            if (moved) twins[i]!.moving--
+            run.left--
         }
     }
 
@@ -1302,10 +1342,45 @@ export class Core {
         this.stale = false
         const { items } = this
         const all = items.every((item) => item.moving > 0 && item.lead === null)
-        this.movers = all
+        const movers = all
             ? items
             : items.filter((item) => item.moving > 0 && item.lead === null)
-        for (const item of this.movers) item.rest()
+        this.movers = movers
+        if (this.one) {
+            if (movers.length > 0) this.due = this.rest(movers[0]!)
+            return
+        }
+        if (this.wakes === NO_WAKES) {
+            if (movers.length === 0) return
+            this.wakes = []
+            this.sleepers = []
+        }
+        const { wakes, sleepers } = this
+        // they only grow: past the movers they hold nothing that is read
+        for (let i = 0; i < movers.length; i++) {
+            const until = this.rest(movers[i]!)
+            if (i < wakes.length) {
+                wakes[i] = until
+                sleepers[i] = this.sleeper
+            } else {
+                wakes.push(until)
+                sleepers.push(this.sleeper)
+            }
+        }
+    }
+
+    /** Until when an item stands still, on the time of the timeline it leaves in `sleeper`. */
+    private rest(item: Item): number {
+        let run: Run | null = null
+        let until = Number.POSITIVE_INFINITY
+        for (const lane of item.lanes) {
+            if (!lane.moving) continue
+            run ??= lane.run
+            until = lane.run === run ? Math.min(until, lane.waits()) : -until
+            if (until < 0) break
+        }
+        this.sleeper = run
+        return until
     }
 
     /** What ended is told before the application's functions run: one of them may play it again, or throw. */
@@ -1372,9 +1447,9 @@ export class Core {
 
     /** Draws an item, and those that move exactly like it. */
     show(item: Item): void {
-        const { twins, painters } = item
-        if (twins === null && painters.length === 1) {
-            const painter = painters[0]!
+        const { twins, painter: only } = item
+        if (twins === null && only !== null && only.next === null) {
+            const painter = only
             const { render } = painter
             // what the application gave may throw: everyone else goes on
             try {
@@ -1391,9 +1466,11 @@ export class Core {
         let render: Render | null = null
         let style: Given | null = null
         for (let i = -1; i < (twins?.length ?? 0); i++) {
-            const own = i < 0 ? painters : twins![i]!.painters
-            for (let k = 0; k < own.length; k++) {
-                const painter = own[k]!
+            for (
+                let painter = i < 0 ? only : twins![i]!.painter;
+                painter !== null;
+                painter = painter.next
+            ) {
                 // what the application gave may throw: everyone else goes on
                 try {
                     if (painter.render === null) {
@@ -1639,20 +1716,16 @@ export class Core {
                     : ''
             )
         const painter = new Painter(target, index, render)
-        painter.asked = look
-        this.attach(painter)
+        this.attach(painter, look)
         return painter
     }
 
-    /** An element shows its item from now on. */
-    protected attach(painter: Painter): void {
+    /** An element shows its item from now on; `asked`: the `ani.style` it was bound with. */
+    protected attach(painter: Painter, asked: AniStyle | null): void {
         this.sync()
         const item = this.items[painter.index]!
-        if (painter.asked !== null)
-            painter.look = styled(item.shape, painter.asked)
-        const { painters } = item
-        item.painters =
-            painters.length === 0 ? [painter] : [...painters, painter]
+        if (asked !== null) painter.look = styled(item.shape, asked)
+        item.adopt(painter)
         this.show(item.lead ?? item)
         // one that came while it moves; a list finds out when it is sent somewhere next
         if (this.stage !== null || this.one) this.review(this.stage === null)
@@ -1664,7 +1737,7 @@ export class Core {
 
     unbind(painter: Painter): void {
         const item = this.items[painter.index]
-        if (!item?.painters.includes(painter)) return
+        if (item === undefined || !item.holds(painter)) return
         // it keeps what it shows now
         if (this.stage !== null) {
             this.sync()
@@ -1672,10 +1745,7 @@ export class Core {
             this.stage?.land(item.lead ?? item)
             item.changed = 1
         }
-        item.painters =
-            item.painters.length === 1
-                ? NO_PAINTERS
-                : item.painters.filter((one) => one !== painter)
+        item.drop(painter)
         // nobody may see it any more
         this.review(false)
         this.draw()
@@ -1684,8 +1754,9 @@ export class Core {
 
     /** Its elements show what it last drew, whatever was written there since. */
     again(): void {
-        for (const { painters, shape } of this.items)
-            for (const painter of painters) painter.again(painter.look ?? shape)
+        for (const { painter: first, shape } of this.items)
+            for (let painter = first; painter !== null; painter = painter.next)
+                painter.again(painter.look ?? shape)
     }
 
     /** Draws everything once more. No value changed, so nobody is told. */
@@ -1730,7 +1801,7 @@ export class Core {
         const { items } = this
         for (let i = 0; i < items.length; i++) {
             const item = items[i]!
-            const { lanes, painters } = item
+            const { lanes } = item
             for (let j = 0; j < lanes.length; j++) {
                 const lane = lanes[j]!
                 const { run } = lane
@@ -1738,8 +1809,10 @@ export class Core {
                 if (lane.moving) lane.moving = false
             }
             item.moving = 0
-            if (__ANI_DEV__) for (const painter of painters) painter.release()
-            item.painters = NO_PAINTERS
+            if (__ANI_DEV__)
+                for (let one = item.painter; one !== null; one = one.next)
+                    one.release()
+            item.painter = null
         }
         this.movers = NO_ITEMS
         this.touched = null

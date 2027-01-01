@@ -21,7 +21,6 @@ function extrasOf(declarations: readonly Declaration[]): Part[] {
 }
 
 import type { Plan, Step } from './read'
-import type { Run } from './run'
 
 declare const __ANI_DEV__: boolean
 
@@ -252,7 +251,6 @@ export interface Drawn {
     cancel(): void
 }
 
-const NONE: readonly Painter[] = []
 const NO_LANES: readonly Lane[] = []
 
 /** An item at rest where `initial` says. */
@@ -290,13 +288,10 @@ export class Item {
     lanes: readonly Lane[] = NO_LANES
     /** The values first, always as they are now; then each lane's own numbers. */
     block: number[]
-    /** The elements that show it. */
-    painters: readonly Painter[] = NONE
+    /** The first element that shows it: each names the next (`Painter.next`). */
+    painter: Painter | null = null
     /** How many of its lanes move. */
     moving = 0
-    /** Until when nothing of it changes, on the time of `sleeper`: a frame passes it by. */
-    wakes = -Number.POSITIVE_INFINITY
-    sleeper: Run | null = null
     /** Whether it changed since the last paint. */
     dirty = false
     /**
@@ -304,22 +299,12 @@ export class Item {
      * 1 somewhere, 2 last to where a value was put in place.
      */
     changed: 0 | 1 | 2 = 0
-    /** What draws it, when an engine does. */
-    drawn: Drawn[] | null = null
     /** Its values as an object, until one changes. */
     snapshot: Values | null = null
     /** The items that move exactly like this one: they are drawn from it. */
     twins: Item[] | null = null
     /** The item this one is drawn from. */
     lead: Item | null = null
-    /** The timeline `follow` aims anew while it plays. */
-    chase: Run | null = null
-    /** Where and when a hand last put it (`ani.instant`), and the speeds it gave. */
-    hand: {
-        at: number
-        readonly from: number[]
-        readonly speeds: number[]
-    } | null = null
 
     /** `block`: its numbers. Items that start alike share them until one is to move. */
     constructor(shape: Shape, block: number[]) {
@@ -450,18 +435,40 @@ export class Item {
         )
     }
 
-    /** Finds until when it stands still. */
-    rest(): void {
-        let run: Run | null = null
-        let until = Number.POSITIVE_INFINITY
-        for (const lane of this.lanes) {
-            if (!lane.moving) continue
-            run ??= lane.run
-            until = lane.run === run ? Math.min(until, lane.waits()) : -until
-            if (until < 0) break
+    /** An element shows it from now on, after those that do. */
+    adopt(painter: Painter): void {
+        painter.next = null
+        let last = this.painter
+        if (last === null) {
+            this.painter = painter
+            return
         }
-        this.wakes = until
-        this.sleeper = run
+        while (last.next !== null) last = last.next
+        last.next = painter
+    }
+
+    /** Whether the element shows it. */
+    holds(painter: Painter): boolean {
+        for (let one = this.painter; one !== null; one = one.next)
+            if (one === painter) return true
+        return false
+    }
+
+    /**
+     * An element no longer shows it. The one let go still names the one
+     * after it: a loop over them that is at it goes on. Whether it did.
+     */
+    drop(painter: Painter): boolean {
+        if (this.painter === painter) {
+            this.painter = painter.next
+            return true
+        }
+        for (let one = this.painter; one !== null; one = one.next)
+            if (one.next === painter) {
+                one.next = painter.next
+                return true
+            }
+        return false
     }
 
     /** A plan as this key's numbers. */

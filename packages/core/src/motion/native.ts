@@ -357,6 +357,13 @@ function passages(
     return parts
 }
 
+/** Whether a function of the application draws one of its elements. */
+function drawsItself(item: Item): boolean {
+    for (let one = item.painter; one !== null; one = one.next)
+        if (one.render !== null) return true
+    return false
+}
+
 /** Whether the browser draws an easing of CSS `linear()`, as the page's `CSS` said last. */
 let linear: { readonly of: unknown; readonly is: boolean } | null = null
 function drawsLinear(): boolean {
@@ -665,6 +672,8 @@ export class BrowserStage implements Stage {
     private readonly taken = new Set<Item>()
     /** Animations it cancelled, which nothing may start again. */
     private readonly dropped = new WeakSet<Drawn>()
+    /** What draws each item it drew, until it leaves it. */
+    private readonly drawings = new Map<Item, Drawn[]>()
 
     constructor(core: Core) {
         this.core = core
@@ -709,7 +718,7 @@ export class BrowserStage implements Stage {
         for (const item of core.items) {
             if (item.moving === 0) continue
             if (!item.changed) goesOn = true
-            else if (item.painters.length > 0) shown = true
+            else if (item.painter !== null) shown = true
             // nobody sees it
             else item.changed = 0
         }
@@ -777,12 +786,14 @@ export class BrowserStage implements Stage {
             item.changed = 0
             if (from.moving === 0) continue
             // what an application draws may wear a style at rest only, or change with no number
-            if (
-                (worn && item.lead === null) ||
-                item.painters.some((painter) => painter.render !== null)
-            )
+            if ((worn && item.lead === null) || drawsItself(item))
                 core.show(from)
-            for (const { target, render: own, index, look } of item.painters)
+            for (
+                let painter = item.painter;
+                painter !== null;
+                painter = painter.next
+            ) {
+                const { target, render: own, index, look } = painter
                 try {
                     if (
                         source !== from ||
@@ -800,14 +811,16 @@ export class BrowserStage implements Stage {
                     source = from
                     render = own
                     drawn = look
-                    item.drawn ??= []
+                    let drawing = this.drawings.get(item)
+                    if (drawing === undefined)
+                        this.drawings.set(item, (drawing = []))
                     for (const part of parts) {
                         for (const animation of animate(
                             target as unknown as Element,
                             part,
                             worn || own !== null
                         )) {
-                            item.drawn.push(animation)
+                            drawing.push(animation)
                             started.push(animation)
                             ends.push(part.end)
                         }
@@ -821,6 +834,7 @@ export class BrowserStage implements Stage {
                     source = null
                     report(error)
                 }
+            }
         }
         if (fresh && hand.length > 0) {
             // a hand draws as of now: what was baked starts from the same moment,
@@ -872,7 +886,7 @@ export class BrowserStage implements Stage {
             item.changed = 0
         } else {
             // the first time it was handed to the browser as it is
-            if (last === undefined || item.drawn !== null) return false
+            if (last === undefined || this.drawings.has(item)) return false
             if (time - last > REST) {
                 hands.delete(item)
                 item.changed = 1
@@ -941,7 +955,7 @@ export class BrowserStage implements Stage {
             )
         const last = this.hands.get(item)
         if (last === undefined || time - last > REST) return false
-        return item.changed === 2 || item.drawn === null
+        return item.changed === 2 || !this.drawings.has(item)
     }
 
     /** The first frame, where a hand draws: what was baked starts at `time - held`, said at once. */
@@ -1053,9 +1067,9 @@ export class BrowserStage implements Stage {
             this.sends.delete(item)
             this.streaks.delete(item)
         }
-        const { drawn } = item
-        if (drawn === null) return
-        item.drawn = null
+        const drawn = this.drawings.get(item)
+        if (drawn === undefined) return
+        this.drawings.delete(item)
         for (const animation of drawn) {
             animation.cancel()
             this.dropped.add(animation)

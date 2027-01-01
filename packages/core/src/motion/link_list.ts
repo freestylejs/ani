@@ -1,7 +1,7 @@
 /** What a component says of a list: its items are as many as its elements, and a late one catches up. */
 import { type Asked, Link, type Said } from './link'
 import type { List } from './list'
-import type { Target } from './look'
+import { showsPart, type Target } from './look'
 import { type Answers, same } from './node'
 
 export interface SaidOfList extends Said {
@@ -95,7 +95,7 @@ export class ListLink extends Link {
             list.resize(index + 1)
         this.recount()
         const painter = list.hang(index, target, this.face(name).drawer)
-        painter.part = name
+        showsPart(painter, name)
         let attached = true
         return () => {
             if (!attached) return
