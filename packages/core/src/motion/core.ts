@@ -391,7 +391,7 @@ export class Core {
         const { shape } = fresh
         this.initial = initial
         item.snapshot = null
-        this.held?.delete(item)
+        if (this.held?.delete(item)) this.hands--
         if (item.lanes.length === 0) {
             item.shape = shape
             item.block = fresh.block
@@ -472,7 +472,7 @@ export class Core {
     /** An item that is gone: nothing of it is kept for it any more. */
     protected forget(item: Item): void {
         this.chases?.delete(item)
-        this.held?.delete(item)
+        if (this.held?.delete(item)) this.hands--
     }
 
     /** Nothing moves it any more: whoever did lost it. */
@@ -700,6 +700,8 @@ export class Core {
             held.delete(item)
             this.hands--
             if ((now - hand.at) / 1000 <= HAND) continue
+            // a twin shares its lanes with its lead's other twins: it takes its own first
+            if (item.lead !== null) this.open()
             for (const lane of item.lanes)
                 if (lane.run === null && !lane.moving) lane.calm()
         }
@@ -1367,6 +1369,8 @@ export class Core {
                 sleepers.push(this.sleeper)
             }
         }
+        // what ended is not kept for it
+        sleepers.fill(null, movers.length)
     }
 
     /** Until when an item stands still, on the time of the timeline it leaves in `sleeper`. */
@@ -1797,6 +1801,9 @@ export class Core {
             for (const run of [...this.awaited]) run.end('disposed')
         this.runs = NO_RUNS
         this.over = 0
+        this.chases = null
+        this.held = null
+        this.hands = 0
         this.tick()
         const { items } = this
         for (let i = 0; i < items.length; i++) {

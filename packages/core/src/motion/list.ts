@@ -1,5 +1,5 @@
 import { Core, type CoreOptions, unstyledError } from './core'
-import type { AniStyle } from './css'
+import { type AniStyle, styled } from './css'
 import { fail, report, shown } from './fault'
 import { STRAIGHT } from './how'
 import { alike, type Lane } from './lane'
@@ -18,8 +18,8 @@ declare const __ANI_DEV__: boolean
 export class List extends Core {
     /** Whether some item is drawn from another. */
     private paired = false
-    /** Elements bound to items there are not yet. */
-    private readonly early = new Set<Painter>()
+    /** Elements bound to items there are not yet, with the style each asked for. */
+    private readonly early = new Map<Painter, AniStyle | null>()
 
     get count(): number {
         return this.items.length
@@ -48,13 +48,15 @@ export class List extends Core {
             this.forget(item)
             // an item that comes back finds its elements again
             for (let one = item.painter; one !== null; one = one.next)
-                early.add(one)
+                early.set(one, null)
         }
         this.grow(count)
-        for (const painter of early) {
+        for (const [painter, asked] of early) {
             const item = items[painter.index]
             if (item === undefined) continue
             early.delete(painter)
+            // its look is made for the item it finds
+            if (asked !== null) painter.look = styled(item.shape, asked)
             item.adopt(painter)
             const { unstyled } = item.shape
             if (unstyled !== undefined && painter.render === null)
@@ -66,7 +68,7 @@ export class List extends Core {
 
     protected override attach(painter: Painter, asked: AniStyle | null): void {
         if (painter.index < this.count) super.attach(painter, asked)
-        else this.early.add(painter)
+        else this.early.set(painter, asked)
     }
 
     override unbind(painter: Painter): void {
