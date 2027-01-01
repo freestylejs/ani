@@ -1375,14 +1375,16 @@ export class Core {
         const { twins, painters } = item
         if (twins === null && painters.length === 1) {
             const painter = painters[0]!
-            if (painter.render === null) {
-                try {
+            const { render } = painter
+            // what the application gave may throw: everyone else goes on
+            try {
+                if (render === null)
                     painter.draw(painter.look ?? item.shape, item.block)
-                } catch (error) {
-                    report(error)
-                }
-                return
+                else painter.sheet(render(item.drawable, painter.index))
+            } catch (error) {
+                report(error)
             }
+            return
         }
         let first: Painter | null = null
         let drawn: Shape | null = null
@@ -1407,7 +1409,7 @@ export class Core {
                         continue
                     }
                     if (painter.render !== render || style === null) {
-                        style = painter.render(item.value, painter.index)
+                        style = painter.render(item.drawable, painter.index)
                         // one that asks which item it draws is asked for each
                         render =
                             painter.render.length === 1 ? painter.render : null

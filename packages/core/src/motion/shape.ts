@@ -374,8 +374,25 @@ export class Item {
         return snapshot
     }
 
+    /**
+     * Its values for a render function to read: the snapshot where there is
+     * one, else an object of the render's own, which nobody else reads and so
+     * need not be frozen (freezing one every frame costs).
+     */
+    get drawable(): Values {
+        const from = this.lead ?? this
+        if (from.snapshot !== null) return from.snapshot
+        const { template } = from.shape
+        return template === null
+            ? from.record((slot) => from.block[slot]!, false, false)
+            : from.plainValue(template, false)
+    }
+
     /** `record` of its values for a shape whose every key is one number, without a function per slot. */
-    private plainValue(template: Record<string, number>): Values {
+    private plainValue(
+        template: Record<string, number>,
+        frozen = true
+    ): Values {
         const out: Record<string, number> = { ...template }
         const { keys } = this.shape
         const { block } = this
@@ -383,7 +400,7 @@ export class Item {
             const key = keys[k]!
             out[key.name] = block[key.first]!
         }
-        return Object.freeze(out) as unknown as Values
+        return (frozen ? Object.freeze(out) : out) as unknown as Values
     }
 
     key(name: string, what: string): Key {
@@ -460,7 +477,7 @@ export class Item {
     }
 
     /** Something of each lane, by key. `raw`: a text's numbers stay numbers. */
-    record(of: (slot: number) => number, raw = false): Values {
+    record(of: (slot: number) => number, raw = false, frozen = true): Values {
         const out: Record<string, unknown> = {}
         for (const { name, first, size, text, single } of this.shape.keys) {
             if (single) {
@@ -472,6 +489,6 @@ export class Item {
             )
             out[name] = text !== null && !raw ? text.decode(numbers) : numbers
         }
-        return Object.freeze(out)
+        return frozen ? Object.freeze(out) : out
     }
 }
