@@ -297,68 +297,88 @@ export function launchOf(item: Item, length: number): Launch | null {
         if (rest < until - EPSILON && rest > EPSILON) cuts.push(rest)
     }
     const landed = landedFrame(item)
-    const all = {
-        frames: [frameOf(shape, 0, curve.easing, starts), landed],
-        length: curve.until,
-    }
-    if (cuts.length === 0) return { all, tail: null, until }
+    // the browser's animation goes on to the curve's end, and is let go where
+    // the item shows nothing new sooner: one easing for every launch alike
+    if (cuts.length === 0)
+        return {
+            frames: [frameOf(shape, 0, curve.easing, starts), landed],
+            easing: null,
+            length: curve.until,
+            until,
+        }
     cuts.sort((a, b) => a - b)
     // lanes that settle at once (a fade and a scale of one distance) cut once
     let kept = 0
     for (let k = 1; k < cuts.length; k++)
         if (cuts[k]! - cuts[kept]! > EPSILON) cuts[++kept] = cuts[k]!
     cuts.length = Math.min(cuts.length, kept + 1)
+    /** Where each is at a progress `q` of the curve, those at rest by `t` at rest. */
+    const placed = (q: number, t: number): number[] => {
+        const out = starts.slice()
+        for (let i = 0; i < lanes.length; i++)
+            if (lanes[i]!.moving)
+                out[i] =
+                    rests[i]! <= t + EPSILON
+                        ? goals[i]!
+                        : starts[i]! + (goals[i]! - starts[i]!) * q
+        return out
+    }
+    if (curve.monotone) {
+        // a curve that never comes back: its progress tells the time, so the
+        // keyframes are put at progresses, and the effect eases them all by
+        // the one curve. A lane at rest goes there where the curve is then.
+        const frames = [frameOf(shape, 0, 'linear', starts)]
+        let before = -1
+        for (const cut of cuts) {
+            const q = curve.shown(cut)
+            frames.push(frameOf(shape, q, 'linear', placed(q, before)))
+            frames.push(frameOf(shape, q, 'linear', placed(q, cut)))
+            before = cut
+        }
+        frames.push(landed)
+        return { frames, easing: curve.easing, length: curve.until, until }
+    }
+    // one that bounces: cut in time, each part of the way on its own piece of
+    // the curve, ending where the item shows nothing new
     cuts.push(until)
-    // where it ends short of the curve's end, it goes to rest at once from there
     const whole = until === curve.until
-    const begins = cuts[0]!
-    const span = until - begins
     const frames: Keyframe[] = []
-    let from = begins
-    let p = curve.at(from)
-    // on the curve there, and those the value puts at rest by then at rest
-    let values = starts.slice()
-    for (let i = 0; i < lanes.length; i++)
-        if (lanes[i]!.moving)
-            values[i] =
-                rests[i]! <= from + EPSILON
-                    ? goals[i]!
-                    : starts[i]! + (goals[i]! - starts[i]!) * p
-    for (let k = 1; k < cuts.length; k++) {
+    let values = starts
+    let from = 0
+    let p = 0
+    for (let k = 0; k < cuts.length; k++) {
         const to = cuts[k]!
         const last = k === cuts.length - 1
         const q = last && whole ? 1 : curve.at(to)
         const easing = curve.between(from, to, p, q)
         if (easing === null) return null
-        frames.push(frameOf(shape, (from - begins) / span, easing, values))
+        frames.push(frameOf(shape, from / until, easing, values))
         if (last && whole) break
         // each on the curve there, but those at rest before
-        const end = values.slice()
+        const end = placed(q, from)
         for (let i = 0; i < lanes.length; i++)
-            if (lanes[i]!.moving && rests[i]! > from + EPSILON)
-                end[i] = starts[i]! + (goals[i]! - starts[i]!) * q
-        frames.push(frameOf(shape, (to - begins) / span, 'linear', end))
+            if (!lanes[i]!.moving) end[i] = values[i]!
+        frames.push(frameOf(shape, to / until, 'linear', end))
         if (last) break
         // those the value puts at rest now go there at once
-        values = end.slice()
-        for (let i = 0; i < lanes.length; i++)
-            if (lanes[i]!.moving && rests[i]! <= to + EPSILON)
-                values[i] = goals[i]!
+        values = placed(q, to)
         from = to
         p = q
     }
     frames.push(landed)
-    return { all, tail: { frames, from: begins }, until }
+    return { frames, easing: null, length: until, until }
 }
 
 /**
- * A launch: the whole curve, whose animation is cut short at `until` where it
- * is longer, and the tail from the first lane the value puts at rest, if any.
+ * A launch: its keyframes, the easing of the whole effect where they are put
+ * at progresses of the curve (`null`: each keyframe eases its own way), and
+ * how long the effect is; it is let go at `until`, which may be sooner.
  * Seconds from now.
  */
 export interface Launch {
-    readonly all: { readonly frames: Keyframe[]; readonly length: number }
-    readonly tail: { readonly frames: Keyframe[]; readonly from: number } | null
+    readonly frames: Keyframe[]
+    readonly easing: string | null
+    readonly length: number
     readonly until: number
 }
 
@@ -367,8 +387,12 @@ interface Curve {
     readonly easing: string
     /** When it shows nothing new, in seconds from its start. */
     readonly until: number
+    /** Whether its progress never comes back: each progress is at one time. */
+    readonly monotone: boolean
     /** Its progress at `t` seconds. */
     at(t: number): number
+    /** Its progress at `t` seconds as the browser draws it: between its points. */
+    shown(t: number): number
     /** The easing from `from` to `to`, whose progresses are `p` and `q`. */
     between(from: number, to: number, p: number, q: number): string | null
 }
@@ -512,10 +536,30 @@ function makeCurve(
     }
     // launches of a page often go as far as another: their cuts are alike
     const cut = new Map<string, string | null>()
+    let monotone = true
+    for (let i = 1; i < values.length; i++)
+        if (values[i]! < values[i - 1]!) monotone = false
     return {
         easing: easingOf(0, until, 0, 1)!,
         until,
+        monotone: monotone && values[values.length - 1]! <= 1,
         at: progress,
+        shown(t) {
+            if (t <= 0) return 0
+            if (t >= until) return 1
+            let lo = 0
+            let hi = times.length - 1
+            while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1
+                if (times[mid]! <= t) lo = mid
+                else hi = mid
+            }
+            const a = times[lo]!
+            const b = hi < times.length ? times[hi]! : until
+            const qa = values[lo]!
+            const qb = times[hi] === undefined || b >= until ? 1 : values[hi]!
+            return b > a ? qa + ((qb - qa) * (t - a)) / (b - a) : qb
+        },
         between(from, to, p, q) {
             const key = `${from},${to},${q}`
             let easing = cut.get(key)

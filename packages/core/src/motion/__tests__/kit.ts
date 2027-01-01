@@ -238,6 +238,7 @@ export interface Played {
     readonly frames: Keyframe[]
     readonly duration: number
     readonly iterations: number | undefined
+    readonly options: KeyframeEffectOptions
     readonly live: boolean
 }
 
@@ -271,6 +272,7 @@ export function box(): Box {
                 frames: animation.keyframes,
                 duration: animation.duration,
                 iterations: animation.effect.options.iterations,
+                options: animation.effect.options,
                 live: animation.playState !== 'idle',
             }))
         },
@@ -305,6 +307,7 @@ export function drawn(element: Box, name: string): number[] {
             endDelay = 0,
             iterations = 1,
             fill,
+            easing = 'linear',
         } = effect.options
         const length = duration as number
         const time = browser!.waapi.now - startTime - delay
@@ -316,7 +319,12 @@ export function drawn(element: Box, name: string): number[] {
             iterations,
             Math.max(0, Math.min(time, active) / length)
         )
-        shown = between(keyframes, name, iterations === 1 ? turns : turns % 1)
+        // the effect's own easing first, then each keyframe's
+        shown = between(
+            keyframes,
+            name,
+            eased(easing, iterations === 1 ? turns : turns % 1)
+        )
     }
     return shown
 }

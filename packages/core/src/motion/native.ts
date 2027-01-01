@@ -305,27 +305,17 @@ function passages(
             ? launchOf(item, length)
             : null
     if (launch !== null) {
-        const { all, tail } = launch
-        const end = launch.until * 1000
-        // the whole curve, cut short where it shows nothing new sooner
+        const { frames, easing, length } = launch
+        // the browser's animation is the whole curve: it is let go at `until`
+        const timing: KeyframeEffectOptions = {
+            duration: length * 1000,
+            fill: 'both',
+        }
+        if (easing !== null) timing.easing = easing
         parts.push({
-            ...passage(all.frames, end, false),
-            timing: {
-                duration: all.length * 1000,
-                endDelay: end - all.length * 1000,
-                fill: 'both',
-            },
+            ...passage(frames, launch.until * 1000, false),
+            timing,
         })
-        // drawn over it from where a lane comes to rest
-        if (tail !== null)
-            parts.push({
-                ...passage(tail.frames, end, false),
-                timing: {
-                    delay: tail.from * 1000,
-                    duration: end - tail.from * 1000,
-                    fill: 'forwards',
-                },
-            })
     } else if (loop === null && !(shown > EPSILON) && length > EPSILON) {
         // all it shows from now on is where it comes to rest
         const last = landedFrame(item)
