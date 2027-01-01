@@ -1477,21 +1477,13 @@ export class Core {
         const { twins } = item
         if (twins === null) return
         // its twins share one copy of their lanes (`List.pair`), but for one
-        // written since, which has its own: each counts its own
-        const shared = twins[0]!.lanes[k]!
-        const moved = shared.moving
+        // written since, which has its own: each counts before any lane is told
         for (let i = 0; i < twins.length; i++) {
-            const twin = twins[i]!
-            const own = twin.lanes[k]!
-            if (own === shared) {
-                if (moved) twin.moving--
-            } else if (own.moving) {
-                own.moving = false
-                twin.moving--
-            }
+            if (twins[i]!.lanes[k]!.moving) twins[i]!.moving--
             run.left--
         }
-        shared.moving = false
+        for (let i = 0; i < twins.length; i++)
+            twins[i]!.lanes[k]!.moving = false
     }
 
     /** Lists the items a frame works out. */
@@ -1721,8 +1713,6 @@ export class Core {
         this.wake()
         this.sync()
         return this.shape((item) => {
-            // a speed is read by walking its lanes: those it shares are others' too
-            if (item.lead === null) item.own()
             const { lanes } = item.lead ?? item
             return item.record((slot) => {
                 const lane = lanes[slot]!
@@ -1810,8 +1800,6 @@ export class Core {
                 )
             const from = item.lead ?? item
             if (speeds) {
-                // a speed is read by walking its lanes: those it shares are others' too
-                from.own()
                 const { lanes } = from
                 for (let slot = 0; slot < stride; slot++) {
                     const lane = lanes[slot]!
@@ -2059,6 +2047,7 @@ function join(item: Item, copy: Item): void {
     item.lanes = copy.lanes
     item.block = copy.block
     item.moving = copy.moving
+    item.shared = true
     copy.shared = true
 }
 

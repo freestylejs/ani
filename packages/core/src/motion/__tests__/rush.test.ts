@@ -176,6 +176,24 @@ describe('a value sent somewhere again and again', () => {
         near(list.at(2).velocity.x, 500, 1e-6)
         list.dispose()
     })
+
+    it('twins that land with one a hand put in place come to rest, and move again', () => {
+        const page = host(),
+            list = ani.list({ x: 0, y: 0 }, { count: 5, engine: page.engine })
+        list.bind([box(), box(), box(), box(), box()], ({ x, y }) => ({
+            transform: `translate(${x}px, ${y}px)`,
+        }))
+        const way = ani.curve({ duration: 0.5 })
+        list.to({ y: 100 }, way)
+        page.pass(50)
+        list.at(1).follow({ x: 0 }, ani.instant)
+        page.pass(1000)
+        is(list.status, 'IDLE')
+        list.at(0).to({ x: 10 }, way)
+        page.pass(1000)
+        is(list.at(0).value.x, 10)
+        list.dispose()
+    })
 })
 
 describe('effects', () => {
