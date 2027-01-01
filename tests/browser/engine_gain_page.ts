@@ -14,7 +14,10 @@ import {
 
 export type EngineName = 'frames' | 'auto' | 'browser' | 'motion'
 
-/** Motion's spring of the same feel: `visualDuration` is what ani calls `duration`. */
+/**
+ * Motion's spring of about the same length. Not the same feel: a `visualDuration` of
+ * 0.5 s has a period of 0.6 s, where ani's `duration` of 0.5 s has one of 0.5 s.
+ */
 const MOTION_SPRING = {
     type: 'spring',
     visualDuration: 0.5,
@@ -46,29 +49,33 @@ function motionScene(boxes: readonly HTMLElement[]) {
     let followers:
         | Record<string, ReturnType<typeof motionValue<number>>>[]
         | null = null
-    return {
+    const scene = {
+        /** Makes what `follow` needs before anything is measured, as ani's values are. */
+        ready() {
+            if (followers !== null) return
+            followers = boxes.map((box) => {
+                const sources = {
+                    x: motionValue(0),
+                    y: motionValue(0),
+                    scale: motionValue(1),
+                    opacity: motionValue(0),
+                }
+                const springs = Object.fromEntries(
+                    Object.entries(sources).map(([key, source]) => [
+                        key,
+                        springValue(source, MOTION_SPRING),
+                    ])
+                )
+                stops.push(styleEffect(box, springs))
+                return sources
+            })
+        },
         follow(goalOf: (i: number) => Parameters<typeof motionGoal>[0]) {
-            if (followers === null) {
-                followers = boxes.map((box) => {
-                    const sources = {
-                        x: motionValue(0),
-                        y: motionValue(0),
-                        scale: motionValue(1),
-                        opacity: motionValue(0),
-                    }
-                    const springs = Object.fromEntries(
-                        Object.entries(sources).map(([key, source]) => [
-                            key,
-                            springValue(source, MOTION_SPRING),
-                        ])
-                    )
-                    stops.push(styleEffect(box, springs))
-                    return sources
-                })
-            }
+            scene.ready()
+            const all = followers!
             for (let i = 0; i < boxes.length; i++) {
                 const goal = motionGoal(goalOf(i))
-                const sources = followers[i]!
+                const sources = all[i]!
                 for (const key in goal) sources[key]!.set(goal[key]!)
             }
         },
@@ -98,6 +105,7 @@ function motionScene(boxes: readonly HTMLElement[]) {
             stops = []
         },
     }
+    return scene
 }
 
 const engineOf = (name: EngineName): { engine?: Engine } =>
@@ -140,6 +148,8 @@ interface Scene {
     go(turn: number): void
     /** Goes there by `follow`, aimed again in place (Motion: a `springValue` per key); rows have none. */
     follow?(turn: number): void
+    /** Makes what `follow` needs, before the measure starts. */
+    ready?(): void
     readonly over: boolean
     end(): void
 }
@@ -164,6 +174,9 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
             },
             follow(turn) {
                 motion.follow((i) => goalOf(i, turn))
+            },
+            ready() {
+                motion.ready()
             },
             get over() {
                 return motion.over
@@ -355,6 +368,7 @@ async function chase(
     by: 'to' | 'follow' = 'to'
 ): Promise<void> {
     const page = await scene(name, n)
+    if (by === 'follow') page.ready?.()
     await sleep(100)
     performance.mark('gain-start')
     const until = performance.now() + 1000
