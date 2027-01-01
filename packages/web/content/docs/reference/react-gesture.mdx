@@ -140,7 +140,7 @@ type Tap = Tap$1;
 *interface* · `import type { TapOptions } from '@freestylejs/ani-react/gesture'`
 
 ```text
-interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 ```
 
 ## `useLongPress`

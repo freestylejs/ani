@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetDefaultClock } from '~/loop'
+import { defaultClock } from '../../loop'
 import { ani } from '..'
 import {
     type Box,
@@ -208,7 +209,7 @@ describe('ani.style and the browser', () => {
         v.bind(e, ani.style({ transform: ani.css`translateX(${'x'}px)` }))
         v.to({ x: 100 }, line(1))
         is(live(e), 1)
-        expect(ani.clock.size).toBe(0)
+        expect(defaultClock.size).toBe(0)
         for (let i = 0; i < 50; i++) h.pass(10)
         near(drawn(e, 'transform')[0]!, 50, 1)
         for (let i = 0; i < 60; i++) h.pass(10)
@@ -222,7 +223,7 @@ describe('ani.style and the browser', () => {
         v.bind(e, ani.style({ width: ani.css`calc(${'w'}px + 1em)` }))
         v.to({ w: 100 }, line(1))
         is(live(e), 0)
-        expect(ani.clock.size).toBe(1)
+        expect(defaultClock.size).toBe(1)
     })
 })
 
@@ -278,7 +279,7 @@ describe('the browser takes a number only where every style that writes it is it
         )
         v.to({ x: 100 }, line(1))
         is(live(e), 0)
-        expect(ani.clock.size).toBe(1)
+        expect(defaultClock.size).toBe(1)
     })
 })
 

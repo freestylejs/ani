@@ -1,4 +1,4 @@
-import type { AnimationClockInterface } from '~/loop'
+import type { ClockLike } from '~/loop'
 import type { ClockEngine } from './auto'
 import type { Engine, ReducedMotion, Status } from './core'
 import type { AniStyle } from './css'
@@ -67,8 +67,8 @@ export interface Options<G, E extends On = On> {
         | Tolerance
         | { readonly [K in keyof G]?: Tolerance }
         | undefined
-    /** What moves time on: `ani.clock`, a test's clock, or your own. */
-    readonly clock?: AnimationClockInterface | undefined
+    /** What moves time on: `defaultClock`, a test's clock, or your own. */
+    readonly clock?: ClockLike | undefined
 }
 
 /** One passage of a motion through a value, on a time of its own from 0. */
@@ -200,8 +200,6 @@ type Drawers<V, S> = {
 export interface AniBrowserList<G, T = Playback>
     extends Live<Rows<G>>,
         Readable {
-    /** One key that is one number of one item, as it is now: nothing is made to read it. */
-    get(index: number, key: NumberKey<G>): number
     readonly velocity: readonly Required<Speed<G>>[]
     readonly count: number
     to(

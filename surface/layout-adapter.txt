@@ -4,7 +4,7 @@ interface EngineGroupOptions { readonly clock?: Clock; readonly motion?: LayoutM
 interface EngineOptions { readonly layout?: LayoutMode; readonly layoutId?: string; readonly layoutAnchor?: LayoutAnchor; readonly layoutCrossfade?: boolean; readonly layoutDependency?: unknown; readonly layoutKey?: unknown; readonly radius?: boolean; readonly promote?: boolean; readonly motion?: LayoutMotion; } /* declared as LayoutOptions */
 function enteringStyle(motion: PresenceMotion<any>, options?: PresenceOptions<any> | undefined): Readonly<Record<string, string | number>>
 class ExitWatchdog implements Animatable
-  constructor(clock: AnimationClockInterface);
+  constructor(clock: ClockLike);
   get armed(): boolean;
   arm(limit: number, onExpire: () => void): void;
   disarm(): void;

@@ -1,6 +1,7 @@
 /** Who draws a value that names no engine: the browser what it moves by itself, the clock everything else. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createClock, resetDefaultClock } from '~/loop'
+import { defaultClock } from '../../loop'
 import { ani } from '..'
 import { CROWD } from '../auto'
 import {
@@ -49,7 +50,7 @@ function page() {
 }
 
 /** Whether the clock draws anything. */
-const clocked = () => ani.clock.size > 0
+const clocked = () => defaultClock.size > 0
 
 const soft = springOf({ duration: 0.4, bounce: 0.2 })
 const x = (element: Box) => drawn(element, 'transform')[0]!
@@ -173,7 +174,7 @@ describe('a value that names no engine', () => {
             return part()
         })
         drawnByClock('a clock that is slowed', () => {
-            ani.clock.timeScale = 0.5
+            defaultClock.timeScale = 0.5
             const e = part()
             const value = ani.value({ translateX: 0 })
             value.bind(e)
@@ -242,8 +243,8 @@ describe('a value that names no engine', () => {
         const h = page()
         const cases: [string, (value: any, element: Box) => void][] = [
             ['onUpdate', (value) => value.onUpdate(() => undefined)],
-            ['timeScale', () => (ani.clock.timeScale = 2)],
-            ['maxDeltaTime', () => ani.clock.configure({ maxDeltaTime: 1 })],
+            ['timeScale', () => (defaultClock.timeScale = 2)],
+            ['maxDeltaTime', () => defaultClock.configure({ maxDeltaTime: 1 })],
             ['set', (value) => value.set({ opacity: 0.5 })],
             ['bind', (value) => value.bind(part({ animate: undefined }))],
             ['scrub', (value) => value.scrub({ opacity: 0 }, () => 0.5)],
@@ -257,7 +258,7 @@ describe('a value that names no engine', () => {
         ]
         for (const [name, ask] of cases) {
             resetDefaultClock()
-            ani.clock.configure({ maxDeltaTime: Infinity })
+            defaultClock.configure({ maxDeltaTime: Infinity })
             const element = part()
             const value = ani.value({ translateX: 0, opacity: 1 })
             value.bind(element)
@@ -286,12 +287,12 @@ describe('a value that names no engine', () => {
         value.bind(element)
         const run = value.to({ translateX: 100 }, line(1))
         h.run(300)
-        ani.clock.pause()
+        defaultClock.pause()
         const held = x(element)
         near(held, 30, 1.5)
         h.run(300)
         is([x(element), run.status], [held, 'PLAYING'])
-        ani.clock.resume()
+        defaultClock.resume()
         h.run(300)
         near(x(element), held + 30, 2)
         // let go of, like all it runs
@@ -300,7 +301,7 @@ describe('a value that names no engine', () => {
         second.bind(other)
         second.to({ translateX: 100 }, line(1))
         h.run(300)
-        ani.clock.dispose()
+        defaultClock.dispose()
         const left = x(other)
         h.run(300)
         is([live(other), x(other)], [0, left])
@@ -397,7 +398,7 @@ describe('a value that names no engine', () => {
         h.run(10)
         const many = start(CROWD + 50)
         // the first that fit are the browser's, the others start with the clock
-        is(ani.clock.size, 50)
+        is(defaultClock.size, 50)
         const asked = () => many.filter((element) => element.runs.length > 0)
         h.frame()
         expect(asked().length).toBeLessThanOrEqual(2 * CROWD)

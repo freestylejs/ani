@@ -306,7 +306,7 @@ describe('reads that make no object', () => {
         const out = new Float32Array(list.count * list.layout.stride)
         expect(list.readInto(out)).toBe(6)
         expect(Array.from(out)).toEqual([0, -0, 10, -1, 20, -2])
-        expect(list.get(2, 'x')).toBe(20)
+        expect(list.at(2).get('x')).toBe(20)
     })
 
     it('is refused where it cannot write', () => {
@@ -323,7 +323,7 @@ describe('reads that make no object', () => {
             count: 2,
         })
         code(() => list.readInto([0, 0]), 'ANI_INVALID_OPTIONS')
-        code(() => list.get(5, 'x' as never), 'ANI_INVALID_OPTIONS')
+        code(() => list.at(5).get('x' as never), 'ANI_INVALID_OPTIONS')
     })
 
     it('gives a plain copy of a frame to JSON', () => {

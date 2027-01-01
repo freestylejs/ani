@@ -14,7 +14,7 @@ type Rotation = Rotation$1;
 interface RotationEvent extends GestureEvent { readonly rotation: number; readonly turn: number; readonly rotationVelocity: number; readonly focal: Point; }
 interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
 type Tap = Tap$1;
-interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 function useLongPress(options?: LongPressOptions | undefined): LongPress
 function usePan(options?: PanOptions | undefined): Pan
 function usePinch(options?: PinchOptions | undefined): Pinch

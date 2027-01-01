@@ -1,7 +1,7 @@
 // Direct unit coverage of the RAF realizer (§4.3): the adapter's only clock
 // subscriber. The engine rows exercise it indirectly; this pins the idle
 // getter and the idempotent start/stop edges that the coverage gate counts.
-import type { Animatable, AnimationClockInterface } from '@freestylejs/ani-core'
+import type { Animatable, ClockLike } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { describe, expect, it, vi } from 'vitest'
 import { createRaf } from '../realize/raf'
@@ -16,7 +16,7 @@ describe('createRaf', () => {
         const clock = {
             subscribe,
             unsubscribe,
-        } as unknown as AnimationClockInterface
+        } as unknown as ClockLike
         const driver = { update: vi.fn(() => true), commit: vi.fn() }
         const realizer = createRaf(clock, driver)
 
@@ -44,7 +44,7 @@ describe('createRaf', () => {
         const clock = {
             subscribe,
             unsubscribe,
-        } as unknown as AnimationClockInterface
+        } as unknown as ClockLike
         const driver = { update: vi.fn(() => false), commit: vi.fn() }
         const realizer = createRaf(clock, driver)
 

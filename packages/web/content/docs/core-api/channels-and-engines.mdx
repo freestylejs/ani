@@ -106,7 +106,7 @@ A `ChannelMotion` is one of three:
 
 -   `{ kind: "spring", spring: { duration, bounce }, delay?, reduced? }`, the [spring](/en/docs/core-api/transition) of `ani.spring`.
 -   `{ kind: "tween", duration, delay? }`, which starts and ends at rest.
--   `{ kind: "jump" }`, also exported as `JUMP`.
+-   `{ kind: "jump" }`.
 
 Until a `delay` is over, the channel goes on with the plan it had. `tolerance` is `{ position, speed }`, by default `0.01` and `0.5` a second: when a spring counts as settled.
 

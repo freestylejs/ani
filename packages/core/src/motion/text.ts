@@ -1,5 +1,5 @@
-import { color as colorCodec, length as lengthCodec } from '~/values'
-import { oklabIntoSrgb } from '~/values/color'
+import { color as colorCodec, oklabIntoSrgb } from '~/values/color'
+import { lengthIn as lengthCodec } from '~/values/length'
 import { readsColors } from './reads'
 import type { AniText, Codec, Written } from './shape'
 

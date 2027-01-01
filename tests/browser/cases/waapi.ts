@@ -3,7 +3,7 @@
 // the 120 ms block, validation and lifecycle. Its compositor trace is
 // `tests/browser/waapi_trace.mjs` (Chromium).
 
-import { ani, isAniError, type Transition } from '@freestylejs/ani-core'
+import { AniError, ani, type Transition } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -635,7 +635,7 @@ function code(fn: () => void): string {
     try {
         fn()
     } catch (error) {
-        return isAniError(error) ? error.code : String(error)
+        return error instanceof AniError ? error.code : String(error)
     }
     return 'no error'
 }

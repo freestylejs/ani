@@ -1,7 +1,7 @@
 import {
     type Animatable,
-    type AnimationClockInterface,
     type Clock,
+    type ClockLike,
     defaultClock,
 } from '@freestylejs/ani-core'
 import { describe, expect, it } from 'vitest'
@@ -73,7 +73,7 @@ const animatable = (): Animatable => ({
     update: () => undefined,
 })
 
-const interfaceClock = (): AnimationClockInterface => ({
+const interfaceClock = (): ClockLike => ({
     subscribe: () => undefined,
     unsubscribe: () => undefined,
 })

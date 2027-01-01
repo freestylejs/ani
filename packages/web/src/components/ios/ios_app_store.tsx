@@ -69,7 +69,6 @@ function GridCard({
             engine.press(item.id, event.pointerType === 'touch'),
         onRecognize: () => engine.release(item.id),
         onFail: () => engine.release(item.id),
-        onCancel: () => engine.release(item.id),
     })
     const ref = useCallback(
         (element: HTMLButtonElement | null) => {

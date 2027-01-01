@@ -231,7 +231,7 @@ describe('P3B: every docs code example is a test', () => {
                     thrownError,
                     `Expected fence at ${fence.filePath}:${fence.codeLine} to throw AniError`
                 ).toBeDefined()
-                expect(core.isAniError(thrownError)).toBe(true)
+                expect(thrownError instanceof core.AniError).toBe(true)
             } else {
                 expect(
                     thrownError,

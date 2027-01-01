@@ -44,28 +44,24 @@ Both start from where the value is and how fast it moves, so switching from one 
 
 ```ts
 import { ani } from "@freestylejs/ani-core";
+import { Pan } from "@freestylejs/ani-gesture";
 
-const card = ani.value({ translateX: 0 });
 const element = document.querySelector<HTMLElement>(".card")!;
+const card = ani.value({ translateX: 0 });
 card.bind(element);
 
-let start = 0;
-element.addEventListener("pointerdown", (event) => {
-  start = event.clientX - card.value.translateX;
-  element.setPointerCapture(event.pointerId);
-});
-element.addEventListener("pointermove", (event) => {
-  if (!element.hasPointerCapture(event.pointerId)) return;
+const pan = new Pan({
   // under the finger, exactly
-  card.follow({ translateX: event.clientX - start }, ani.instant);
-});
-element.addEventListener("pointerup", () => {
+  onChange: (event) =>
+    card.follow({ translateX: event.translation.x }, ani.instant),
   // leaves with the speed of the finger, and springs back
-  card.to({ translateX: 0 });
+  onEnd: () => void card.to({ translateX: 0 }),
+  onCancel: () => void card.to({ translateX: 0 }),
 });
+pan.attach(element);
 ```
 
-A hand that stood still before it let go has no speed left: the value leaves from rest.
+A hand that stood still before it let go has no speed left: the value leaves from rest. Where a gesture gives its own speed, as `Pan` does, `set` with a `velocity` on release does the same, as in [value](/en/docs/core-api/value#under-a-finger).
 
 ### Lists
 

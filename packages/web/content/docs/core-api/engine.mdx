@@ -9,7 +9,7 @@ ani computes motion apart from drawing it. A value can move without an element, 
 
 | Where | Clock | Read with |
 | :--- | :--- | :--- |
-| A canvas or WebGL on the page | the page's (`ani.clock`) | `clock.onFrame` and `get` or `readInto` |
+| A canvas or WebGL on the page | the page's (`defaultClock`) | `clock.onFrame` and `get` or `readInto` |
 | A worker | `createClock()`: a timer where there is no `requestAnimationFrame` | the same |
 | Node, a device | `createClock({ frames: 'timer' })` | the same |
 | A video export | `createClock({ frames: 'manual' })` and `clock.frame(time)` | the same |
@@ -40,11 +40,11 @@ ball.readInto(out, 0, "velocity"); // their speeds a second
 ### A canvas
 
 ```ts live
-import { ani } from "@freestylejs/ani-core";
+import { ani, defaultClock } from "@freestylejs/ani-core";
 
 const ball = ani.value({ x: 0, y: 0 });
 
-ani.clock.onFrame(() => {
+defaultClock.onFrame(() => {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.beginPath();
   ctx.arc(ball.get("x"), ball.get("y"), 8, 0, Math.PI * 2);
@@ -59,12 +59,12 @@ canvas.addEventListener("pointermove", (event) => {
 ### WebGL instancing
 
 ```ts live
-import { ani } from "@freestylejs/ani-core";
+import { ani, defaultClock } from "@freestylejs/ani-core";
 
 const dots = ani.list({ x: 0, y: 0, size: 1 }, { count: 2000 });
 const buffer = new Float32Array(dots.count * dots.layout.stride);
 
-ani.clock.onFrame(() => {
+defaultClock.onFrame(() => {
   dots.readInto(buffer);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffer);
   gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, dots.count);

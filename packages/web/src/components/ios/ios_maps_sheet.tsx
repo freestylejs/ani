@@ -1,6 +1,6 @@
 'use client'
 
-import { type AniBrowserValue, ani } from '@freestylejs/ani-core'
+import { type AniBrowserValue, ani, defaultClock } from '@freestylejs/ani-core'
 import type {
     LayoutDriveHandle,
     LayoutDriveResult,
@@ -735,7 +735,7 @@ function shadeOver(geometry: () => { medium: number; large: number }) {
  * followed from the next render, which keeps the detent and the place card.
  */
 export function IosMapsSheet(props: IosMapsSheetProps) {
-    const clock = props.clock ?? ani.clock
+    const clock = props.clock ?? defaultClock
     const native = clock.onDocumentTimeline && !clock.reducedMotion
     // the detent and the place outlive a change of backend (a clock paused,
     // reduced motion turned on): only the scene is mounted again
@@ -777,7 +777,7 @@ function NativeMaps(props: BackendProps) {
     // the clock chose this backend without reduced motion; the default
     // policy reads the default clock, so it only stands in for that one
     const reducedMotion =
-        (props.clock ?? ani.clock) === ani.clock ? 'jump' : 'ignore'
+        (props.clock ?? defaultClock) === defaultClock ? 'jump' : 'ignore'
     const shade = useAni(
         { top: 1e4 },
         {

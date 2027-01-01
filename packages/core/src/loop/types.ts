@@ -17,9 +17,9 @@ export interface Animatable {
 }
 
 /**
- * Animation clock interface, can be user-injected.
+ * What a value needs of a clock: `Clock` is one, and so is a clock of your own.
  */
-export interface AnimationClockInterface {
+export interface ClockLike {
     subscribe(animatable: Animatable): void
     unsubscribe(animatable: Animatable): void
 }
@@ -128,7 +128,7 @@ export interface ReducedMotionSource {
  * A frame clock: what `createClock`, `defaultClock` and `createManualClock`
  * hand out. It also exposes how many animatables it currently drives.
  */
-export type Clock = AnimationClockInterface & {
+export type Clock = ClockLike & {
     readonly size: number
     /**
      * Whether the user prefers reduced motion right now (see the
@@ -217,10 +217,9 @@ export interface Guest {
 /**
  * A clock that measures time: what a time origin needs (`now()` to stamp it,
  * `startDelta()` for its first update). Every Ani clock is one; a bare
- * {@link AnimationClockInterface} is not, and keeps its own first delta.
+ * {@link ClockLike} is not, and keeps its own first delta.
  */
-export type TimedClock = AnimationClockInterface &
-    Pick<Clock, 'now' | 'startDelta'>
+export type TimedClock = ClockLike & Pick<Clock, 'now' | 'startDelta'>
 
 /**
  * A clock the application gives frames to: `createClock({ frames: 'manual' })`.

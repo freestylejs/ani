@@ -62,7 +62,7 @@ by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscribe
 | arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
 | joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
 | an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled. The part of a frame an idle clock starts in never makes that less |
-| a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
+| a clock without `now`/`startDelta` (a bare `ClockLike`) | the `dt` it passes; no origin exists |
 
 An explicit origin is used only where this document or layout's names it; an ordinary join never takes
 `startDelta`.
@@ -193,7 +193,7 @@ type ChannelMotion =
   | { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion }
   | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number }
   | { readonly kind: 'jump' }
-const JUMP: ChannelMotion                                    // frozen { kind: 'jump' }
+// a jump is the literal { kind: 'jump' }
 interface ChannelTolerance { readonly position: number; readonly speed: number }   // finite, > 0
 interface ChannelState { readonly value: number; readonly velocity: number }
 interface Channel {
@@ -286,7 +286,7 @@ frame). Both are the clock's entry points, not the caller's.
 
 ### 5.5 Reduced motion (C-5.5)
 `reduced` is `clock.reducedMotion`. `motion(m)` resolves a motion for the current preference: with the preference off it
-returns `m`; with it on, a `spring` becomes `m.reduced` (or `JUMP` without one), and a `tween` or a `jump` is returned
+returns `m`; with it on, a `spring` becomes `m.reduced` (or a jump without one), and a `tween` or a `jump` is returned
 unchanged (both are already a substitute's shape). Engines pass every motion through `motion(m)`; the substitute's
 design is the engine author's.
 
@@ -506,7 +506,7 @@ whose keyframes a browser drops where they have a fraction.
 | Consumer | Policy |
 |---|---|
 | `ani.value`, `ani.list`, a binding | `reducedMotion: 'jump' \| 'ignore' \| { maxDuration }`, read when a motion starts |
-| `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, `JUMP` by default (§5.5) |
+| `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, a jump by default (§5.5) |
 
 ## 9. Diagnostics (C-9.1)
 Every development warning goes through `devWarn(code, message, key)`: a coded message with a docs anchor, printed once per

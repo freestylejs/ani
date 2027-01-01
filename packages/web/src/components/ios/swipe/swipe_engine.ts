@@ -1,4 +1,4 @@
-import { ani, type Clock } from '@freestylejs/ani-core'
+import { ani, type Clock, defaultClock } from '@freestylejs/ani-core'
 import { eased, engineOf, type SwiftSpring, swift } from '../motion'
 import {
     armed,
@@ -44,7 +44,7 @@ export interface SwipeSideOptions {
 }
 
 export interface SwipeRowOptions {
-    /** Default `ani.clock`. */
+    /** Default `defaultClock`. */
     readonly clock?: Clock | undefined
     /** The side whose actions show changed (drawn, not targeted). */
     readonly onShown?: ((side: SwipeSide | null) => void) | undefined
@@ -81,7 +81,7 @@ export class SwipeRowEngine {
     private shown: SwipeSide | null = null
 
     constructor(private readonly options: SwipeRowOptions) {
-        this.clock = options.clock ?? ani.clock
+        this.clock = options.clock ?? defaultClock
         const engine = engineOf(this.clock)
         this.native = engine !== undefined
         this.row = ani.value(

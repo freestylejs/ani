@@ -53,7 +53,7 @@ function enteringStyle(motion: PresenceMotion<any>, options?: PresenceOptions<an
 
 ```text
 class ExitWatchdog implements Animatable
-  constructor(clock: AnimationClockInterface);
+  constructor(clock: ClockLike);
   get armed(): boolean;
   arm(limit: number, onExpire: () => void): void;
   disarm(): void;

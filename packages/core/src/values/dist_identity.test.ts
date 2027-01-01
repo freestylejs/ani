@@ -27,7 +27,7 @@ describe.runIf(built)('built entries share one AniError', () => {
         const values = load('./values.cjs')
         let thrown: unknown
         try {
-            values.color.encode('notacolor')
+            values.colorIn('oklab').encode('notacolor')
         } catch (error) {
             thrown = error
         }

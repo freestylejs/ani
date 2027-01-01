@@ -19,8 +19,8 @@ import {
 import { TimeBase } from './time_base'
 import type {
     Animatable,
-    AnimationClockInterface,
     Clock,
+    ClockLike,
     ClockTimingOptions,
     CreateClockOptions,
     DrivenClock,
@@ -33,8 +33,8 @@ import { VisibilityWatch } from './visibility_watch'
 
 export type {
     Animatable,
-    AnimationClockInterface,
     Clock,
+    ClockLike,
     ClockTimingOptions,
     CreateClockOptions,
     DrivenClock,
@@ -46,9 +46,7 @@ export type {
 } from './types'
 
 /** Whether `clock` measures time (see {@link TimedClock}). */
-export function isTimedClock(
-    clock: AnimationClockInterface
-): clock is TimedClock {
+export function isTimedClock(clock: ClockLike): clock is TimedClock {
     const timed = clock as Partial<TimedClock>
     return (
         typeof timed.now === 'function' &&

@@ -143,7 +143,7 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | `engine` | `Engine` | chosen for each motion | `ani.browser` lets [the browser draw](/en/docs/core-api/browser), `ani.frames` every frame of the clock. |
 | `reducedMotion` | `'jump' \| 'ignore' \| { maxDuration }` | `'jump'` | What a motion does while the user [prefers reduced motion](/en/docs/guides/reduced-motion). |
 | `tolerance` | `{ position?, speed? }`, or one a key | `0.001` each | When a spring counts as settled, in the key's units. |
-| `clock` | `Clock` | `ani.clock` | What moves time on. See [clock](/en/docs/core-api/clock). |
+| `clock` | `Clock` | `defaultClock` | What moves time on. See [clock](/en/docs/core-api/clock). |
 
 `initial` fixes the keys. Each is a number, an array of numbers (which needs a function to draw it), `ani.color(...)` or `ani.length(...)`.
 
@@ -151,7 +151,7 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 
 | Member | Description |
 | :--- | :--- |
-| `to(goal, how?)` | Goes there. The same as `timeline(goal, how).play()`. |
+| `to(goal, how?)` | Goes there, as `timeline(goal, how).play()` does, except that the same goal again while it goes there gives the timeline that already plays it. |
 | `timeline(motion, how?)` | The same motion as a [timeline](/en/docs/core-api/timeline) that does not play yet. |
 | `scrub(motion, progress)` | [Follows an input](/en/docs/core-api/timeline#follow-an-input) from 0 to 1 in place of the clock. Not there with `ani.browser`. |
 | `set(values)` | Is there, at once and at rest. |

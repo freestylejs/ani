@@ -3,7 +3,12 @@
 // picture is compared while its timelines are held, where a late frame changes
 // nothing; what goes on by itself is compared within what one late frame can
 // change.
-import { ani, type Engine, type Playback } from '@freestylejs/ani-core'
+import {
+    ani,
+    defaultClock,
+    type Engine,
+    type Playback,
+} from '@freestylejs/ani-core'
 import { createContainer, expectClose, expectEqual, frames } from './assert'
 
 const ENGINES: [string, { engine?: Engine }][] = [
@@ -333,7 +338,7 @@ export async function M7(): Promise<string> {
         const line = value.to({ translateX: 240 }, long)
         await sleep(200)
         expectEqual(playing(element), 1, `${name}: the browser has it`)
-        expectEqual(ani.clock.size, 0, `${name}: no frame is asked for`)
+        expectEqual(defaultClock.size, 0, `${name}: no frame is asked for`)
         const before = seen(element).translateX
         const undo = ask(value, element)
         const after = seen(element).translateX
@@ -355,9 +360,9 @@ export async function M7(): Promise<string> {
     await handed('onUpdate', (value) => value.onUpdate(() => undefined))
     await handed('set', (value) => value.set({ opacity: 0.5 }))
     await handed('timeScale', () => {
-        ani.clock.timeScale = 2
+        defaultClock.timeScale = 2
         return () => {
-            ani.clock.timeScale = 1
+            defaultClock.timeScale = 1
         }
     })
     await handed('width', (value) => void value.to({ width: 90 }, long))

@@ -25,11 +25,6 @@ export class List extends Core {
         return this.items.length
     }
 
-    /** One number of one item, as it is now: nothing is made to read it. */
-    get(index: number, name: string): number {
-        return this.readAt(index, name)
-    }
-
     resize(count: number): void {
         assertCount(count)
         const { items, early } = this
@@ -175,7 +170,7 @@ class One {
         return this.list.valueAt(this.index)
     }
 
-    /** One number of this item, as it is now: `list.get(index, key)`. */
+    /** One number of this item, as it is now: nothing is made to read it. */
     get(name: string): number {
         return this.list.readAt(this.index, name)
     }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { isAniError } from '@freestylejs/ani-core'
+import { AniError } from '@freestylejs/ani-core'
 import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
@@ -218,7 +218,7 @@ describe('I-1: flat-tree ancestry (§4.6)', () => {
             try {
                 group.add(nested, { layout: 'position' })
             } catch (err) {
-                expect(isAniError(err)).toBe(true)
+                expect(err instanceof AniError).toBe(true)
                 expect((err as { code: string }).code).toBe(
                     'ANI_INVALID_OPTIONS'
                 )
@@ -1092,7 +1092,7 @@ describe('I-5: closed-root flat ancestry through the known roots (§4.6)', () =>
             } catch (caught) {
                 error = caught
             }
-            expect(isAniError(error), order).toBe(true)
+            expect(error instanceof AniError, order).toBe(true)
             expect((error as { code: string }).code).toBe('ANI_INVALID_OPTIONS')
             group.dispose()
         }

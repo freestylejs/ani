@@ -84,7 +84,7 @@ test('a name removed from its page, a name added to a snapshot and a changed sig
         // 1. an entry dropped from the page
         writeFileSync(
             page,
-            original.replace(/^## `isAniError`\n[\s\S]*?(?=^## )/m, '')
+            original.replace(/^## `createClock`\n[\s\S]*?(?=^## )/m, '')
         )
         assert.match(
             checkReference(ENTRIES, root).join('\n'),
@@ -103,7 +103,7 @@ test('a name removed from its page, a name added to a snapshot and a changed sig
         // 3. a changed signature
         writeFileSync(
             snapshot,
-            text.replace('function isAniError(', 'function isAnAniError(')
+            text.replace('function createClock(', 'function createAClock(')
         )
         assert.match(
             checkReference(ENTRIES, root).join('\n'),

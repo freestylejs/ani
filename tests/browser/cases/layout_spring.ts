@@ -2,7 +2,7 @@
 // spring in real browsers on a manual clock, every frame against the
 // independent closed-form oracle.
 
-import { ani, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani } from '@freestylejs/ani-core'
 import {
     createLayoutGroup,
     createPresence,
@@ -391,7 +391,7 @@ function code(fn: () => unknown): string | null {
         fn()
         return null
     } catch (error) {
-        return isAniError(error)
+        return error instanceof AniError
             ? error.code
             : `not an AniError: ${String(error)}`
     }

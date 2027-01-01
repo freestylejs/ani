@@ -42,7 +42,8 @@ const textual = (value: unknown): unknown =>
             : color(value)
         : value
 
-interface Frames {
+/** What `ani.keyframes` gives: the keyframes of a motion, and how long it takes. */
+interface Keyframes {
     readonly duration: number
     readonly keyframes: readonly Drawing[]
 }
@@ -51,9 +52,11 @@ interface Frames {
 export function keyframes<V, S extends Style>(
     motion: Motion<V>,
     render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined
-): Frames
-export function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
-export function keyframes(motion: Motion<any>, render?: Render): Frames {
+): Keyframes
+export function keyframes<V>(
+    motion: Motion<V> & Drawable<V, unknown>
+): Keyframes
+export function keyframes(motion: Motion<any>, render?: Render): Keyframes {
     const start = opening(motion)
     if (start === null)
         fail(

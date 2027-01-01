@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AniError } from '../../error'
 import type { Codec } from '../codec'
-import { length, record, template } from '../index'
+import { lengthIn, record, template } from '../index'
 
 function caughtBy(run: () => unknown): unknown {
     try {
@@ -19,7 +19,7 @@ function expectMismatch(run: () => unknown): void {
 }
 
 describe('record codec', () => {
-    const xy = record({ x: length('px'), y: length('px') })
+    const xy = record({ x: lengthIn('px'), y: lengthIn('px') })
 
     it('encodes and decodes a complete record', () => {
         expect(xy.encode({ x: '1px', y: '2px' })).toEqual([1, 2])
@@ -51,7 +51,7 @@ describe('record codec', () => {
         const codecs = Object.create(null) as Record<string, Codec<unknown>>
         Object.defineProperty(codecs, 'before', {
             enumerable: true,
-            value: length('px') as unknown as Codec<unknown>,
+            value: lengthIn('px') as unknown as Codec<unknown>,
         })
         Object.defineProperty(codecs, '__proto__', {
             enumerable: true,
@@ -63,7 +63,7 @@ describe('record codec', () => {
         })
         Object.defineProperty(codecs, 'after', {
             enumerable: true,
-            value: length('px') as unknown as Codec<unknown>,
+            value: lengthIn('px') as unknown as Codec<unknown>,
         })
 
         const codec = record(codecs)
@@ -100,14 +100,14 @@ describe('template codec', () => {
     })
 
     it('rejects numeric exponent overflow while encoding', () => {
-        expectMismatch(() => length('px').encode('1e999px'))
+        expectMismatch(() => lengthIn('px').encode('1e999px'))
         expectMismatch(() => translate.encode('translate(1e999px, 2px)'))
     })
 
     it('formats every finite value without overflowing', () => {
-        expect(length('px').decode([1e308])).toBe('1e+308px')
-        expect(length('px').decode([-1e308])).toBe('-1e+308px')
-        expect(length('px').decode([Number.MAX_VALUE])).toBe(
+        expect(lengthIn('px').decode([1e308])).toBe('1e+308px')
+        expect(lengthIn('px').decode([-1e308])).toBe('-1e+308px')
+        expect(lengthIn('px').decode([Number.MAX_VALUE])).toBe(
             `${Number.MAX_VALUE}px`
         )
         expect(translate.decode([Number.MAX_VALUE, 0])).toBe(
@@ -121,17 +121,17 @@ describe('template codec', () => {
             Number.POSITIVE_INFINITY,
             Number.NEGATIVE_INFINITY,
         ]) {
-            expectMismatch(() => length('px').decode([value]))
+            expectMismatch(() => lengthIn('px').decode([value]))
             expectMismatch(() => translate.decode([value, 0]))
             expectMismatch(() => translate.decode([0, value]))
         }
-        expectMismatch(() => length('px').decode([undefined as never]))
-        expectMismatch(() => length('px').decode(new Array<number>(1)))
+        expectMismatch(() => lengthIn('px').decode([undefined as never]))
+        expectMismatch(() => lengthIn('px').decode(new Array<number>(1)))
     })
 
     it('preserves four-decimal formatting and normalizes negative zero', () => {
-        expect(length('px').decode([1.23456])).toBe('1.2346px')
-        expect(length('px').decode([-0])).toBe('0px')
+        expect(lengthIn('px').decode([1.23456])).toBe('1.2346px')
+        expect(lengthIn('px').decode([-0])).toBe('0px')
         expect(translate.decode([1.23456, -0])).toBe('translate(1.2346px, 0px)')
     })
 })

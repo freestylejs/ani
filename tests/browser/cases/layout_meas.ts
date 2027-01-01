@@ -5,7 +5,7 @@
 // prescribes, translated by the camera motion presented since its flush, or
 // the measured presented box.
 
-import { ani, createClock, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani, createClock } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
     LinearTimingFunction,
@@ -4598,7 +4598,7 @@ export async function L_DOC_1(): Promise<string> {
                 fn()
                 return 'no error'
             } catch (error) {
-                return isAniError(error) ? error.code : String(error)
+                return error instanceof AniError ? error.code : String(error)
             }
         }
         expectEqual(

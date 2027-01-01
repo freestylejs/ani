@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { ani, createClock, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani, createClock } from '@freestylejs/ani-core'
 import { BezierTimingFunction, timing } from '@freestylejs/ani-core/adapter'
 import type {
     LayoutDriveState,
@@ -982,7 +982,7 @@ describe('react layout adapter', () => {
                 await view.unmount()
                 return null
             } catch (error) {
-                return isAniError(error) ? error.code : 'not-ani-error'
+                return error instanceof AniError ? error.code : 'not-ani-error'
             }
         }
         try {

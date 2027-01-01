@@ -1,8 +1,8 @@
 import { ani } from '~/index'
-import type { AnimationClockInterface } from '~/loop'
+import type { ClockLike } from '~/loop'
 
 /** `x` going straight from 0 to 100 in `seconds`: what a test of a clock reads its time from. */
-export function straight(clock: AnimationClockInterface, seconds: number) {
+export function straight(clock: ClockLike, seconds: number) {
     const value = ani.value({ x: 0 }, { clock })
     const line = value.timeline(
         ani.sequence([

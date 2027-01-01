@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetDefaultClock } from '~/loop'
+import { defaultClock } from '../../loop'
 import { ani } from '..'
 import { type Box, box, code, drawn, host, is, line, live, near } from './kit'
 
@@ -42,7 +43,7 @@ describe('ani.animate', () => {
         const e = part()
         ani.animate(e, { translateX: 100, opacity: 0.5 }, line(1))
         is(live(e), 1)
-        expect(ani.clock.size).toBe(0)
+        expect(defaultClock.size).toBe(0)
     })
 
     it('a second call goes on from where the first one is, and keeps both keys in one transform', () => {

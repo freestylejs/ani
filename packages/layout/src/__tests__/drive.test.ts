@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { isAniError } from '@freestylejs/ani-core'
+import { AniError } from '@freestylejs/ani-core'
 import { timing } from '@freestylejs/ani-core/adapter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../core/src/testing/index'
@@ -142,7 +142,7 @@ function invalid(
     try {
         action()
     } catch (error) {
-        expect(isAniError(error), label).toBe(true)
+        expect(error instanceof AniError, label).toBe(true)
         if (kind) expect(error, label).toBeInstanceOf(kind)
         expect((error as { code?: string }).code, label).toBe(
             'ANI_INVALID_OPTIONS'

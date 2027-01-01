@@ -3,7 +3,7 @@
 // What the layout of Solid asks of the engine, and when: before the page
 // changes, after it has, and once. The cases are those of
 // `packages/react/src/layout/__tests__/layout.test.tsx`.
-import { ani, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani } from '@freestylejs/ani-core'
 import { BezierTimingFunction, timing } from '@freestylejs/ani-core/adapter'
 import type { LayoutOptions, LayoutReport } from '@freestylejs/ani-layout'
 import type { EngineGroupOptions } from '@freestylejs/ani-layout/adapter'
@@ -447,7 +447,7 @@ describe('a group', () => {
                 <Errored
                     fallback={(error) => {
                         const thrown = error()
-                        code = isAniError(thrown) ? thrown.code : thrown
+                        code = thrown instanceof AniError ? thrown.code : thrown
                         return null
                     }}
                 >

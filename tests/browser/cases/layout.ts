@@ -2,7 +2,7 @@
 // against the independent oracle (ARCHITECTURE.md §11), plus snaps, reduced
 // motion, lifecycle, byte-exact restore and read discipline (plan T4.3).
 
-import { ani, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
     type TimingFunction,
@@ -3992,7 +3992,7 @@ function errorCode(fn: () => void): string {
     try {
         fn()
     } catch (error) {
-        return isAniError(error) ? error.code : String(error)
+        return error instanceof AniError ? error.code : String(error)
     }
     return 'no error'
 }

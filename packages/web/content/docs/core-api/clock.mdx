@@ -5,7 +5,7 @@ description: The frame loop that moves values. One is shared by the page. Make y
 
 A **clock** runs one frame loop, the page's `requestAnimationFrame` unless you give it other frames, and tells everything on it how much time has passed. A [value](/en/docs/core-api/value) is on it while it moves, and leaves when it rests. The loop stops when nobody is left.
 
-Values use one clock for the whole page, `ani.clock`, unless you give them another. It is also exported as `defaultClock`.
+Values use one clock for the whole page, `defaultClock`, unless you give them another.
 
 ### Example
 
@@ -101,11 +101,11 @@ Change `lagThreshold` and `maxDeltaTime` of any clock later, the shared one too,
 A callback that throws stops neither the others nor the next frame. Its error goes to `onError`, or is reported as an uncaught one. After **three frames in a row** that throw, the callback is taken off the clock, and one more error says so, with the code `ANI_SUBSCRIBER_QUARANTINED` and the last error as its `cause`.
 
 ```ts
-import { createClock, isAniError } from "@freestylejs/ani-core";
+import { createClock, AniError } from "@freestylejs/ani-core";
 
 createClock({
   onError(error) {
-    if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if ((error instanceof AniError) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn("taken off the clock:", error.cause);
     }
   },

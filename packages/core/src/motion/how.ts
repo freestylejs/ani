@@ -10,6 +10,7 @@ import {
 import { MAX_DURATION, MIN_DURATION } from '~/physics/spring'
 import { BezierTimingFunction } from '~/timing/bezier'
 import { DURATION, fail, report, shown } from './fault'
+import type { Tolerance } from './types'
 
 declare const __ANI_DEV__: boolean
 
@@ -51,7 +52,7 @@ export interface Transition {
         from: number,
         to: number,
         velocity?: number,
-        tolerance?: { readonly position?: number; readonly speed?: number }
+        tolerance?: Tolerance
     ): number
 }
 
@@ -134,7 +135,7 @@ export class How {
         from: number,
         to: number,
         velocity = 0,
-        tolerance?: { readonly position?: number; readonly speed?: number }
+        tolerance?: Tolerance
     ): number {
         const { spring } = this
         if (spring === null) return this.duration

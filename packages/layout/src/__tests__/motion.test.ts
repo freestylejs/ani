@@ -1,4 +1,4 @@
-import { isAniError } from '@freestylejs/ani-core'
+import { AniError } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
     TimingFunction,
@@ -36,7 +36,7 @@ function code(fn: () => unknown): string | null {
         fn()
         return null
     } catch (error) {
-        return isAniError(error) ? error.code : 'not an AniError'
+        return error instanceof AniError ? error.code : 'not an AniError'
     }
 }
 
@@ -114,7 +114,7 @@ describe('motion: numeric options follow the error-class rule', () => {
             fn()
             return null
         } catch (error) {
-            return `${(error as Error).constructor.name} ${isAniError(error) ? error.code : ''}`
+            return `${(error as Error).constructor.name} ${error instanceof AniError ? error.code : ''}`
         }
     }
     const R = 'RangeError ANI_INVALID_OPTIONS'

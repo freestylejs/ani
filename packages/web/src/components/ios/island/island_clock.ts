@@ -1,8 +1,4 @@
-import type {
-    Animatable,
-    AnimationClockInterface,
-    Clock,
-} from '@freestylejs/ani-core'
+import type { Animatable, Clock, ClockLike } from '@freestylejs/ani-core'
 
 interface Alarm {
     readonly id: number
@@ -19,7 +15,7 @@ interface Alarm {
  * 216 ms after the touch, whatever the display's rate. It asks for frames only
  * while something moves on it or an alarm is set.
  */
-export class IslandClock implements AnimationClockInterface, Animatable {
+export class IslandClock implements ClockLike, Animatable {
     /** What moves on it, and since when, where that is after the last frame. */
     private readonly members = new Map<Animatable, number | null>()
     /** What moved in this frame: it draws, though it may have come to rest. */

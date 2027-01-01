@@ -1,5 +1,5 @@
 export type { Codec, CodecValue } from './codec'
-export { color, colorIn } from './color'
-export { length } from './length'
+export { colorIn } from './color'
+export { lengthIn } from './length'
 export { record } from './record'
 export { template } from './template'

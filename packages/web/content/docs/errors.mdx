@@ -23,8 +23,7 @@ try {
 
 | Member | Description |
 | :--- | :--- |
-| `error instanceof AniError` | `true` for every error of Ani. |
-| `isAniError(value)` | The same as a type guard, for a value of any type. |
+| `error instanceof AniError` | `true` for every error of the core, layout and framework packages, from any copy of Ani on the page, and a type guard for a value of any type. Gesture errors are their own (see below). |
 | `error.code` | One of the codes below. Switch on it, never on the message. |
 | `error.docs` | The link to its section. |
 
@@ -119,11 +118,11 @@ Something of your own on a clock, such as an [engine](/en/docs/core-api/channels
 It goes to the `onError` of the clock, or is an uncaught error without one. Correct the error in `cause`.
 
 ```ts
-import { createClock, isAniError } from "@freestylejs/ani-core";
+import { createClock, AniError } from "@freestylejs/ani-core";
 
 const clock = createClock({
   onError: (error) => {
-    if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if ((error instanceof AniError) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn(error.cause);
     }
   },

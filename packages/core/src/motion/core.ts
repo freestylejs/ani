@@ -10,7 +10,7 @@ import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
 import {
     type Animatable,
-    type AnimationClockInterface,
+    type ClockLike,
     defaultClock,
     isTimedClock,
     type TimedClock,
@@ -93,7 +93,7 @@ export interface CoreOptions {
     readonly reducedMotion?: ReducedMotion | undefined
     readonly tolerance?: unknown
     readonly clock?:
-        | (AnimationClockInterface & { readonly reducedMotion?: boolean })
+        | (ClockLike & { readonly reducedMotion?: boolean })
         | undefined
 }
 
@@ -210,7 +210,7 @@ export class Core {
     initial: unknown
     /** One set of keys, not a list. */
     readonly one: boolean
-    readonly clock: AnimationClockInterface & {
+    readonly clock: ClockLike & {
         readonly reducedMotion?: boolean
     }
     /** The way of a motion that names none. */

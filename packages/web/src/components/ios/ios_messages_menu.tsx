@@ -1,6 +1,6 @@
 'use client'
 
-import { type AniValue, ani } from '@freestylejs/ani-core'
+import { type AniValue, ani, defaultClock } from '@freestylejs/ani-core'
 import { useAni } from '@freestylejs/ani-react'
 import {
     type CancelReason,
@@ -613,7 +613,7 @@ export function IosMessagesMenu({
         if (!live) return
         live.wrapper?.setAttribute('data-pressing', '')
         // reduced motion: no scale change at all, the tint is the response
-        if ((clock ?? ani.clock).reducedMotion) return
+        if ((clock ?? defaultClock).reducedMotion) return
         const pressed = scales.current.get(live.id)
         if (pressed && !pressed.disposed) pressed.to({ scale: PRESS_SCALE })
     }

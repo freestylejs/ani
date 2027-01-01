@@ -15,7 +15,7 @@ interface RotationEvent extends GestureEvent { readonly rotation: number; readon
 interface RotationOptions extends RecognizerOptions<RotationEvent> { slop?: number; }
 type Said<T> = T | Accessor<T>;
 type Tap = Tap$1;
-interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 function useLongPress(options?: Said<LongPressOptions> | undefined): LongPress
 function usePan(options?: Said<PanOptions> | undefined): Pan
 function usePinch(options?: Said<PinchOptions> | undefined): Pinch

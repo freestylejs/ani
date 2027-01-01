@@ -24,7 +24,7 @@ enter.duration; // 0.4, known before it plays
 enter.play();
 ```
 
-`card.to(motion)` is `card.timeline(motion).play()`. Use `timeline` where something else decides when it plays, or how far.
+`card.to(motion)` plays `card.timeline(motion)` at once, and the same goal again while it is on its way gives back the timeline that plays it, where `play()` starts another. Use `timeline` where something else decides when it plays, or how far.
 
 ### Play, hold, seek
 
