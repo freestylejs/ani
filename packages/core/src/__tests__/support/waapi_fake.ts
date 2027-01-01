@@ -205,6 +205,8 @@ export class WaapiFake {
     readonly animations: FakeAnimation[] = []
     /** Wall time each `performance.now()` read costs, ms (0: reads are free). */
     readCost = 0
+    /** Whether its effects say they are the browser's own, which an effect may be copied from (set before `install`). */
+    copies = false
     /** Every frame callback ever requested, cancelled ones included. */
     readonly requested: FrameRequestCallback[] = []
     readonly #frames = new Map<number, FrameRequestCallback>()
@@ -212,14 +214,35 @@ export class WaapiFake {
 
     install(): void {
         FakeAnimation.env = this
+        const copies = this.copies
         class KeyframeEffectFake implements FakeEffect {
+            target: unknown
             readonly keyframes: Keyframe[] | null
+            options: KeyframeEffectOptions
+            /** The browser's own, where the fake says it copies: an effect may be made of another. */
+            static toString(): string {
+                return copies ? 'function KeyframeEffect() { [native code] }' : 'class KeyframeEffectFake'
+            }
             constructor(
-                readonly target: unknown,
-                keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
-                readonly options: KeyframeEffectOptions
+                target: unknown,
+                keyframes?: Keyframe[] | PropertyIndexedKeyframes | null,
+                options?: KeyframeEffectOptions
             ) {
-                this.keyframes = toKeyframeList(keyframes)
+                if (target instanceof KeyframeEffectFake) {
+                    this.target = target.target
+                    this.keyframes = target.keyframes
+                    this.options = { ...target.options }
+                    return
+                }
+                this.target = target
+                this.keyframes = toKeyframeList(keyframes ?? null)
+                this.options = options ?? {}
+            }
+            getTiming(): EffectTiming {
+                return { delay: 0, ...this.options } as EffectTiming
+            }
+            updateTiming(timing: OptionalEffectTiming): void {
+                this.options = { ...this.options, ...timing }
             }
         }
         vi.stubGlobal('KeyframeEffect', KeyframeEffectFake)

@@ -167,8 +167,10 @@ function flush(): void {
 }
 
 /** A page whose time passes when it is told to. */
-export function host() {
+export function host({ copies = false } = {}) {
     const waapi = new WaapiFake()
+    // its effects are the browser's own: one may be made of another
+    waapi.copies = copies
     waapi.install()
     const alarms: Browser['alarms'] = []
     const page: Browser = { waapi, alarms, hidden: false }

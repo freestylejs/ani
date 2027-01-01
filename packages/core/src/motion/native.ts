@@ -362,11 +362,15 @@ function drawsLinear(): boolean {
     return linear.is
 }
 
-let copies: boolean | null = null
-/** Whether the browser's own effects are there to be copied: a stand-in may not know how. */
-const canCopy = (): boolean => {
-    copies ??= String(KeyframeEffect).includes('[native code]')
-    return copies
+/** Whether the browser's own effects are there to be copied, as the page's `KeyframeEffect` said last: a stand-in may not know how. */
+let copies: { readonly of: unknown; readonly is: boolean } | null = null
+function canCopy(): boolean {
+    if (copies?.of !== KeyframeEffect)
+        copies = {
+            of: KeyframeEffect,
+            is: String(KeyframeEffect).includes('[native code]'),
+        }
+    return copies.is
 }
 
 /**
@@ -518,9 +522,9 @@ function layersOf(
 }
 
 /**
- * The animations of an element. The first effect of a part's keyframes is
- * read from them; the next are copies of it, which take its keyframes as they
- * were read, and their own time.
+ * The animations of an element. A copy of an effect takes its keyframes as
+ * they were read, and is given its own delay: every part that plays the same
+ * keyframes, later than another or not, has them read once.
  */
 function animate(element: Element, part: Part, worn: boolean): Animation[] {
     const { read, timing, bare } = part
@@ -532,17 +536,19 @@ function animate(element: Element, part: Part, worn: boolean): Animation[] {
     const { templates } = read
     return layers.map((frames, i) => {
         let effect: KeyframeEffect
-        const template = templates[i]
-        if (own || template === undefined || !canCopy()) {
-            effect = new KeyframeEffect(element, readable(frames), timing)
-            if (!own) templates[i] = effect
-        } else {
+        if (!own && canCopy()) {
+            // of no element: the one it is made for may go
+            const template = (templates[i] ??= new KeyframeEffect(
+                null,
+                readable(frames),
+                timing
+            ))
             effect = new KeyframeEffect(template)
             effect.target = element
             const delay = timing.delay ?? 0
             if (template.getTiming().delay !== delay)
                 effect.updateTiming({ delay })
-        }
+        } else effect = new KeyframeEffect(element, readable(frames), timing)
         return new Animation(effect, document.timeline)
     })
 }
@@ -555,7 +561,8 @@ let waiting: BrowserStage[] | null = null
 let before: (() => void) | null = null
 
 function frame(time: number): void {
-    const stages = waiting!
+    const stages = waiting
+    if (stages === null) return
     waiting = null
     // taken first: what runs may ask for the frame after this one
     const run = before
@@ -569,10 +576,14 @@ function frame(time: number): void {
     for (const stage of stages) stage.frame(time)
 }
 
+/** What the frame was asked of: a page given another since asks it again. */
+let askedOf: typeof requestAnimationFrame | null = null
+
 /** Has the next frame ask for the stages that wait. */
 function ask(): BrowserStage[] {
-    if (waiting === null) {
-        waiting = []
+    if (waiting === null || askedOf !== requestAnimationFrame) {
+        waiting ??= []
+        askedOf = requestAnimationFrame
         requestAnimationFrame(frame)
     }
     return waiting
@@ -598,6 +609,8 @@ export class BrowserStage implements Stage {
     readonly core: Core
     /** Whether its elements wear what does not move, so that only what does is animated. */
     protected readonly worn: boolean = false
+    /** Whether one sent somewhere again and again is drawn by hand too, not only one put in place. */
+    protected readonly rushed: boolean = true
     /** When its time 0 was, in ms of the page; `null` until the browser says. */
     private zero: number | null = null
     /** Its time when it was last asked, in seconds. */
@@ -618,6 +631,8 @@ export class BrowserStage implements Stage {
     private readonly pieces = new Map<Item, number>()
     /** When a hand last put a value of an item in place, in ms of the page. */
     private readonly hands = new Map<Item, number>()
+    /** When each item was last sent somewhere, in ms of the page, where that may be a hand (`rushed`). */
+    private readonly sends = new Map<Item, number>()
     /** Items a hand took (`follow`) that no frame has drawn yet: the next one draws them by hand. */
     private readonly taken = new Set<Item>()
     /** Animations it cancelled, which nothing may start again. */
@@ -794,10 +809,10 @@ export class BrowserStage implements Stage {
     }
 
     /**
-     * Whether a hand has an item. What it moves would be worked out anew for
-     * every frame it touches, and never be a frame old: it is drawn as the
-     * clock would, and the browser has it back once the hand rests, or as soon
-     * as the item is sent somewhere.
+     * Whether a hand has an item: one put in place, or sent somewhere (where
+     * `rushed`), again sooner than `REST` after the last time. What it moves would be worked out
+     * anew for every frame it touches, and never be a frame old: it is drawn as
+     * the clock would, and the browser has it back once the hand rests.
      */
     private inHand(item: Item, time: number): boolean {
         const { hands } = this
@@ -811,12 +826,14 @@ export class BrowserStage implements Stage {
         }
         const last = hands.get(item)
         if (item.changed) {
-            if (item.changed < 2 || item.moving === 0) {
+            if (item.moving === 0 || (item.changed < 2 && !this.rushes(item, time))) {
                 hands.delete(item)
                 return false
             }
             hands.set(item, time)
-            if (last === undefined || time - last > REST) return false
+            // sent somewhere again so soon: a hand, from this frame on
+            if (item.changed === 2 && (last === undefined || time - last > REST))
+                return false
             this.leave(item)
             item.changed = 0
         } else {
@@ -834,6 +851,15 @@ export class BrowserStage implements Stage {
 
     take(item: Item): void {
         this.taken.add(item)
+    }
+
+    /** Whether an item sent somewhere now was sent somewhere sooner than `REST` before, where that is a hand. */
+    private rushes(item: Item, time: number): boolean {
+        if (!this.rushed) return false
+        const { sends } = this
+        const last = sends.get(item)
+        sends.set(item, time)
+        return last !== undefined && time - last <= REST
     }
 
     /**
@@ -860,7 +886,11 @@ export class BrowserStage implements Stage {
         if (this.taken.has(item)) return item.changed === 2
         const last = this.hands.get(item)
         if (last === undefined || time - last > REST) return false
-        return item.changed ? item.changed === 2 : item.drawn === null
+        if (item.changed === 1) {
+            const sent = this.sends.get(item)
+            return this.rushed && sent !== undefined && time - sent <= REST
+        }
+        return item.changed === 2 || item.drawn === null
     }
 
     /** The first frame, where a hand draws: what was baked starts at `time - held`, said at once. */
@@ -954,7 +984,10 @@ export class BrowserStage implements Stage {
         this.taken.delete(item)
         item.changed = item.moving > 0 ? 1 : 0
         this.pieces.delete(item)
-        if (item.moving === 0) this.hands.delete(item)
+        if (item.moving === 0) {
+            this.hands.delete(item)
+            this.sends.delete(item)
+        }
         const { drawn } = item
         if (drawn === null) return
         item.drawn = null

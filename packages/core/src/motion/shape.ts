@@ -375,13 +375,12 @@ export class Item {
     }
 
     /**
-     * Its values for a render function to read: the snapshot where there is
-     * one, else an object of the render's own, which nobody else reads and so
-     * need not be frozen (freezing one every frame costs).
+     * Its values for a render function to read: an object of the render's
+     * own, which nobody else reads and so need not be frozen (freezing one
+     * every frame costs).
      */
     get drawable(): Values {
         const from = this.lead ?? this
-        if (from.snapshot !== null) return from.snapshot
         const { template } = from.shape
         return template === null
             ? from.record((slot) => from.block[slot]!, false, false)

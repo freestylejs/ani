@@ -16,15 +16,11 @@ type Values = {
 }
 const START: Values = { translateX: 0, translateY: 0, scale: 1, opacity: 0 }
 const KEYS = ['translateX', 'translateY', 'scale', 'opacity'] as const
-/**
- * What a keyframe is held to, and a little for the text it is written as. A
- * lane the value has at rest already (within `REST`, 0.001 of its unit) goes
- * on with the spring to the end of the curve: a scale may be that far.
- */
+/** What a keyframe is held to, and a little for the text it is written as. */
 const DRAWN: Values = {
     translateX: 0.101,
     translateY: 0.101,
-    scale: 0.00101,
+    scale: 0.000101,
     opacity: 0.00101,
 }
 const BOUNCES = [0, 0.2, 0.5, 0.8, -0.3]
@@ -58,7 +54,8 @@ const taken = (values: Values, key: keyof Values): number =>
 
 describe('a launch as one curve of the browser', () => {
     it('is drawn as the frame clock draws it', () => {
-        for (let seed = 1; seed <= 60; seed++) {
+        let curves = 0
+        for (let seed = 1; seed <= 120; seed++) {
             withLinear()
             const next = random(seed)
             const page = host()
@@ -67,15 +64,21 @@ describe('a launch as one curve of the browser', () => {
             const native = ani.value(START, { engine: page.engine })
             const frames = ani.value(START, { clock: b.clock })
             native.bind(element)
-            const goal = (): Values => ({
-                translateX: Math.round((next() - 0.3) * 600_000) / 1000,
-                translateY: Math.round(next() * 200_000) / 1000,
-                scale: 0.5 + Math.round(next() * 1500) / 1000,
-                opacity: Math.round(next() * 1000) / 1000,
-            })
+            // all of them, or one alone: a scale or an opacity that goes furthest
+            const alone = KEYS[Math.floor(next() * 5)]
+            const goal = (): Values => {
+                const all: Values = {
+                    translateX: Math.round((next() - 0.3) * 600_000) / 1000,
+                    translateY: Math.round(next() * 200_000) / 1000,
+                    scale: 0.5 + Math.round(next() * 1500) / 1000,
+                    opacity: Math.round(next() * 1000) / 1000,
+                }
+                return alone === undefined ? all : { ...START, [alone]: all[alone] }
+            }
             const how = () =>
                 ani.spring({
-                    duration: 0.15 + Math.round(next() * 800) / 1000,
+                    // slow ones too
+                    duration: 0.15 + Math.round(next() * 2800) / 1000,
                     bounce: BOUNCES[Math.floor(next() * BOUNCES.length)]!,
                 })
             const to = goal()
@@ -83,8 +86,9 @@ describe('a launch as one curve of the browser', () => {
             native.to(to, way)
             frames.to(to, way)
             live(element)
-            expect(element.runs[0]!.frames.length).toBe(2)
-            for (let i = 0; i < 1500; i++) {
+            // one of many swings is fitted: the curve would take too many points
+            if (String(element.runs[0]!.frames[0]!.easing).startsWith('linear(')) curves++
+            for (let i = 0; i < 3000; i++) {
                 page.pass(10.013)
                 b.run(0.010013, 10.013)
                 const seen = shown(element)
@@ -99,6 +103,7 @@ describe('a launch as one curve of the browser', () => {
             native.dispose()
             expect(live(element)).toBe(0)
         }
+        expect(curves).toBeGreaterThan(100)
     })
 
     it('is two keyframes, and its easing is every launch alike', () => {
@@ -111,14 +116,8 @@ describe('a launch as one curve of the browser', () => {
         const two = ani.value(START, { engine: page.engine })
         one.bind(a)
         two.bind(c)
-        one.to(
-            { translateX: 120, translateY: 30, scale: 1.2, opacity: 0.8 },
-            way
-        )
-        two.to(
-            { translateX: 110, translateY: 70, scale: 1.2, opacity: 0.6 },
-            way
-        )
+        one.to({ translateX: 120, translateY: 30, opacity: 0.8 }, way)
+        two.to({ translateX: 110, translateY: 70, opacity: 0.6 }, way)
         live(a)
         const [first] = a.runs
         const [second] = c.runs
@@ -130,8 +129,27 @@ describe('a launch as one curve of the browser', () => {
             offset: 1,
             easing: 'linear',
             opacity: 0.8,
-            transform: 'translateX(120px) translateY(30px) scale(1.2)',
+            transform: 'translateX(120px) translateY(30px) scale(1)',
         })
+    })
+
+    it('puts a scale at rest where the value does, and goes on from there', () => {
+        withLinear()
+        const page = host()
+        const element = box()
+        const value = ani.value(START, { engine: page.engine })
+        value.bind(element)
+        value.to(
+            { translateX: 300, scale: 1.2 },
+            ani.spring({ duration: 3, bounce: 0 })
+        )
+        live(element)
+        const { frames } = element.runs[0]!
+        // a cut: the curve to there, the scale at rest at once, the rest of the curve, at rest
+        is(frames.length, 4)
+        is(frames[1]!.offset, frames[2]!.offset)
+        expect(frames[2]!.easing).toMatch(/^linear\(/)
+        expect(String(frames[2]!.transform)).toMatch(/scale\(1\.2\)$/)
     })
 
     it('ends where it comes to rest as it did before', () => {

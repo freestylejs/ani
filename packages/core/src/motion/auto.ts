@@ -157,6 +157,8 @@ function hasTransition(element: Element, names: readonly string[]): boolean {
 
 class AutoStage extends BrowserStage {
     protected override readonly worn = true
+    // one sent somewhere again and again goes to the clock (`isCalm`)
+    protected override readonly rushed = false
 
     /** Read before anything of this frame is written. */
     override fits(): boolean {
