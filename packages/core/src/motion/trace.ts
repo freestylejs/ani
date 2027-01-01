@@ -334,16 +334,16 @@ export function launchOf(item: Item, length: number): Launch | null {
         let before = -1
         for (const cut of cuts) {
             const q = curve.shown(cut)
-            frames.push(frameOf(shape, q, 'linear', placed(q, before)))
-            frames.push(frameOf(shape, q, 'linear', placed(q, cut)))
+            put(frames, frameOf(shape, q, 'linear', placed(q, before)))
+            put(frames, frameOf(shape, q, 'linear', placed(q, cut)))
             before = cut
         }
         if (short) {
             const q = curve.shown(until)
-            frames.push(frameOf(shape, q, 'linear', placed(q, before)))
-            frames.push({ ...landed, offset: q })
+            put(frames, frameOf(shape, q, 'linear', placed(q, before)))
+            put(frames, { ...landed, offset: q })
         }
-        frames.push(landed)
+        put(frames, landed)
         return { frames, easing: curve.easing, length: curve.until, until }
     }
     // one that bounces: cut in time, each part of the way on its own piece of
@@ -386,8 +386,8 @@ export function launchOf(item: Item, length: number): Launch | null {
         if (bridged && k === 1) {
             // the line: each on the curve at both ends
             const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
-            frames.push(frameOf(shape, from / until, 'linear', placed(p, from)))
-            frames.push(frameOf(shape, to / until, 'linear', placed(q, from)))
+            put(frames, frameOf(shape, from / until, 'linear', placed(p, from)))
+            put(frames, frameOf(shape, to / until, 'linear', placed(q, from)))
             from = to
             p = q
             continue
@@ -439,13 +439,37 @@ export function launchOf(item: Item, length: number): Launch | null {
                     outsideOf(bounds, end[i]!, i))
             )
                 return null
-        frames.push(frameOf(shape, from / until, easing, first))
-        frames.push(frameOf(shape, to / until, 'linear', end))
+        put(frames, frameOf(shape, from / until, easing, first))
+        put(frames, frameOf(shape, to / until, 'linear', end))
         from = to
         p = q
     }
-    frames.push(landed)
+    put(frames, landed)
     return { frames, easing: null, length: until, until }
+}
+
+/**
+ * Puts a keyframe after the others. One at the same offset as the last, with
+ * the same values, takes its place: that one would draw nothing.
+ */
+function put(frames: Keyframe[], frame: Keyframe): void {
+    const last = frames[frames.length - 1]
+    if (
+        last !== undefined &&
+        last.offset === frame.offset &&
+        sameValues(last, frame)
+    )
+        frames.pop()
+    frames.push(frame)
+}
+
+function sameValues(a: Keyframe, b: Keyframe): boolean {
+    for (const name in a)
+        if (name !== 'offset' && name !== 'easing' && a[name] !== b[name])
+            return false
+    for (const name in b)
+        if (name !== 'offset' && name !== 'easing' && !(name in a)) return false
+    return true
 }
 
 /**
