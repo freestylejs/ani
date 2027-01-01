@@ -7,6 +7,9 @@ import { ani, type Engine } from '@freestylejs/ani-core'
 import {
     animate as motionAnimate,
     stagger as motionStagger,
+    motionValue,
+    springValue,
+    styleEffect,
 } from '../../packages/web/node_modules/motion'
 
 export type EngineName = 'frames' | 'auto' | 'browser' | 'motion'
@@ -39,7 +42,36 @@ const motionGoal = (goal: {
 function motionScene(boxes: readonly HTMLElement[]) {
     let left = 0
     let stops: (() => void)[] = []
+    /** Motion's own way to follow: a spring value per key that chases its source, drawn by `styleEffect`. */
+    let followers:
+        | Record<string, ReturnType<typeof motionValue<number>>>[]
+        | null = null
     return {
+        follow(goalOf: (i: number) => Parameters<typeof motionGoal>[0]) {
+            if (followers === null) {
+                followers = boxes.map((box) => {
+                    const sources = {
+                        x: motionValue(0),
+                        y: motionValue(0),
+                        scale: motionValue(1),
+                        opacity: motionValue(0),
+                    }
+                    const springs = Object.fromEntries(
+                        Object.entries(sources).map(([key, source]) => [
+                            key,
+                            springValue(source, MOTION_SPRING),
+                        ])
+                    )
+                    stops.push(styleEffect(box, springs))
+                    return sources
+                })
+            }
+            for (let i = 0; i < boxes.length; i++) {
+                const goal = motionGoal(goalOf(i))
+                const sources = followers[i]!
+                for (const key in goal) sources[key]!.set(goal[key]!)
+            }
+        },
         go(
             goalOf: (i: number) => Parameters<typeof motionGoal>[0],
             options: object
@@ -106,7 +138,7 @@ const frameWork = () =>
 
 interface Scene {
     go(turn: number): void
-    /** Goes there by `follow`, aimed again in place (Motion has none: it starts anew); rows have none. */
+    /** Goes there by `follow`, aimed again in place (Motion: a `springValue` per key); rows have none. */
     follow?(turn: number): void
     readonly over: boolean
     end(): void
@@ -131,7 +163,7 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
                 motion.go((i) => goalOf(i, turn), MOTION_SPRING)
             },
             follow(turn) {
-                motion.go((i) => goalOf(i, turn), MOTION_SPRING)
+                motion.follow((i) => goalOf(i, turn))
             },
             get over() {
                 return motion.over
