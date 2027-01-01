@@ -1,0 +1,132 @@
+/**
+ * A value sent somewhere again and again, as an input would, on `ani.browser`:
+ * drawn by hand as the frame clock would, with no animation for every call,
+ * and handed back to the browser once the calls rest.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ani } from '..'
+import { bench, box, drawn, host, is, live, near } from './kit'
+
+const withLinear = () =>
+    vi.stubGlobal('CSS', {
+        supports: (_: string, v: string) => v.startsWith('linear('),
+    })
+afterEach(() => vi.unstubAllGlobals())
+
+const way = () => ani.spring({ duration: 0.4, bounce: 0.2 })
+
+describe('a value sent somewhere again and again', () => {
+    it('is drawn by hand while it is, as the clock draws it, and ends as it did', () => {
+        withLinear()
+        const page = host(),
+            b = bench(),
+            e = box(),
+            v = ani.value({ translateX: 0 }, { engine: page.engine }),
+            twin = ani.value({ translateX: 0 }, { clock: b.clock })
+        v.bind(e)
+        let byHand = 0
+        for (let i = 1; i <= 30; i++) {
+            v.to({ translateX: i * 10 }, way())
+            twin.to({ translateX: i * 10 }, way())
+            page.pass(8)
+            b.run(0.008, 8)
+            if (live(e) === 0) byHand++
+            near(drawn(e, 'transform')[0]!, twin.value.translateX, 0.101)
+        }
+        // the first two are baked; from the third on, a hand
+        expect(byHand).toBeGreaterThanOrEqual(27)
+        const during = e.runs.length
+        expect(during).toBeLessThanOrEqual(3)
+        for (let i = 0; i < 300; i++) {
+            page.pass(8)
+            b.run(0.008, 8)
+            near(drawn(e, 'transform')[0]!, twin.value.translateX, 0.101)
+        }
+        // baked once more as the hand rests, and where it comes to rest, the same text
+        is(e.runs.length, during + 1)
+        is(live(e), 0)
+        is(e.style.transform, 'translateX(300px)')
+    })
+
+    it('twice alone is baked twice, and drawn by no hand', () => {
+        for (const gap of [16, 33, 48]) {
+            const page = host(),
+                e = box(),
+                v = ani.value({ translateX: 0 }, { engine: page.engine })
+            v.bind(e)
+            v.to({ translateX: 100 }, way())
+            page.pass(gap)
+            v.to({ translateX: 200 }, way())
+            for (let i = 0; i < 20; i++) {
+                page.pass(8)
+                is(live(e), 1)
+            }
+            is(e.runs.length, 2)
+        }
+    })
+
+    it('the same goal again and again is no hand', () => {
+        const page = host(),
+            e = box(),
+            v = ani.value({ translateX: 0 }, { engine: page.engine })
+        v.bind(e)
+        for (let i = 1; i <= 20; i++) {
+            v.to({ translateX: 100 }, way())
+            page.pass(8)
+            is(live(e), 1)
+        }
+        is(e.runs.length, 1)
+    })
+
+    it('rows that wait, sent again and again, are drawn as the clock draws them', () => {
+        withLinear()
+        const page = host(),
+            b = bench(),
+            rows = Array.from({ length: 5 }, () => box()),
+            list = ani.list(
+                { translateX: 0 },
+                { engine: page.engine, count: 5 }
+            ),
+            twin = ani.list({ translateX: 0 }, { clock: b.clock, count: 5 })
+        list.bind(rows)
+        for (let i = 1; i <= 400; i++) {
+            if (i <= 20) {
+                const goal = ani.stagger(
+                    { translateX: i * 10 },
+                    (k) => k * 0.05
+                )
+                list.to(goal, way())
+                twin.to(goal, way())
+            }
+            page.pass(8)
+            b.run(0.008, 8)
+            rows.forEach((row, k) =>
+                near(
+                    drawn(row, 'transform')[0]!,
+                    twin.value[k]!.translateX,
+                    0.101
+                )
+            )
+        }
+        for (const row of rows) {
+            is(live(row), 0)
+            is(row.style.transform, 'translateX(200px)')
+        }
+    })
+
+    it('leaves nothing behind when it is disposed of in a hand', () => {
+        const page = host(),
+            e = box(),
+            v = ani.value({ translateX: 0 }, { engine: page.engine })
+        v.bind(e)
+        for (let i = 1; i <= 5; i++) {
+            v.to({ translateX: i * 10 }, way())
+            page.pass(8)
+        }
+        is(live(e), 0)
+        v.dispose()
+        page.pass(500)
+        is(live(e), 0)
+        is(page.waiting, 0)
+    })
+})

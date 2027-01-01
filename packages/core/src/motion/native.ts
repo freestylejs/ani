@@ -67,8 +67,10 @@ interface Part {
 interface Read {
     /** One list for each animation it takes. */
     layers: Keyframe[][] | null
-    /** The first effect made of each, which the others copy. */
+    /** Of each, an effect of no element that the others copy, once a second part plays it. */
     readonly templates: KeyframeEffect[]
+    /** Of each, the one effect made so far, on its element: the second part makes the template of it. */
+    readonly firsts: (KeyframeEffect | undefined)[]
 }
 
 const recent: Baked[] = []
@@ -150,7 +152,7 @@ const passage = (
     timing: { duration: end, fill: 'both' },
     end,
     more,
-    read: { layers: null, templates: [] },
+    read: { layers: null, templates: [], firsts: [] },
 })
 
 function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
@@ -334,7 +336,7 @@ function passages(
                 iterations: Number.POSITIVE_INFINITY,
                 fill: from > EPSILON ? 'none' : 'backwards',
             },
-            read: { layers: null, templates: [] },
+            read: { layers: null, templates: [], firsts: [] },
             end: Number.POSITIVE_INFINITY,
             more: false,
         })
@@ -524,7 +526,8 @@ function layersOf(
 /**
  * The animations of an element. A copy of an effect takes its keyframes as
  * they were read, and is given its own delay: every part that plays the same
- * keyframes, later than another or not, has them read once.
+ * keyframes, later than another or not, has them read once. Keyframes that
+ * one part alone plays are one effect, on its element, as they always were.
  */
 function animate(element: Element, part: Part, worn: boolean): Animation[] {
     const { read, timing, bare } = part
@@ -533,22 +536,29 @@ function animate(element: Element, part: Part, worn: boolean): Animation[] {
     const layers = own
         ? layersOf(dressed(part.frames, bare, element), true, bare)
         : (read.layers ??= layersOf(part.frames, worn, bare))
-    const { templates } = read
+    const { templates, firsts } = read
     return layers.map((frames, i) => {
         let effect: KeyframeEffect
-        if (!own && canCopy()) {
-            // of no element: the one it is made for may go
-            const template = (templates[i] ??= new KeyframeEffect(
-                null,
-                readable(frames),
-                timing
-            ))
+        let template = templates[i]
+        if (own || !canCopy()) {
+            effect = new KeyframeEffect(element, readable(frames), timing)
+        } else if (template === undefined && firsts[i] === undefined) {
+            effect = new KeyframeEffect(element, readable(frames), timing)
+            firsts[i] = effect
+        } else {
+            if (template === undefined) {
+                // of no element: the one the first was made for may go
+                template = new KeyframeEffect(firsts[i]!)
+                template.target = null
+                templates[i] = template
+                firsts[i] = undefined
+            }
             effect = new KeyframeEffect(template)
             effect.target = element
             const delay = timing.delay ?? 0
             if (template.getTiming().delay !== delay)
                 effect.updateTiming({ delay })
-        } else effect = new KeyframeEffect(element, readable(frames), timing)
+        }
         return new Animation(effect, document.timeline)
     })
 }
@@ -576,7 +586,11 @@ function frame(time: number): void {
     for (const stage of stages) stage.frame(time)
 }
 
-/** What the frame was asked of: a page given another since asks it again. */
+/**
+ * What the frame was asked of: a page given another since asks it again. Both
+ * may then call back in one tick; the second draws only what the first asked
+ * for, at the same time, which moves nothing.
+ */
 let askedOf: typeof requestAnimationFrame | null = null
 
 /** Has the next frame ask for the stages that wait. */
@@ -633,6 +647,8 @@ export class BrowserStage implements Stage {
     private readonly hands = new Map<Item, number>()
     /** When each item was last sent somewhere, in ms of the page, where that may be a hand (`rushed`). */
     private readonly sends = new Map<Item, number>()
+    /** Items sent somewhere twice within `REST`: a third time so soon is a hand. */
+    private readonly streaks = new Set<Item>()
     /** Items a hand took (`follow`) that no frame has drawn yet: the next one draws them by hand. */
     private readonly taken = new Set<Item>()
     /** Animations it cancelled, which nothing may start again. */
@@ -826,13 +842,19 @@ export class BrowserStage implements Stage {
         }
         const last = hands.get(item)
         if (item.changed) {
-            if (item.moving === 0 || (item.changed < 2 && !this.rushes(item, time))) {
+            if (
+                item.moving === 0 ||
+                (item.changed < 2 && !this.rushes(item, time))
+            ) {
                 hands.delete(item)
                 return false
             }
             hands.set(item, time)
             // sent somewhere again so soon: a hand, from this frame on
-            if (item.changed === 2 && (last === undefined || time - last > REST))
+            if (
+                item.changed === 2 &&
+                (last === undefined || time - last > REST)
+            )
                 return false
             this.leave(item)
             item.changed = 0
@@ -853,12 +875,28 @@ export class BrowserStage implements Stage {
         this.taken.add(item)
     }
 
-    /** Whether an item sent somewhere now was sent somewhere sooner than `REST` before, where that is a hand. */
+    /**
+     * Whether an item sent somewhere now is one a hand sends, where that is a
+     * hand (`rushed`): the last two times were each sooner than `REST` after
+     * the one before. Twice alone is baked twice, as it was.
+     */
     private rushes(item: Item, time: number): boolean {
         if (!this.rushed) return false
-        const { sends } = this
-        const last = sends.get(item)
+        const { sends, streaks } = this
+        const soon = this.soon(item, time)
         sends.set(item, time)
+        if (!soon) {
+            streaks.delete(item)
+            return false
+        }
+        if (streaks.has(item)) return true
+        streaks.add(item)
+        return false
+    }
+
+    /** Whether it was sent somewhere sooner than `REST` before `time`. */
+    private soon(item: Item, time: number): boolean {
+        const last = this.sends.get(item)
         return last !== undefined && time - last <= REST
     }
 
@@ -884,12 +922,12 @@ export class BrowserStage implements Stage {
     private drawsByHand(item: Item, time: number): boolean {
         if (item.moving === 0) return false
         if (this.taken.has(item)) return item.changed === 2
+        if (item.changed === 1)
+            return (
+                this.rushed && this.streaks.has(item) && this.soon(item, time)
+            )
         const last = this.hands.get(item)
         if (last === undefined || time - last > REST) return false
-        if (item.changed === 1) {
-            const sent = this.sends.get(item)
-            return this.rushed && sent !== undefined && time - sent <= REST
-        }
         return item.changed === 2 || item.drawn === null
     }
 
@@ -987,6 +1025,7 @@ export class BrowserStage implements Stage {
         if (item.moving === 0) {
             this.hands.delete(item)
             this.sends.delete(item)
+            this.streaks.delete(item)
         }
         const { drawn } = item
         if (drawn === null) return

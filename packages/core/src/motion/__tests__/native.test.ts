@@ -841,23 +841,41 @@ describe('ani.browser', () => {
             const page = host({ copies })
             const b = bench()
             const rows = Array.from({ length: 6 }, () => box())
-            const list = ani.list({ translateX: 0, opacity: 0 }, { engine: page.engine, count: 6 })
-            const twin = ani.list({ translateX: 0, opacity: 0 }, { clock: b.clock, count: 6 })
+            const list = ani.list(
+                { translateX: 0, opacity: 0 },
+                { engine: page.engine, count: 6 }
+            )
+            const twin = ani.list(
+                { translateX: 0, opacity: 0 },
+                { clock: b.clock, count: 6 }
+            )
             list.bind(rows)
             // the first waits longest: the others play its keyframes sooner than it
-            const goal = ani.stagger({ translateX: 100, opacity: 1 }, (i) => (5 - i) * 0.04)
+            const goal = ani.stagger(
+                { translateX: 100, opacity: 1 },
+                (i) => (5 - i) * 0.04
+            )
             const way = ani.spring({ duration: 0.4, bounce: 0.3 })
             list.to(goal, way)
             twin.to(goal, way)
             live(rows[0]!)
             // read once: the rows' effects are copies of one
-            if (copies) expect(rows[4]!.runs[0]!.frames).toBe(rows[1]!.runs[0]!.frames)
+            if (copies)
+                expect(rows[4]!.runs[0]!.frames).toBe(rows[1]!.runs[0]!.frames)
             for (let i = 0; i < 80; i++) {
                 page.pass(10.013)
                 b.run(0.010013, 10.013)
                 rows.forEach((row, k) => {
-                    near(drawn(row, 'transform')[0]!, twin.value[k]!.translateX, 0.101)
-                    near(drawn(row, 'opacity')[0]!, Math.min(1, twin.value[k]!.opacity), 0.0011)
+                    near(
+                        drawn(row, 'transform')[0]!,
+                        twin.value[k]!.translateX,
+                        0.101
+                    )
+                    near(
+                        drawn(row, 'opacity')[0]!,
+                        Math.min(1, twin.value[k]!.opacity),
+                        0.0011
+                    )
                 })
             }
             list.dispose()

@@ -221,7 +221,9 @@ export class WaapiFake {
             options: KeyframeEffectOptions
             /** The browser's own, where the fake says it copies: an effect may be made of another. */
             static toString(): string {
-                return copies ? 'function KeyframeEffect() { [native code] }' : 'class KeyframeEffectFake'
+                return copies
+                    ? 'function KeyframeEffect() { [native code] }'
+                    : 'class KeyframeEffectFake'
             }
             constructor(
                 target: unknown,

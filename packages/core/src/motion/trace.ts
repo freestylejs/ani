@@ -88,7 +88,6 @@ function gridsOf(shape: Shape): readonly number[] {
     return (shape.grids = grids)
 }
 
-
 /**
  * When a lane's last leg, a spring, stays within `limit` of its goal, in its
  * own time: an integer, on its goal's. `Infinity` where that is not told.
@@ -303,6 +302,9 @@ export function launchOf(
         return { frames: [first, landed], until }
     }
     cuts.sort((a, b) => a - b)
+    // lanes that settle at once (a fade and a scale of one distance) cut once
+    for (let k = cuts.length - 1; k > 0; k--)
+        if (cuts[k]! - cuts[k - 1]! <= EPSILON) cuts.splice(k, 1)
     cuts.push(until)
     // where it ends short of the curve's end, it goes to rest at once from there
     const whole = until === curve.until
@@ -355,7 +357,7 @@ const CURVES = 16
 /** The most points a curve may have: past that the fitted curves are shorter. */
 const POINTS = 400
 /** How many easings of a curve's parts are kept. */
-const CUTS = 256
+const CUTS = 32
 
 /**
  * The curve of a launch from `s0` seconds into a spring's way, at `rate`

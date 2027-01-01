@@ -73,7 +73,9 @@ describe('a launch as one curve of the browser', () => {
                     scale: 0.5 + Math.round(next() * 1500) / 1000,
                     opacity: Math.round(next() * 1000) / 1000,
                 }
-                return alone === undefined ? all : { ...START, [alone]: all[alone] }
+                return alone === undefined
+                    ? all
+                    : { ...START, [alone]: all[alone] }
             }
             const how = () =>
                 ani.spring({
@@ -87,7 +89,10 @@ describe('a launch as one curve of the browser', () => {
             frames.to(to, way)
             live(element)
             // one of many swings is fitted: the curve would take too many points
-            if (String(element.runs[0]!.frames[0]!.easing).startsWith('linear(')) curves++
+            if (
+                String(element.runs[0]!.frames[0]!.easing).startsWith('linear(')
+            )
+                curves++
             for (let i = 0; i < 3000; i++) {
                 page.pass(10.013)
                 b.run(0.010013, 10.013)
@@ -150,6 +155,32 @@ describe('a launch as one curve of the browser', () => {
         is(frames[1]!.offset, frames[2]!.offset)
         expect(frames[2]!.easing).toMatch(/^linear\(/)
         expect(String(frames[2]!.transform)).toMatch(/scale\(1\.2\)$/)
+    })
+
+    it('cuts once where a fade and a scale come to rest at once', () => {
+        withLinear()
+        const page = host(),
+            b = bench(),
+            element = box(),
+            value = ani.value(START, { engine: page.engine }),
+            twin = ani.value(START, { clock: b.clock }),
+            goal = { translateX: 300, scale: 2, opacity: 1 },
+            how = ani.spring({ duration: 0.8, bounce: 0 })
+        value.bind(element)
+        value.to(goal, how)
+        twin.to(goal, how)
+        live(element)
+        const { frames } = element.runs[0]!
+        expect(frames.length).toBeLessThanOrEqual(5)
+        for (const frame of frames.slice(0, -1))
+            expect(frame.easing ?? 'linear').toMatch(/^linear/)
+        for (let i = 0; i < 200; i++) {
+            page.pass(10)
+            b.run(0.01)
+            const now = shown(element)
+            for (const key of KEYS)
+                near(now[key], taken(twin.value, key), DRAWN[key])
+        }
     })
 
     it('ends where it comes to rest as it did before', () => {
