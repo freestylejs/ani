@@ -210,11 +210,12 @@ export function framesOf(
  * the curve may still be further from there than that (its tolerance of rest
  * is half its limit or more) steps there at that very time, and so does every
  * lane where the item shows nothing new before the curve ends. It is one
- * animation, as long as the curve, so the compositor takes it. Where the
+ * animation, so the compositor takes it. Where the
  * curve never comes back, its progress tells the time: the effect is eased by
  * the curve, the same for every launch alike, and each step is a keyframe at
  * the progress the curve has then, so an element's own keyframes are short.
- * A curve that bounces is cut in time, each part of the way on its own piece.
+ * A curve that bounces is cut in time, each part of the way on its own piece,
+ * and ends where the item shows nothing new.
  *
  * `null` where it is not a launch, where a goal is one the browser would draw
  * as another (an opacity past 1), or where the curve would take too many
@@ -350,25 +351,29 @@ export function launchOf(item: Item, length: number): Launch | null {
     cuts.push(until)
     const whole = until === curve.until
     const frames: Keyframe[] = []
-    let values = starts
     let from = 0
     let p = 0
     for (let k = 0; k < cuts.length; k++) {
         const to = cuts[k]!
-        const last = k === cuts.length - 1
-        const q = last && whole ? 1 : curve.at(to)
-        const easing = curve.between(from, to, p, q)
-        if (easing === null) return null
-        frames.push(frameOf(shape, from / until, easing, values))
-        if (last && whole) break
-        // each on the curve there, but those at rest before
-        const end = placed(q, from)
+        const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
+        // a piece is told between the least and the most of its progress, so
+        // a piece that comes back near where it was is not told larger
+        const piece = curve.between(from, to, p, q)
+        if (piece === null) return null
+        const { easing, lo, hi } = piece
+        const first = placed(lo, from)
+        const end = placed(hi, from)
+        // told from ends it does not reach: a style the browser takes only so
+        // far (an opacity) is drawn by the fitted curves
         for (let i = 0; i < lanes.length; i++)
-            if (!lanes[i]!.moving) end[i] = values[i]!
+            if (
+                !freeOf(bounds, i) &&
+                (outsideOf(bounds, first[i]!, i) ||
+                    outsideOf(bounds, end[i]!, i))
+            )
+                return null
+        frames.push(frameOf(shape, from / until, easing, first))
         frames.push(frameOf(shape, to / until, 'linear', end))
-        if (last) break
-        // those the value puts at rest now go there at once
-        values = placed(q, to)
         from = to
         p = q
     }
@@ -401,7 +406,16 @@ interface Curve {
     /** Its progress at `t` seconds as the browser draws it: between its points. */
     shown(t: number): number
     /** The easing from `from` to `to`, whose progresses are `p` and `q`. */
-    between(from: number, to: number, p: number, q: number): string | null
+    between(
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): {
+        readonly easing: string
+        readonly lo: number
+        readonly hi: number
+    } | null
 }
 
 /** The curves of launches asked for, by spring and how near: a page has few. */
@@ -412,6 +426,8 @@ const CURVES = 16
 const POINTS = 400
 /** How many easings of a curve's parts are kept. */
 const CUTS = 32
+/** How much larger than the way between its ends a piece may be told. */
+const WIDER = 4
 
 /**
  * The curve of a launch from `s0` seconds into a spring's way, at `rate`
@@ -541,8 +557,49 @@ function makeCurve(
         out.push('1')
         return `linear(${out.join(', ')})`
     }
+    /**
+     * A piece of it from `from` to `to`, whose progresses are `p` and `q`:
+     * told between the least and the most progress it has on the way, so
+     * that no rounding is made larger, and starting and ending where it is.
+     */
+    const pieceOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): { easing: string; lo: number; hi: number } | null => {
+        let lo = Math.min(p, q)
+        let hi = Math.max(p, q)
+        for (let i = 0; i < times.length; i++) {
+            const t = times[i]!
+            if (t <= from || t >= to) continue
+            lo = Math.min(lo, values[i]!)
+            hi = Math.max(hi, values[i]!)
+        }
+        // between its ends, where it is no more than a few times larger
+        if (hi - lo <= WIDER * Math.abs(q - p)) {
+            lo = p
+            hi = q
+        }
+        const span = hi - lo
+        // a part that stands still is told as no part of its way
+        if (span === 0) return null
+        const out = [plain((p - lo) / span, digits)]
+        for (let i = 0; i < times.length; i++) {
+            const t = times[i]!
+            if (t <= from || t >= to) continue
+            out.push(
+                `${plain((values[i]! - lo) / span, digits)} ${plain(((t - from) / (to - from)) * 100, 4)}%`
+            )
+        }
+        out.push(plain((q - lo) / span, digits))
+        return { easing: `linear(${out.join(', ')})`, lo, hi }
+    }
     // launches of a page often go as far as another: their cuts are alike
-    const cut = new Map<string, string | null>()
+    const cut = new Map<
+        string,
+        { easing: string; lo: number; hi: number } | null
+    >()
     let monotone = true
     for (let i = 1; i < values.length; i++)
         // a flat would put a step where it starts, sooner than its time
@@ -569,13 +626,13 @@ function makeCurve(
             return b > a ? qa + ((qb - qa) * (t - a)) / (b - a) : qb
         },
         between(from, to, p, q) {
-            const key = `${from},${to},${q}`
-            let easing = cut.get(key)
-            if (easing !== undefined) return easing
-            easing = easingOf(from, to, p, q)
+            const key = `${from},${to},${p},${q}`
+            let piece = cut.get(key)
+            if (piece !== undefined) return piece
+            piece = pieceOf(from, to, p, q)
             if (cut.size >= CUTS) cut.clear()
-            cut.set(key, easing)
-            return easing
+            cut.set(key, piece)
+            return piece
         },
     }
 }

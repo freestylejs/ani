@@ -194,6 +194,8 @@ describe('a launch as one curve of the browser', () => {
                 { scale: 1.6 },
                 { opacity: 0.7 },
                 { translateX: 240, scale: 0.8 },
+                { scale: 1.6, opacity: 0.7 },
+                { opacity: 1 },
             ]) {
                 withLinear()
                 const page = host(),
@@ -212,9 +214,41 @@ describe('a launch as one curve of the browser', () => {
                     b.run(0.01)
                     const now = shown(element)
                     for (const key of KEYS)
-                        near(now[key], taken(twin.value, key), DRAWN[key])
+                        near(
+                            taken(now, key),
+                            taken(twin.value, key),
+                            DRAWN[key]
+                        )
                 }
             }
+    })
+
+    it('a piece of a bouncing curve that comes back near where it was is told no larger', () => {
+        withLinear()
+        const page = host(),
+            b = bench(),
+            element = box(),
+            value = ani.value(START, { engine: page.engine }),
+            twin = ani.value(START, { clock: b.clock }),
+            goal = {
+                translateX: 378.11,
+                translateY: 89.085,
+                scale: 1.163,
+                opacity: 0.939,
+            },
+            how = ani.spring({ duration: 0.57, bounce: 0.76 })
+        value.bind(element)
+        value.to(goal, how)
+        twin.to(goal, how)
+        live(element)
+        // nothing lands it: all it shows is its keyframes
+        for (let i = 0; i < 500; i++) {
+            page.block(10)
+            b.run(0.01)
+            const now = shown(element)
+            for (const key of KEYS)
+                near(taken(now, key), taken(twin.value, key), DRAWN[key])
+        }
     })
 
     it('ends where it comes to rest as it did before', () => {
