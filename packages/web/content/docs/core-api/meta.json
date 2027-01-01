@@ -3,6 +3,7 @@
     "pages": [
         "motion",
         "value",
+        "follow",
         "list",
         "timeline",
         "transition",
@@ -13,6 +14,8 @@
         "delay",
         "keyframes",
         "text",
+        "style",
+        "animate",
         "browser",
         "clock",
         "values",

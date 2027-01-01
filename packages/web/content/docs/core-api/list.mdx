@@ -27,7 +27,7 @@ cards.to(ani.stagger({ opacity: 1, translateY: 0 }, 0.03));
 -   **A function of the item:** `cards.to((index, count) => ({ translateX: index * 80 }))`. The `velocity` of `to` may be such a function too.
 -   **A [stagger](/en/docs/core-api/stagger):** each item a little after the one before. It may stand inside a sequence or a loop, and what follows waits for the last item.
 
-`cards.at(index)` is one item, with `to`, `timeline`, `scrub`, `set`, `value`, `velocity` and `target` of its own:
+`cards.at(index)` is one item, with `to`, `timeline`, `scrub`, `set`, [`follow`](/en/docs/core-api/follow), `value`, `velocity` and `target` of its own:
 
 ```ts
 import { ani } from "@freestylejs/ani-core";

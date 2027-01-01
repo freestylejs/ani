@@ -1,0 +1,82 @@
+---
+title: follow
+description: value.follow goes after a goal that is told again and again, like a pointer or a drag. Each call aims the value anew in place, at the speed it has, and makes no timeline.
+---
+
+`value.follow(goal, how?)` goes after `goal` from where the value is, at the speed it has. Each call while it is on its way aims it anew in place. It makes no [timeline](/en/docs/core-api/timeline), so a pointer that moves sixty times a second costs sixty aims and nothing more.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const dot = ani.value(
+  { translateX: 0, translateY: 0 },
+  { transition: ani.spring({ duration: 0.3, bounce: 0 }) }
+);
+const element = document.querySelector<HTMLElement>(".hero")!;
+dot.bind(element);
+
+window.addEventListener("pointermove", (event) => {
+  dot.follow({ translateX: event.clientX, translateY: event.clientY });
+});
+```
+
+### `to` or `follow`
+
+| | `to(goal)` | `follow(goal)` |
+| :--- | :--- | :--- |
+| Made | a timeline, which can be awaited, held and sought | nothing |
+| A new goal | a new timeline, which interrupts the last | the same chase, aimed anew |
+| Ways | any [transition](/en/docs/core-api/transition) | a spring, or `ani.instant` |
+| For | a goal told once: a press, a route, a state | a goal told again and again: a pointer, a drag, a scroll |
+
+Both start from where the value is and how fast it moves, so switching from one to the other never jumps.
+
+-   **A timeline that takes a key ends the chase of that key**, and a `follow` of a key takes it from a timeline that moves it. The timeline ends as `'interrupted'`.
+-   **`stop()` and `set()` end it** where the value is.
+-   **`settled()` waits for it**: it resolves once the chase has come to rest.
+-   **A curve is no way to follow.** A curve has an end that a goal told again would move; a spring goes after wherever the goal is now. Passing one throws [`ANI_INVALID_OPTIONS`](/en/docs/errors).
+
+### `ani.instant`
+
+`ani.instant` keeps up exactly: each call puts the value where the goal is, at once. It still knows how fast the goal moved, so what comes after it leaves with the speed of the hand.
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const card = ani.value({ translateX: 0 });
+const element = document.querySelector<HTMLElement>(".card")!;
+card.bind(element);
+
+let start = 0;
+element.addEventListener("pointerdown", (event) => {
+  start = event.clientX - card.value.translateX;
+  element.setPointerCapture(event.pointerId);
+});
+element.addEventListener("pointermove", (event) => {
+  if (!element.hasPointerCapture(event.pointerId)) return;
+  // under the finger, exactly
+  card.follow({ translateX: event.clientX - start }, ani.instant);
+});
+element.addEventListener("pointerup", () => {
+  // leaves with the speed of the finger, and springs back
+  card.to({ translateX: 0 });
+});
+```
+
+A hand that stood still before it let go has no speed left: the value leaves from rest.
+
+### Lists
+
+An item of a [list](/en/docs/core-api/list) follows by itself: `list.at(index).follow(goal, how?)`.
+
+### With the browser
+
+On a value that [the browser draws](/en/docs/core-api/browser), a value that `follow` aims again and again is drawn frame by frame meanwhile, since the browser cannot aim an animation that runs. Once the calls stop for 50 ms, the browser has what is left of the motion, from where it is, at the speed it has.
+
+### Related
+
+-   [value](/en/docs/core-api/value)
+-   [transition](/en/docs/core-api/transition)
+-   [Drag and hand-off](/en/docs/recipes/drag-and-handoff)
