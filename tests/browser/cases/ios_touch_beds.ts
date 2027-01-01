@@ -2407,10 +2407,15 @@ async function nativeMapsFlick(s: Sheet, driver: Driver) {
     const duration = effect.getComputedTiming().duration
     if (typeof duration !== 'number') throw new Error('missing numeric horizon')
     const spring = physics.spring({ duration: 0.5, bounce: 0 })
-    const horizon = spring.settleTime(from, velocity, {
-        position: 0.05,
-        speed: 0.05,
-    })
+    // the browser's animation ends where the sheet shows nothing new: within
+    // the 0.1 px a keyframe is held to for good, or at rest if that is sooner
+    const horizon = Math.min(
+        spring.settleTime(from, velocity, { position: 0.05, speed: 0.05 }),
+        spring.settleTime(from, velocity, {
+            position: 0.1 * (1 - 1e-6),
+            speed: Number.MAX_VALUE,
+        })
+    )
     near(duration, horizon * 1000, 1e-3, 'seeded physical horizon')
     const valueAt = (seconds: number) =>
         seconds >= horizon ? 0 : spring.at(Math.max(0, seconds), from, velocity)
