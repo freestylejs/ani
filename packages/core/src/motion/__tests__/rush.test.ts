@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ani } from '..'
-import { bench, box, drawn, host, is, live, near } from './kit'
+import { bench, box, curve, drawn, host, is, live, near } from './kit'
 
 const withLinear = () =>
     vi.stubGlobal('CSS', {
@@ -116,6 +116,30 @@ describe('a value sent somewhere again and again', () => {
             is(live(row), 0)
             is(row.style.transform, 'translateX(200px)')
         }
+    })
+
+    it('a piece of another item goes on while a hand draws one', () => {
+        const page = host(),
+            rows = [box(), box()],
+            list = ani.list(
+                { translateX: 0 },
+                { engine: page.engine, count: 2 }
+            )
+        list.bind(rows, ({ translateX }) => ({
+            transform: `translateX(${translateX}px)`,
+        }))
+        const slow = ani.spring({ duration: 40 })
+        for (let i = 0; i < 1600; i++) {
+            list.at(0).follow({ translateX: i }, slow)
+            if (i === 10)
+                list.at(1).to(
+                    { translateX: 1000 },
+                    curve({ duration: 30, ease: 'linear' })
+                )
+            page.pass(8)
+        }
+        near(drawn(rows[1]!, 'transform')[0]!, list.value[1]!.translateX, 0.101)
+        list.dispose()
     })
 
     it('leaves nothing behind when it is disposed of in a hand', () => {

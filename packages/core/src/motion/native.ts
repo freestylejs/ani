@@ -1000,8 +1000,12 @@ export class BrowserStage implements Stage {
      */
     private arm(soon = false): void {
         if (soon) {
-            if (this.alarmAt !== Number.POSITIVE_INFINITY) return
-            this.alarmAt = this.seen + REST / 1000
+            // no later than that: a piece of another goes on, and a page that
+            // is hidden lands what ends
+            const at = this.seen + REST / 1000
+            if (this.alarmAt <= at) return
+            clearTimeout(this.alarm)
+            this.alarmAt = at
             this.alarm = setTimeout(this.wake, REST)
             return
         }
