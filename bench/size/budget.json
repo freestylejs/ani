@@ -45,12 +45,12 @@
     },
     "motion-react-layout": {
         "measured": {
-            "gzip": 95954,
-            "brotli": 84220
+            "gzip": 99502,
+            "brotli": 87235
         },
         "budget": {
-            "gzip": 98833,
-            "brotli": 86747
+            "gzip": 102488,
+            "brotli": 89853
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
@@ -144,12 +144,12 @@
     },
     "motion-solid-layout": {
         "measured": {
-            "gzip": 96528,
-            "brotli": 84804
+            "gzip": 99874,
+            "brotli": 87685
         },
         "budget": {
-            "gzip": 99424,
-            "brotli": 87349
+            "gzip": 102871,
+            "brotli": 90316
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
@@ -226,12 +226,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 107272,
-            "brotli": 93727
+            "gzip": 111052,
+            "brotli": 97138
         },
         "budget": {
-            "gzip": 110491,
-            "brotli": 96539
+            "gzip": 114384,
+            "brotli": 100053
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     }

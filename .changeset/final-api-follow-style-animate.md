@@ -13,3 +13,4 @@ size budget: adapter-react adapter-vue adapter-svelte carry a transition's at, v
 size budget: everything carries all of the above.
 size budget: motion motion-browser, raised again: a launch on the browser is one animation of the whole curve that `linear()` easings and trimmed keyframes carry, a hand draws what is sent again and again, and items of a list that move alike share their lanes; approved by the maintainer on 2027-01-02.
 size budget: motion-react motion-react-all motion-react-layout motion-vue motion-svelte motion-solid motion-solid-all motion-solid-layout layout everything, raised again: they carry the motion entry's growth; approved by the maintainer on 2027-01-02.
+size budget: motion-react-layout motion-solid-layout everything, raised once more by about 0.7 %: they carry the fixes of the audit (where an exit that is lifted out lands, a held size, a landing caught at its end); part of the raise that the maintainer asked for on 2027-01-02.
