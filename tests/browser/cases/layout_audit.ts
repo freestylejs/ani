@@ -2,7 +2,8 @@
 // each as an application meets it: shared elements that fly from where they
 // were not, or do not fly; a participant the engine cannot follow; an exit
 // lifted out of the flow in every kind of containing block; the curve of a
-// view transition; and the click after a drag that ends outside its element.
+// view transition; the click after a drag that ends outside its element; and
+// a page that scrolls while elements are in flight, held or on their way home.
 import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { Pan } from '@freestylejs/ani-gesture'
@@ -25,6 +26,17 @@ import {
     type PresenceContextValue,
     popStyle,
 } from '../../../packages/binding/src/presence_binding'
+import {
+    CASES,
+    NAMES,
+    type Name,
+    PARENT,
+    play,
+    type Step,
+    steps,
+    TRANSITIONS,
+} from '../../../packages/layout/src/__tests__/scroll_run'
+import type { Box } from '../../../packages/layout/src/geometry'
 import { createContainer, expectClose, expectEqual } from './assert'
 import { silenceWarnings } from './layout_kit'
 
@@ -33,6 +45,7 @@ export const caseTimeouts: Record<string, number> = {
     LA9: 30_000,
     LA11: 30_000,
     LA13: 30_000,
+    LA20: 60_000,
 }
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
@@ -1206,4 +1219,83 @@ export async function LA19(): Promise<string> {
     fixed.dispose()
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${Object.keys(parents).length} parents`
+}
+
+/**
+ * Nothing jumps as the page, or a scroller, scrolls while elements are in
+ * flight, held or on their way home: the cases of the unit test
+ * (`scroll_run.ts`), and random runs, on real layout and real rects.
+ */
+export async function LA20(): Promise<string> {
+    const speeds = Object.values(TRANSITIONS)
+    const wrong: string[] = []
+    const middle = 500
+    let runs = 0
+    const run = (
+        what: string,
+        scroller: boolean,
+        played: readonly Step[],
+        speed: number
+    ) => {
+        const host = make(
+            `overflow-anchor: none; ${scroller ? 'position: fixed; inset: 0; overflow: auto;' : 'position: absolute; left: 0; top: 0;'}`
+        )
+        const page = make(
+            'position: relative; width: 1000px; height: 3000px;',
+            host
+        )
+        const root = document.documentElement
+        root.style.overflowAnchor = 'none'
+        const element = {} as Record<Name, HTMLElement>
+        for (const name of NAMES) {
+            const parent = PARENT[name]
+            element[name] = make(
+                'position: absolute;',
+                parent ? element[parent] : page
+            )
+        }
+        const rect = (one: HTMLElement): Box => {
+            const [x, y, w, h] = boxOf(one)
+            return { x: x!, y: y!, w: w!, h: h! }
+        }
+        const found = play(
+            {
+                element,
+                lay(layout, scrolled) {
+                    for (const name of NAMES) {
+                        const { x, y, w, h } = layout[name]
+                        const top = PARENT[name] ? y : y + middle
+                        Object.assign(element[name].style, {
+                            left: `${x}px`,
+                            top: `${top}px`,
+                            width: `${w}px`,
+                            height: `${h}px`,
+                        })
+                    }
+                    if (scroller) host.scrollTop = middle + scrolled
+                    else window.scrollTo(0, middle + scrolled)
+                },
+                rect,
+                // what the engines round a place to, a few times over
+                held: 0.1,
+            },
+            played,
+            speeds[speed % 3]!
+        )
+        if (found.length > 0) wrong.push(`${what}: ${found[0]}`)
+        runs += 1
+        root.style.overflowAnchor = ''
+        host.remove()
+        window.scrollTo(0, 0)
+    }
+    for (const scroller of [false, true]) {
+        const where = scroller ? 'a scroller' : 'the page'
+        for (const [name, played] of CASES)
+            for (const speed of speeds.keys())
+                run(`${where}, ${name}, ${speed}`, scroller, played, speed)
+        for (let seed = 0; seed < 150; seed++)
+            run(`${where}, seed ${seed}`, scroller, steps(seed), seed)
+    }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${runs} runs`
 }
