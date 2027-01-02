@@ -1,0 +1,37 @@
+name: Audit
+# A throwaway branch: runs the scripts in .audit, publishes nothing, uses no secret.
+on:
+  push:
+    branches: ['rehearsal/audit', 'rehearsal/judge']
+permissions:
+  contents: read
+env: { HUSKY: 0 }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { list: '${{ steps.l.outputs.list }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: echo "list=$(ls .audit/*.sh | xargs -n1 basename | sed 's/.sh$//' | jq -Rcs 'split("\n")|map(select(.!=""))')" >> "$GITHUB_OUTPUT"
+  run:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { script: '${{ fromJSON(needs.plan.outputs.list) }}' }
+    name: ${{ matrix.script }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Script
+        run: bash .audit/${{ matrix.script }}.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'out-${{ matrix.script }}', path: .audit/out, if-no-files-found: ignore }
