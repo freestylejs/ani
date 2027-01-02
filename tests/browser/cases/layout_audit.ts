@@ -895,7 +895,9 @@ export async function LA16(): Promise<string> {
     check('at once')
     await sleep(300)
     check('later')
-    expectClose(times()[2]!, was[2]!, 1, 'the one a rule holds')
+    const held = times()[2]!
+    if (Math.abs(held - was[2]!) > 1)
+        wrong.push(`one that is held: ${was[2]} to ${held}`)
     host.classList.remove('held')
     await sleep(200)
     if (times()[2]! < was[2]! + 50) wrong.push('the one held never runs again')
