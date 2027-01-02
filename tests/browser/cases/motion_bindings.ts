@@ -1,6 +1,6 @@
 // The bindings of the motion engine (core ARCHITECTURE.md §6.6) and layout on
 // it (layout ARCHITECTURE.md §7.7) in a real browser: every framework opens
-// the same card with both engines, and what the page shows is what the value
+// the same card with every engine, and what the page shows is what the value
 // says.
 import {
     type AniBrowserList,
@@ -182,39 +182,46 @@ const until = async (done: () => boolean, name: string): Promise<void> => {
     throw new Error(`${name}: it never came`)
 }
 
-/** Each framework opens a card with each engine, is stopped on the way, and closes it. */
-export async function MB1(): Promise<string> {
-    for (const [framework, make] of Object.entries(FRAMEWORKS))
-        for (const [by, engine] of [
-            ['auto', undefined],
-            ['frame', ani.frames],
-            ['browser', ani.browser],
-        ] as const) {
-            const name = `${framework}, ${by}`
-            const page = make(engine === undefined ? {} : { engine })
-            const { card, element } = page
-            await frames(2)
-            shows(element, closed, `${name}, closed`)
-            expectEqual(card.status, 'IDLE', `${name}: it does not move yet`)
-            await page.open(true)
-            await until(() => card.value.opacity > 0.4, name)
-            card.stop()
-            await frames(2)
-            shows(element, card.value, `${name}, on the way`)
-            await page.open(false)
-            await until(() => card.status === 'IDLE', name)
-            await frames(2)
-            shows(element, closed, `${name}, closed again`)
-            expectEqual(
-                element.getAnimations().length,
-                0,
-                `${name}: nothing is left`
-            )
-            page.unmount()
-            expectEqual(element.isConnected, false, `${name}: gone`)
-        }
-    return Object.keys(FRAMEWORKS).join(', ')
+/** Opens a card with each engine, stops it on the way, and closes it. */
+async function opensAndCloses(framework: string): Promise<string> {
+    const make = FRAMEWORKS[framework]!
+    const engines = [
+        ['auto', undefined],
+        ['frame', ani.frames],
+        ['browser', ani.browser],
+    ] as const
+    for (const [by, engine] of engines) {
+        const name = `${framework}, ${by}`
+        const page = make(engine === undefined ? {} : { engine })
+        const { card, element } = page
+        await frames(2)
+        shows(element, closed, `${name}, closed`)
+        expectEqual(card.status, 'IDLE', `${name}: it does not move yet`)
+        await page.open(true)
+        await until(() => card.value.opacity > 0.4, name)
+        card.stop()
+        await frames(2)
+        shows(element, card.value, `${name}, on the way`)
+        await page.open(false)
+        await until(() => card.status === 'IDLE', name)
+        await frames(2)
+        shows(element, closed, `${name}, closed again`)
+        expectEqual(
+            element.getAnimations().length,
+            0,
+            `${name}: nothing is left`
+        )
+        page.unmount()
+        expectEqual(element.isConnected, false, `${name}: gone`)
+    }
+    return engines.map(([by]) => by).join(', ')
 }
+
+// one case a framework: each has the time of a case for its three engines
+export const MB1_REACT = (): Promise<string> => opensAndCloses('react')
+export const MB1_VUE = (): Promise<string> => opensAndCloses('vue')
+export const MB1_SOLID = (): Promise<string> => opensAndCloses('solid')
+export const MB1_SVELTE = (): Promise<string> => opensAndCloses('svelte')
 
 function page() {
     const container = createContainer()

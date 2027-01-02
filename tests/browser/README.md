@@ -144,7 +144,7 @@ driven by the same steps. A framework's own module holds what only it does.
    name is the case id (`core:C7`). Throw to fail. Use the real clock, wait on
    frames or `waitFor`, never on a fixed sleep.
 2. For a behavior every framework must have, add a case to
-   `cases/motion_bindings.ts` that goes through its four frameworks.
+   `cases/motion_bindings.ts` for each of its four frameworks, all through one function: a case has 10 s of its own.
 3. Needs a page setup before load? Add `pageOptions = { C7: { ... } }`:
    `reducedMotion: 'reduce' | 'no-preference'` (`page.emulateMedia` before the
    page loads) or `ssr: true` (react and vue: the component of `*_box.ts` is
@@ -165,8 +165,8 @@ The binding and core cases (the layout rows are listed in ARCHITECTURE §11.2):
 | M4 `motion` | The page is busy for 300 ms: the browser's animation goes on, and the value knows where it is. |
 | M5 `motion` | A value scrubbed by a number of the page, then let go. |
 | M6 `motion` | Rows one after another: each draws what the first that waits was worked out to, after its own wait. |
-| M7 `motion` | A value that names no engine: the browser has it, and the clock from where it is once it is told every frame, set, slowed or moves a width too; a page's own transition, a pointer and a crowd are left to the clock |
-| MB1 `motion_bindings` | Each framework opens a card with each engine, is stopped on the way, and closes it; it stops drawing as it unmounts. |
+| M7 `motion` | A value that names no engine: the browser has it, and the clock from where it is once it is told every frame, set, slowed or moves a width too; a page's own transition and a pointer are left to the clock, and a crowd is given to the browser 30 elements a frame |
+| MB1_REACT, MB1_VUE, MB1_SOLID, MB1_SVELTE `motion_bindings` | The framework opens a card with each engine, is stopped on the way, and closes it; it stops drawing as it unmounts. |
 | MB2 `motion_bindings` | Rows that come later take the way of the others, in either engine. |
 | MB3 `motion_bindings` | A box glides to where layout puts it, and a note enters and leaves. |
 | `Hydrate` (react, vue) | A card rendered to a string in Node and hydrated in the page logs nothing, keeps the server's element and its style, and moves from there. |
