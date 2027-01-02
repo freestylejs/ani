@@ -1712,9 +1712,7 @@ export async function runSequence(
                     name: it.name,
                     // a landing that ended at once left a node at rest
                     released:
-                        releasing &&
-                        wasHold === 'landing' &&
-                        !releasing.landed
+                        releasing && wasHold === 'landing' && !releasing.landed
                             ? releasing
                             : null,
                     segments: new Map(segments),
@@ -2248,6 +2246,7 @@ export async function runSequence(
             if (p.hold === 'landing' && over) over.landed = true
             const seg0 = segments.get(it.name)
             let seg: Segment
+            let or: Segment | undefined
             if (seg0 && !seg0.started) {
                 // two flushes in one frame: no frame has drawn the track, so
                 // the re-plan keeps its start, its velocity and its origin (§4.5)
@@ -2273,24 +2272,30 @@ export async function runSequence(
                     segments.delete(it.name)
                     continue
                 }
-                const v =
-                    seg0 && running(seg0, lastFrame)
-                        ? drawnVelocity(it.name)
-                        : null
-                const moving = v !== null && speed(v) > STILL
-                seg = segment(
-                    motion,
-                    moving ? (lastPainted.get(it.name) ?? B) : B,
-                    it.layout,
-                    moving ? v : null,
-                    moving ? lastFrame : mc.now,
-                    !moving
-                )
+                const planned = (v: Box | null) => {
+                    const moving = v !== null && speed(v) > STILL
+                    return segment(
+                        motion,
+                        moving ? (lastPainted.get(it.name) ?? B) : B,
+                        it.layout,
+                        moving ? v : null,
+                        moving ? lastFrame : mc.now,
+                        !moving
+                    )
+                }
+                const runs = seg0 !== undefined && running(seg0, lastFrame)
+                seg = planned(runs ? drawnVelocity(it.name) : null)
+                // drawn to the bit where it ends, it may run or be over
+                if (seg0 && running(seg0, lastFrame - 1e-6) !== runs)
+                    or = planned(velocityAt(seg0, lastFrame - 0.2))
+                else if (seg0 && running(seg0, lastFrame + 1e-6) !== runs)
+                    or = planned(null)
             }
             segments.set(it.name, seg)
             checks.push({
                 name: it.name,
                 seg,
+                or,
                 from: mc.now,
                 frames: 0,
                 label: `re-plan ${it.name}`,

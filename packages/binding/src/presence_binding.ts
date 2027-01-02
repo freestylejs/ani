@@ -213,16 +213,6 @@ export function land(element: HTMLElement): void {
     )
         return
     const { rect, style: was } = lifted.drawn
-    const [dx, dy] = scrolledBy(lifted.scrolled)
-    const wanted: Drawn = {
-        rect: {
-            left: rect.left - dx,
-            top: rect.top - dy,
-            width: rect.width,
-            height: rect.height,
-        },
-        style: was,
-    }
     const set = (box: PopRect) => {
         if (box.width !== lifted.width) style.width = `${box.width}px`
         if (box.height !== lifted.height) style.height = `${box.height}px`
@@ -233,6 +223,17 @@ export function land(element: HTMLElement): void {
     let best: PopRect = lifted
     for (let step = 0; ; step++) {
         const { left, top, width, height } = lifted
+        // it goes along as things are scrolled, which a move of its own may do
+        const [dx, dy] = scrolledBy(lifted.scrolled)
+        const wanted: Drawn = {
+            rect: {
+                left: rect.left - dx,
+                top: rect.top - dy,
+                width: rect.width,
+                height: rect.height,
+            },
+            style: was,
+        }
         const now = drawnNow(element)
         const size = now.rect
         // it has no box at all

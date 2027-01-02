@@ -588,17 +588,20 @@ describe('pop geometry', () => {
             ] as const
         }
         const [left, top] = [2 - 100, 2 - 50]
-        const box = boxIn([
-                    cos,
-                    sin,
-                    -sin,
-                    cos,
-                    150 + left * cos - top * sin,
-                    100 + left * sin + top * cos,
-                ], {
+        const box = boxIn(
+            [
+                cos,
+                sin,
+                -sin,
+                cos,
+                150 + left * cos - top * sin,
+                100 + left * sin + top * cos,
+            ],
+            {
                 style: fakeStyle({ width: '40px', height: '20px' }),
                 rect: fakeRect(...drawn(40, 20, left + 30 + 20, top + 10 + 10)),
-})
+            }
+        )
         expect(box.left).toBeCloseTo(30, 9)
         expect(box.top).toBeCloseTo(10, 9)
         expect([box.width, box.height]).toEqual([40, 20])
@@ -606,9 +609,9 @@ describe('pop geometry', () => {
 
     it('has a place where nothing is drawn: in a block of scale 0', () => {
         const box = boxIn([0, 0, 0, 0, 10, 20], {
-                style: fakeStyle({ width: '40px', height: '20px' }),
-                rect: fakeRect(10, 20, 0, 0),
-})
+            style: fakeStyle({ width: '40px', height: '20px' }),
+            rect: fakeRect(10, 20, 0, 0),
+        })
         expect(Object.values(box).every(Number.isFinite)).toBe(true)
         expect([box.width, box.height]).toEqual([40, 20])
     })
