@@ -1,0 +1,70 @@
+name: Held follower
+
+on:
+  push:
+    branches: ['rehearsal/held-follower']
+
+permissions:
+  contents: read
+
+jobs:
+  before:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: The new rows on the engine as it was
+        run: |
+          git checkout 073d3964 -- packages/layout/src/scope/flush/read/plan_input.ts
+          pnpm exec vitest run packages/layout/src/__tests__/crossfade_reduced.test.ts packages/layout/src/__tests__/sequence/seq_rows.test.ts || true
+  after:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: [10000, 40000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome check packages/layout/src packages/web/package.json
+        if: always()
+      - run: pnpm --filter @freestylejs/ani-layout exec tsc --noEmit
+        if: always() && matrix.seeds == 10000
+      - run: pnpm exec vitest run packages/layout packages/react/src/layout
+        if: always() && matrix.seeds == 10000
+      - run: pnpm exec vitest run packages/layout/src/__tests__/sequence packages/react/src/layout/__tests__/seq_react.test.tsx
+        if: always()
+        env: { ANI_SEQUENCE_SEEDS: '${{ matrix.seeds }}' }
+  main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: The cap row on main
+        run: |
+          python3 - <<'P'
+          p='packages/layout/src/__tests__/crossfade_reduced.test.ts'; s=open(p).read()
+          i=s.index("a capped flush mid-fade"); j=s.index("        p.stops[0]!()\n", i)
+          s=s[:j]+"""        p.stops.at(-1)!()
+                  p.group.capture()
+                  void p.group.flush()
+                  p.clock.frames(2)
+                  expect(p.card.style.opacity).toBe('0')
+          """+s[j:]
+          open(p,'w').write(s)
+          P
+          pnpm exec vitest run packages/layout/src/__tests__/crossfade_reduced.test.ts
