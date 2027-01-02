@@ -468,7 +468,7 @@ when to say it, and how an element arrives and leaves.
 `src/motion/__tests__/agreement.test.ts` plays random motions and compares them, item by item: with what the followers
 and timelines of version 2 drew (`recorded.json`, values to 1e-9), a list with its items as values of their own, and the
 browser's drawing with the frame clock's. `tests/browser/cases/motion.ts` holds and compares real pictures, and
-`motion_bindings.ts` does with every binding and both engines. `bench/size` measures the `motion*` entries.
+`motion_bindings.ts` does with every binding and every engine. `bench/size` measures the `motion*` entries.
 
 ### 6.8 The choice between the engines (C-6.8, experimental)
 A value that names no engine is offered to the browser each time a timeline is sent, moved or played (`motion/auto.ts`).
@@ -480,9 +480,10 @@ lost. `ani.frames` and `ani.browser` are asked nothing.
 - **Who watches.** No `onUpdate`, no `scrub`, and a clock that is `onDocumentTimeline`. The clock lends its time
   (`lend`) and takes it back (`reclaim`) when `timeScale`, `configure`, `pause` or `dispose` make it another.
 - **How long.** One sent again within 50 ms after it was drawn follows a hand. It is the clock's until it is left alone.
+  `pause` and `play` send it nowhere: however soon one comes after the other, the browser has what goes on.
 - **How many.** 30 elements a frame, about 5 ms of work on a desktop: starting more would hold up the frame they start
-  in. The one after that takes all of that frame's back before anything was baked, so
-  what starts together is drawn by one engine.
+  in. What does not fit starts with the clock and is offered again in the frames after, 30 a frame, from where it is. One
+  value or list of more than 30 stays with the clock.
 - **What the page says.** An element with a CSS `transition` of the same style would play the landing again. Its value is
   the clock's for good. This is read in the frame, before anything is written, so no call computes a style.
 

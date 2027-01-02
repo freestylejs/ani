@@ -57,8 +57,12 @@ export interface Staging {
 
 /** Chooses who draws a value that names no engine. */
 export interface Chooser {
-    /** Whether the browser may draw what moves now. `sent`: it goes somewhere else since just now; `again`: it waited for room. */
-    takes(core: Core, sent: boolean, again?: boolean): boolean
+    /**
+     * Whether the browser may draw what moves now. `sent`: a timeline goes on
+     * from now; `again`: it waited for room; `still`: it goes on from where it
+     * is, so it was sent nowhere (`play`, `pause`).
+     */
+    takes(core: Core, sent: boolean, again?: boolean, still?: boolean): boolean
     stage(core: Core): Stage
     /** The browser's time is the clock's from now on, or the core is told to `reclaim`. Returns when the clock last drew, in ms of the page. */
     lend(core: Core): number
@@ -959,17 +963,18 @@ export class Core {
         if (this.disposed) return
         this.open()
         this.take(run)
+        const was = run.at
         if (state === 'PLAYING' && this.jumps)
             this.place(run, Number.POSITIVE_INFINITY, 'ENDED')
         else
             this.place(
                 run,
-                at === run.at || at === Number.POSITIVE_INFINITY
+                at === was || at === Number.POSITIVE_INFINITY
                     ? at
                     : Math.min(Math.max(0, at), run.duration),
                 state
             )
-        this.settle(run)
+        this.settle(run, run.at === was)
     }
 
     /** Lets an input move a timeline's time. */
@@ -1245,12 +1250,14 @@ export class Core {
 
     /**
      * Chooses between the clock and the browser for what moves now. `sent`: a
-     * timeline was just sent somewhere; else one the clock has stays with it.
+     * timeline was just sent, moved or played; else one the clock has stays
+     * with it.
      */
-    private choose(sent: boolean): void {
+    private choose(sent: boolean, still: boolean): void {
         const { chooser, stage } = this
         if (chooser === null || (stage === null && !sent)) return
-        if (!this.busy || !chooser.takes(this, sent)) return this.quit()
+        if (!this.busy || !chooser.takes(this, sent, false, still))
+            return this.quit()
         if (stage !== null) return
         this.toStage()
     }
@@ -1330,8 +1337,8 @@ export class Core {
         this.stale = true
     }
 
-    /** After lanes went other ways. `run`: the timeline that may have ended without taking any time. */
-    protected settle(run?: Run): void {
+    /** After lanes went other ways. `run`: the timeline that may have ended without taking any time; `still`: it is where it was. */
+    protected settle(run?: Run, still = false): void {
         if (run !== undefined) {
             if (
                 run.state === 'PLAYING' &&
@@ -1350,7 +1357,7 @@ export class Core {
             this.over * 2 > this.runs.length
         )
             this.prune()
-        this.choose(run !== undefined)
+        this.choose(run !== undefined, still)
         this.tick()
         this.draw()
         this.paint()

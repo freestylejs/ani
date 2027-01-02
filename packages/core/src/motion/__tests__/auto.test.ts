@@ -362,6 +362,48 @@ describe('a value that names no engine', () => {
         is([x(element), element.runs.length], [0, made])
     })
 
+    it('stays with the browser however soon it is played after it was held', () => {
+        const h = page()
+        const element = part()
+        const value = ani.value({ translateX: 0, opacity: 0 })
+        value.bind(element)
+        const loop = value.to(
+            ani.loop(
+                ani.sequence([
+                    ani.to({ translateX: 60 }, line(0.2)),
+                    ani.to({ translateX: 0 }, line(0.2)),
+                ])
+            )
+        )
+        h.run(100)
+        // another motion goes on while this one is held
+        value.to({ opacity: 1 }, line(1))
+        for (let i = 0; i < 4; i++) {
+            h.run(70)
+            loop.pause()
+            is([live(element), clocked()], [1, false])
+            h.run(20)
+            loop.play()
+            // one for each of the two
+            is([live(element), clocked()], [2, false])
+        }
+        // nothing else moves: it is the browser's again too
+        h.run(1000)
+        loop.pause()
+        is([live(element), clocked()], [0, false])
+        h.run(10)
+        loop.play()
+        expect(live(element)).toBeGreaterThan(0)
+        is(clocked(), false)
+        // a time it is put at again and again is one that follows a hand
+        for (let i = 0; i < 5; i++) {
+            h.run(10)
+            loop.seek(0.3 - i * 0.02)
+        }
+        is([live(element), clocked()], [0, true])
+        value.dispose()
+    })
+
     it('has a loop go on with no frame of the clock', () => {
         const h = page()
         const element = part()

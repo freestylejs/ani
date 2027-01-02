@@ -194,7 +194,7 @@ class AutoStage extends BrowserStage {
 }
 
 const chooser: Chooser = {
-    takes(core, sent, again = false) {
+    takes(core, sent, again = false, still = false) {
         if (full && (sent || again)) {
             if (elementsOf(core) > 0) wait(core)
             return false
@@ -206,8 +206,8 @@ const chooser: Chooser = {
             return false
         // after the clock: on a clock the browser cannot take, this walk is never paid
         if (core.chasing) return false
-        // one that follows a hand is asked again and again: this first
-        if (sent && !isCalm(core)) return false
+        // one that follows a hand is asked again and again: this first. One held and let go goes nowhere new
+        if (sent && !still && !isCalm(core)) return false
         if (!hasBrowser()) return false
         const count = elementsOf(core)
         return count > 0 && ((!sent && !again) || joins(core, count))
