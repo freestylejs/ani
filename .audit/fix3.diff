@@ -1,0 +1,254 @@
+diff --git a/packages/binding/src/pop_geometry.ts b/packages/binding/src/pop_geometry.ts
+index eb77d211..ff34a52d 100644
+--- a/packages/binding/src/pop_geometry.ts
++++ b/packages/binding/src/pop_geometry.ts
+@@ -170,6 +170,42 @@ export function cornerOf(
+     ]
+ }
+ 
++const STYLES = [
++    'transform',
++    'translate',
++    'scale',
++    'rotate',
++    'width',
++    'height',
++    'boxSizing',
++    'paddingLeft',
++    'paddingRight',
++    'paddingTop',
++    'paddingBottom',
++    'borderLeftWidth',
++    'borderRightWidth',
++    'borderTopWidth',
++    'borderBottomWidth',
++    'transformOrigin',
++] as const satisfies readonly (keyof PopStyle)[]
++
++/** An element as it is drawn at one moment. */
++export interface Drawn {
++    readonly rect: PopRect
++    readonly style: PopStyle
++}
++
++export function drawnNow<N>(
++    element: N,
++    read: Pick<PopReaders<N>, 'rect' | 'style'>
++): Drawn {
++    const { left, top, width, height } = read.rect(element)
++    const now = read.style(element)
++    const style = {} as PopStyle
++    for (const key of STYLES) style[key] = now[key]
++    return { rect: { left, top, width, height }, style }
++}
++
+ /**
+  * The exiting element's CSS box as `position: absolute` offsets in its
+  * containing block (§6, §7.2 popLayout), from where it is drawn. Its own
+@@ -185,11 +221,22 @@ export function popBox<N>(
+     width: number
+     height: number
+ } {
+-    const rect = read.rect(element)
+-    const style = read.style(element)
+     // as it is now: one under way may be over once the frame is known
++    const drawn = drawnNow(element, read)
++    return boxIn(read.frame(element), drawn)
++}
++
++/** The box that is drawn in `frame` as `drawn` was. */
++export function boxIn(
++    frame: Affine,
++    { rect, style }: Drawn
++): {
++    left: number
++    top: number
++    width: number
++    height: number
++} {
+     const own = borderBox(style)
+-    const frame = read.frame(element)
+     const e = frame[4]
+     const f = frame[5]
+     // nothing of it is drawn (a scale of 0), or nothing is laid out at all
+diff --git a/packages/binding/src/presence_binding.ts b/packages/binding/src/presence_binding.ts
+index 71e7f003..3fe6e03b 100644
+--- a/packages/binding/src/presence_binding.ts
++++ b/packages/binding/src/presence_binding.ts
+@@ -9,9 +9,11 @@ import { PresencePhaseClock } from './phase_clock'
+ import {
+     type Affine,
+     borderBox,
++    boxIn,
+     cornerOf,
++    type Drawn,
++    drawnNow,
+     type PopReaders,
+-    popBox,
+ } from './pop_geometry'
+ 
+ /** What `AnimatePresence` tells an element inside. */
+@@ -85,42 +87,77 @@ function measuredFrame(
+     read: Pick<PopReaders<HTMLElement>, 'style' | 'rect'>
+ ): Affine {
+     const { style } = node
+-    const was = style.cssText
+-    const rect = node.getBoundingClientRect()
+-    // its own size: one that scrolls stays where it was scrolled to
++    const { left, top, inset } = style
+     const own = borderBox(getComputedStyle(node))
++    const rect = node.getBoundingClientRect()
+     const width = own.width || rect.width
+     const height = own.height || rect.height
+-    // the way nothing scrolls, so that no container gets longer by it
++    // what it is taken out of may scroll no further without it
++    const scrolled = scrollsOf(node)
+     const { direction, writingMode } = getComputedStyle(
+         node.parentElement ?? node
+     )
+     const span =
+-        direction === 'rtl' || writingMode.endsWith('-rl') ? SPAN : -SPAN
+-    const at = (left: number, top: number) => {
+-        Object.assign(style, lifted(left, top, width, height), {
+-            width: `${width}px`,
+-            height: `${height}px`,
+-        })
+-        // a transition of the page would have it on its way there
++        direction === 'rtl' || writingMode.endsWith('-rl') ? -SPAN : SPAN
++    const at = (x: number, y: number) => {
++        put(node, x, y)
+         placed(node)
+         return read.rect(node)
+     }
+     const o = at(0, 0)
+     const u = at(span, 0)
+-    const v = at(0, -SPAN)
++    const v = at(0, SPAN)
+     const turned: Affine = [
+         (u.left - o.left) / span,
+         (u.top - o.top) / span,
+-        (o.left - v.left) / SPAN,
+-        (o.top - v.top) / SPAN,
++        (v.left - o.left) / SPAN,
++        (v.top - o.top) / SPAN,
+         0,
+         0,
+     ]
+     const [x, y] = cornerOf(turned, read.style(node), width, height)
+-    style.cssText = was
++    style.inset = inset
++    style.left = left
++    style.top = top
+     placed(node)
+-    return [turned[0], turned[1], turned[2], turned[3], o.left - x, o.top - y]
++    scrollBack(scrolled)
++    // from where it is now: as it was moved nothing may have held the scroll
++    const now = read.rect(node)
++    const x0 = Number.parseFloat(left) || 0
++    const y0 = Number.parseFloat(top) || 0
++    return [
++        turned[0],
++        turned[1],
++        turned[2],
++        turned[3],
++        now.left - x - turned[0] * x0 - turned[2] * y0,
++        now.top - y - turned[1] * x0 - turned[3] * y0,
++    ]
++}
++
++type Scrolled = readonly (readonly [Element, number, number])[]
++
++function scrollsOf(node: HTMLElement): Scrolled {
++    const found: [Element, number, number][] = []
++    for (let at = node.parentElement; at; at = at.parentElement)
++        if (at.scrollTop !== 0 || at.scrollLeft !== 0)
++            found.push([at, at.scrollTop, at.scrollLeft])
++    return found
++}
++
++function scrollBack(scrolled: Scrolled): void {
++    for (const [at, top, left] of scrolled)
++        if (at.scrollTop !== top || at.scrollLeft !== left)
++            at.scrollTo({ top, left, behavior: 'instant' })
++}
++
++/** Sets where a lifted element is. */
++function put({ style }: HTMLElement, left: number, top: number): void {
++    const x = spelled(left)
++    const y = spelled(top)
++    style.inset = `${y} auto auto ${x}`
++    style.top = y
++    style.left = x
+ }
+ 
+ /**
+@@ -170,6 +207,28 @@ function carried(
+ const spelled = (x: number) => `${x.toFixed(4)}px`
+ const NONE = /*@__PURE__*/ spelled(0)
+ 
++/** How what is about to be lifted was drawn. */
++const taken = /*@__PURE__*/ new WeakMap<Element, Drawn>()
++
++/**
++ * Puts a lifted element where it was drawn. Only the page as the commit left it
++ * says where that is: what it is placed in may have moved by it, and may not
++ * have where another came in.
++ */
++function land(element: HTMLElement): void {
++    const was = taken.get(element)
++    if (!was || getComputedStyle(element).position !== 'absolute') return
++    const read = popReaders()
++    const frame = read.frame(element)
++    const { left, top } = boxIn(frame, was)
++    if (Number.isFinite(left) && Number.isFinite(top)) {
++        const scrolled = scrollsOf(element)
++        put(element, left, top)
++        placed(element)
++        scrollBack(scrolled)
++    }
++}
++
+ /** The order of the sides in the `style` of what is lifted. */
+ const sides = /*@__PURE__*/ new WeakMap<Element, readonly string[]>()
+ 
+@@ -182,8 +241,18 @@ const sides = /*@__PURE__*/ new WeakMap<Element, readonly string[]>()
+ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
+     if (carried(element, context)) return {}
+     if (!sides.has(element)) sides.set(element, sidesOf(element))
+-    const { left, top, width, height } = popBox(element, popReaders())
+-    return lifted(left, top, width, height)
++    // the page changes after this
++    forget()
++    const drawn = drawnNow(element, popReaders())
++    taken.set(element, drawn)
++    const own = borderBox(drawn.style)
++    // near where it will be: `land` has the page that comes after the commit
++    return lifted(
++        element.offsetLeft || 0,
++        element.offsetTop || 0,
++        own.width || drawn.rect.width,
++        own.height || drawn.rect.height
++    )
+ }
+ 
+ /** The style of an element out of the flow, its border box at `left` and `top`. */
+@@ -339,8 +408,6 @@ export class PresenceBinding<E extends HTMLElement> {
+         if (!context || !handle) return
+         const phase = `${context.token}:${context.present}:${context.willEnter}`
+         if (this.#started === phase) return
+-        // the page changed
+-        forget()
+         const { element } = this
+         const lifts =
+             !context.present &&
+@@ -353,7 +420,10 @@ export class PresenceBinding<E extends HTMLElement> {
+             const settle = () => {
+                 if (order) inOrder(element, order)
+                 placed(element)
++                if (lifts && this.#started === phase) land(element)
+             }
++            if (!lifts) taken.delete(element)
++            this.#started = phase
+             settle()
+             // a framework that writes the style after this is done by then
+             queueMicrotask(settle)

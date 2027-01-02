@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
+export const caseTimeouts = { P_SOLID: 60000, P_KEEP: 60000, P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
 const lines = (o) => `\n${Object.entries(o).map(([k, v]) => `  ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}`
 const sheetOf = (text, into = document.head) => { const s = document.createElement('style'); s.textContent = text; into.append(s); return s }
 function Row({ id, css, tag, kid, clock, cls }) {
@@ -88,7 +88,7 @@ export async function P_SCROLL() {
     }
     for (const [name, s] of Object.entries(scenes)) for (const mode of ['sync', 'popLayout']) for (const [how, who, next] of [
         ['swap last', last, [...ids.slice(0, -1), 'new']], ['swap 2nd', 'k1', ids.map((x) => x === 'k1' ? 'new' : x)], ['swap last, inner stays', last, [...ids.slice(0, -1), 'new']],
-        ['one in the middle leaves', 'k10', ids.filter((x) => x !== 'k10')]]) {
+        ['one in the middle leaves', 'k10', ids.filter((x) => x !== 'k10')], ['one leaves, the last', last, ids.slice(0, -1)]]) {
         if (mode === 'sync' && how.startsWith('one')) continue
         const p = page(ids, { css: { height: 40 }, ...s, mode })
         await raf()
@@ -248,5 +248,53 @@ export async function P_BARS() {
         p.end()
     }
     s.remove(); hs.restore()
+    say(lines(out))
+}
+
+/** The same swap by the Solid binding, and by React through StrictMode, a fade to the end and back. */
+export async function P_SOLID() {
+    const { presencePage } = await import('./judge_solid')
+    const hs = hush()
+    const out = {}
+    for (const look of [false, true]) for (const [name, css] of Object.entries({ plain: 'position:absolute;left:0;top:0;width:200px', 'translate(-50%,-50%)': 'position:absolute;left:50%;top:50%;width:200px;transform:translate(-50%,-50%)', bottom: 'position:absolute;right:16px;bottom:16px;width:200px' })) for (const group of [false, true]) {
+        globalThis.JLOOK = look
+        const go = async (first, next, who) => {
+            const mc = createManualClock()
+            const host = make(css)
+            const p = presencePage(mc.clock, 'popLayout', host, first, [], group)
+            await raf()
+            const q = (id) => host.querySelector(`[data-id=${id}]`)
+            const was = who.map((id) => rect(q(id)))
+            p.show(next); await null; await null
+            const now = who.map((id) => rect(q(id)))
+            p.dispose(); host.remove()
+            return was.map((w, i) => off(w, now[i])).join(' & ')
+        }
+        out[`${name}${group ? ' group' : ''}${look ? ' look' : ''}`] = { swap: await go(['a'], ['b'], ['a']), swapOf3: await go(['a', 'b', 'c'], ['a', 'd', 'c'], ['b']), one: await go(['a', 'b', 'c'], ['a', 'c'], ['b']), two: await go(['a', 'b', 'c'], ['a'], ['b', 'c']) }
+    }
+    delete globalThis.JLOOK
+    hs.restore()
+    say(lines(out))
+}
+
+/** A plain page without clocks: a wizard in a centred dialog, a label in a button; where the step that leaves is drawn in each frame. */
+export async function P_KEEP() {
+    const hs = hush()
+    const out = {}
+    for (const [name, s] of Object.entries({ dialog: SCENES['dialog translate(-50%,-50%)'], label: SCENES['button, text centred'], toasts: SCENES['toasts bottom right'] })) {
+        const host = make(s.host ?? 'position:absolute;left:0;top:0;width:400px;height:400px')
+        let set
+        function Step({ id }) { const p = usePresence({ enter: ani.to({ opacity: 1 }, linear(0.2)), exit: ani.to({ opacity: 0 }, linear(0.2)) }); return h(s.tag ?? 'div', { 'data-id': id, ref: p.ref, style: { ...(s.css ?? { width: 200, height: 100 }), ...p.style } }, id) }
+        function App() { const [id, go] = useState('a'); set = go; return h('div', { style: s.card }, h(AnimatePresence, { mode: 'popLayout', initial: false }, h(Step, { key: id, id }))) }
+        const root = createRoot(host)
+        flushSync(() => root.render(h(App)))
+        await raf(); await raf()
+        const a = host.querySelector('[data-id=a]'), was = rect(a), seen = []
+        set('b')
+        for (let i = 0; i < 16; i++) { await raf(); if (a.isConnected) seen.push(off(was, rect(a))) }
+        out[name] = `frames ${seen.length}: ${[...new Set(seen)].join(' ; ')}`
+        root.unmount(); host.remove()
+    }
+    hs.restore()
     say(lines(out))
 }

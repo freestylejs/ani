@@ -1,2 +1,7 @@
 pnpm exec playwright install --with-deps webkit >/dev/null 2>&1
-for c in new prev base; do [ $c = prev ] && git checkout -q 60c71ef7 -- packages; [ $c = base ] && git checkout -q da5f736b -- packages; for k in P_SWAP P_SCROLL P_3D P_BARS P_SIDE P_STYLE; do [ $c$k = baseP_STYLE ] && continue; [ $c$k = prevP_STYLE ] && continue; echo "OBS ===== $c $k"; pnpm test:browser --browser webkit --case judge19:$k 2>&1 | grep -v console.error; done; done; exit 0
+run() { echo "OBS ===== $1 $2"; pnpm test:browser --browser webkit --case "$2" 2>&1 | grep -v "console.error\|^$\|^>"; }
+for k in P_KEEP P_SOLID; do run new judge19:$k; done
+git checkout -q da5f736b -- packages; for k in P_KEEP P_SOLID; do run base judge19:$k; done; git checkout -q HEAD -- packages
+git apply .audit/fix3.diff || echo "OBS patch failed"
+for k in judge19:P_KEEP judge19:P_SOLID judge19:P_SWAP judge19:P_SCROLL judge19:P_3D judge19:P_BARS judge19:P_SIDE; do run fix3 $k; done
+exit 0
