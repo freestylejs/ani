@@ -809,6 +809,7 @@ function alikeOf(item: Item, from: number, until: number): Keyframe[] | null {
             continue
         }
         if (plan !== null || how === null || how.spring === null) return null
+        if (bounds.whole?.[i]) return null
         if (one === null) {
             const { alpha, beta, slowRate } = how.spring
             // one that creeps in is the sum of two
@@ -1129,17 +1130,14 @@ function frameOf(
     values: readonly number[]
 ): Keyframe {
     const { declarations } = shape
-    const near = values.slice()
-    if (bounds!.least !== null)
-        for (let i = 0; i < near.length; i++)
-            near[i] = clampOf(bounds!, near[i]!, i)
     const frame: Keyframe = {
         offset: Math.min(1, Math.max(0, offset)),
         easing,
     }
-    const texts = textsOf(declarations, near, near)
+    const texts = textsOf(declarations, values)
+    // by the names Web Animations knows styles by
     for (let i = 0; i < texts.length; i++)
-        frame[declarations[i]!.name] = texts[i]!
+        frame[camel(declarations[i]!.name)] = texts[i]!
     return frame
 }
 
@@ -1170,6 +1168,8 @@ class Trace {
     private readonly most: readonly number[]
     /** `null` where the browser takes every number. */
     private readonly least: readonly number[] | null
+    /** Which are written as integers; `null`: none. */
+    private readonly whole: readonly boolean[] | null
     /** The time of each lane at 0, and its seconds in a second of now. */
     private readonly starts: number[] = []
     private readonly paces: number[] = []
@@ -1240,6 +1240,7 @@ class Trace {
         this.limits = bounds.limits
         this.most = bounds.most
         this.least = this.fitted ? bounds.least : null
+        this.whole = bounds.whole
         for (let i = 0; i < lanes.length; i++) {
             this.starts.push(timeOf(lanes[i]!))
             this.paces.push(paceOf(lanes[i]!))
@@ -1271,6 +1272,12 @@ class Trace {
 
     private outside(x: number, i: number): boolean {
         return this.clamp(x, i) !== x
+    }
+
+    /** A number as a keyframe says it, which is where a curve starts and ends. */
+    private said(x: number, i: number): number {
+        const taken = this.clamp(x, i)
+        return this.whole?.[i] ? Math.round(taken) : taken
     }
 
     /** The values it arrives with at `t`, before a step that comes then. */
@@ -1310,7 +1317,7 @@ class Trace {
         if (spring === null || spring.slowRate !== spring.alpha) return
         const origin = first.block[first.base + AT]!
         const pass = first.block[first.base + RATE]!
-        const { limits, least } = this
+        const { limits, least, whole } = this
         const { alpha, beta } = spring
         const free: boolean[] = []
         const sways: number[] = []
@@ -1359,7 +1366,12 @@ class Trace {
                 foremost = i
             } else second = Math.max(second, size)
             // past that a rounding shows in what is told of a limit
-            if (v0 !== 0 || !(size + Math.abs(to) / limits[i]! < 1e6))
+            if (
+                v0 !== 0 ||
+                !(size + Math.abs(to) / limits[i]! < 1e6) ||
+                // it goes from one integer to another, not at its size
+                whole?.[i]
+            )
                 alike = false
         }
         this.spring = spring
@@ -1419,13 +1431,9 @@ class Trace {
         }
         if (render === null) {
             const { declarations } = item.shape
-            const values = a.slice()
-            if (this.least !== null)
-                for (let i = 0; i < a.length; i++)
-                    values[i] = this.clamp(a[i]!, i)
-            const texts = textsOf(declarations, values, values)
+            const texts = textsOf(declarations, a)
             for (let i = 0; i < texts.length; i++)
-                frame[declarations[i]!.name] = texts[i]!
+                frame[camel(declarations[i]!.name)] = texts[i]!
         } else {
             const style = render(
                 item.record((slot) => a[slot]!),
@@ -1495,15 +1503,15 @@ class Trace {
         since: number,
         sure: boolean
     ): string | null {
-        const { a, b, live, limits, starting, going } = this
+        const { a, b, live, limits, starting, going, whole } = this
         const span = next - t
         let lead = sure ? this.foremost : -1
         if (lead < 0) {
             let reach = 0
             for (let n = 0; n < live.length; n++) {
                 const i = live[n]!
-                starting[i] = this.clamp(a[i]!, i)
-                going[i] = this.clamp(b[i]!, i) - starting[i]!
+                starting[i] = this.said(a[i]!, i)
+                going[i] = this.said(b[i]!, i) - starting[i]!
                 const far = Math.abs(going[i]!) / limits[i]!
                 if (far > reach) {
                     reach = far
@@ -1515,7 +1523,7 @@ class Trace {
         let y1 = 1 / 3
         let y2 = 2 / 3
         if (lead >= 0) {
-            const go = b[lead]! - a[lead]!
+            const go = whole?.[lead] ? going[lead]! : b[lead]! - a[lead]!
             y1 = (this.paceAt(lead, since) * span) / (3 * go)
             y2 = 1 - (this.paceAt(lead, next - BEFORE) * span) / (3 * go)
             // it turns around in between: a progress of a few times its way only
@@ -1726,10 +1734,6 @@ class Trace {
     }
 }
 
-/** Lengths CSS takes from 0 on. */
-const UPWARD =
-    /^(?:min|max)?(?:width|height|inlineSize|blockSize)$|^padding|^(?:border|outline|columnRule).*Width$|Radius$|^(?:font|perspective$|flex|strokeWidth|lineHeight)|gap$|Basis$/i
-
 /**
  * What the browser and the eye take of each number of a shape: how far it may
  * be drawn from the real one, and up from where to where the browser takes it
@@ -1740,6 +1744,8 @@ interface Bounds {
     readonly limits: readonly number[]
     readonly most: readonly number[]
     readonly least: readonly number[] | null
+    /** Which are written as integers; `null`: none. */
+    readonly whole: readonly boolean[] | null
 }
 
 /** Those of the shape drawn last: the items of a page mostly share one. */
@@ -1747,20 +1753,28 @@ let bounds: Bounds | null = null
 
 function boundsOf(shape: Shape): Bounds {
     const { declarations, count } = shape
-    const limits = new Array<number>(count).fill(0.0001)
+    const limits = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     const most = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     let least: number[] | null = null
+    let whole: boolean[] | null = null
     for (const { name, parts } of declarations) {
-        // an integer is drawn as the nearest one
-        for (const { lane, close, steps } of parts)
-            limits[lane] = steps === 1 ? 0.5 : limitOf(close, name)
-        const opaque = name === 'opacity'
-        if (!opaque && !UPWARD.test(name)) continue
-        least ??= new Array<number>(count).fill(-Number.POSITIVE_INFINITY)
-        least[parts[0]!.lane] = 0
-        if (opaque) most[parts[0]!.lane] = 1
+        for (const part of parts) {
+            const { lane, close, steps } = part
+            // an integer is drawn as the nearest one: no more than the next
+            const limit = steps === 1 ? 0.75 : limitOf(close, name)
+            if (steps === 1) (whole ??= [])[lane] = true
+            // one shown in two places is held to the finer
+            limits[lane] = Math.min(limits[lane]!, limit)
+            if (part.least === Number.NEGATIVE_INFINITY) continue
+            least ??= new Array<number>(count).fill(Number.NEGATIVE_INFINITY)
+            least[lane] = part.least
+            most[lane] = part.most
+        }
     }
-    return { shape, limits, most, least }
+    // one nothing shows
+    for (let i = 0; i < count; i++)
+        if (limits[i] === Number.POSITIVE_INFINITY) limits[i] = 0.0001
+    return { shape, limits, most, least, whole }
 }
 
 /** How often a fitted curve is held against the movement: at least so many times, and so many seconds apart. */

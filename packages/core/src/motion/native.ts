@@ -718,9 +718,9 @@ export class BrowserStage implements Stage {
         for (const item of core.items) {
             if (item.moving === 0) continue
             if (!item.changed) goesOn = true
-            else if (item.painter !== null) shown = true
             // nobody sees it
-            else item.changed = 0
+            else if (item.painter === null) item.changed = 0
+            else shown = true
         }
         if (shown && (stands || !goesOn)) {
             // nothing holds its time any more: it stands until the first frame
