@@ -198,7 +198,11 @@ describe('AnimatePresence', () => {
         const { Page, turn } = list('popLayout')
         const rect = vi
             .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-            .mockReturnValue(new DOMRect(10, 20, 30, 40))
+            .mockImplementation(function (this: HTMLElement) {
+                return this.localName === 'li'
+                    ? new DOMRect(10, 20, 30, 40)
+                    : new DOMRect()
+            })
         const view = await mount(Page, { items: ['a', 'b'] })
         const [a] = view.container.querySelectorAll('li')
         await view.rerender({ items: ['b'] })

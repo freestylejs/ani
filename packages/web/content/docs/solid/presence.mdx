@@ -125,8 +125,13 @@ The row that leaves takes no room, so the others close up at once, moved by layo
 Solid writes a constant of a `style={{ ... }}` once, with the element. If `usePresence` writes the same property for a while, as `popLayout` does with the size, nothing brings the constant back. Keep it in a class, or make the object in a function, so that Solid compares all of it:
 
 ```tsx
-const look = () => ({ height: "20px", ...row.style });
-return <li ref={row.ref} style={look()} />;
+import { usePresence } from "@freestylejs/ani-solid/layout";
+
+export function Line() {
+  const line = usePresence({ enter: { opacity: 1 }, exit: { opacity: 0 } });
+  const look = () => ({ height: "20px", ...line.style });
+  return <li ref={line.ref} style={look()} />;
+}
 ```
 
 ### Options
