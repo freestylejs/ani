@@ -208,6 +208,16 @@ const solidPages: Plugin = {
     },
 }
 
+const sveltePages: Plugin = {
+    name: 'svelte-pages',
+    setup(builder) {
+        builder.onLoad({ filter: /\.svelte$/ }, async ({ path }) => {
+            const { compile } = await import('svelte/compiler')
+            return { contents: compile(await readFile(path, 'utf8'), { filename: path, generate: 'client', dev: false }).js.code, loader: 'js' as const }
+        })
+    },
+}
+
 async function bundle(
     options: BuildOptions,
     variant: BrowserVariant = {}
@@ -228,6 +238,7 @@ async function bundle(
                 ? [packedPlugin(consumer)]
                 : rootsOfThen(variant.root ?? REPO_ROOT)),
             solidPages,
+            sveltePages,
             ...(variant.compiler
                 ? [reactCompiler(variant.react18 === true)]
                 : []),
