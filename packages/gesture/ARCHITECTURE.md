@@ -705,7 +705,8 @@ UIKit's reference is `cancelsTouchesInView`.
   or a LongPress after its hold, with or without `track`. When such a pointer ends with `pointerup`, the tracker
   arms a one-shot `click` canceller. A `pointercancel` arms nothing, since no click follows it.
 - **What it cancels:** one capture-phase `click` on the document with `detail > 0` whose composed path includes
-  a participant element of that recognizer. It calls `preventDefault()` and `stopImmediatePropagation()`. A
+  a participant element of that recognizer, or whose target contains one: a mouse that presses on an
+  element and lets go outside it clicks, in WebKit, what holds both. It calls `preventDefault()` and `stopImmediatePropagation()`. A
   keyboard click (`detail === 0`) is never cancelled.
 - **Disarming:** at the next `pointerdown`, after the one cancelled click, or 300 ms after the arming
   `pointerup`.

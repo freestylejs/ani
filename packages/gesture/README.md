@@ -208,7 +208,8 @@ unless they are related by `simultaneousWith`. `requireFailureOf: [other]` holds
 ### The click after a drag
 
 When a Pan, or a LongPress after its hold, ends with `pointerup`, the next pointer `click` inside
-its element is cancelled (UIKit's `cancelsTouchesInView`). Keyboard clicks are never touched, so
+its element is cancelled (UIKit's `cancelsTouchesInView`), and so is the one Safari sends to what is
+around it when a mouse lets go outside. Keyboard clicks are never touched, so
 a draggable card can stay a `<button>`.
 
 ## Kinematics

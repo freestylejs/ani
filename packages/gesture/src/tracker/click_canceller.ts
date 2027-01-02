@@ -14,7 +14,11 @@ export class ClickCanceller {
         const elements = this.elements
         if (!elements || event.detail <= 0) return
         const path = event.composedPath()
-        if (!elements.some((element) => path.includes(element))) return
+        const at = path[0] as Partial<Node>
+        // a press that leaves the element clicks, in WebKit, what holds both
+        // it and where it ends
+        if (!elements.some((one) => path.includes(one) || at.contains?.(one)))
+            return
         event.preventDefault()
         event.stopImmediatePropagation()
         this.disarm()
