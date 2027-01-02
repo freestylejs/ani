@@ -267,8 +267,9 @@ function guessed(element: HTMLElement, drawn: Drawn) {
     if (block && style && style.position !== 'static') {
         const { left, top, width, height } = block.getBoundingClientRect()
         const size = borderBox(style)
-        const sx = width / size.width || 1
-        const sy = height / size.height || 1
+        // an inline box has no size of its own
+        const sx = (size.width && width / size.width) || 1
+        const sy = (size.height && height / size.height) || 1
         const x = Number.parseFloat(style.borderLeftWidth) || 0
         const y = Number.parseFloat(style.borderTopWidth) || 0
         frame = [

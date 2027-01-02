@@ -154,9 +154,10 @@ interface Drive {
     releasedMoving: boolean
     /**
      * The completion resolved `'ended'` in the release's own task: there was
-     * nothing to land, and the node is at rest from that task on (§5.10).
+     * nothing to land, and the node is at rest from that task on (§5.10). Or it
+     * ended since, and a later flush moved it again.
      */
-    landedAtOnce: boolean
+    landed: boolean
     /** Taken from a landing that a frame drew: it may have run until then. */
     caughtLanding: boolean
 }
@@ -931,7 +932,7 @@ export async function runSequence(
      */
     function landingLive(name: string): boolean {
         const d = drives.get(name)
-        if (!d || d.expect !== 'terminal' || d.landedAtOnce) return false
+        if (!d || d.expect !== 'terminal' || d.landed) return false
         const seg = segments.get(name)
         if (seg) return !seg.started || running(seg, lastFrame)
         const it = items.get(name)
@@ -1459,6 +1460,16 @@ export async function runSequence(
                 for (const [n, until] of busyUntil)
                     if (until !== busyBefore.get(n))
                         busyUntil.set(n, busyBefore.get(n) ?? 0)
+                // its size channels may have been planned again with its parent
+                const above = it.spec.parent
+                if (above !== null && above !== undefined)
+                    busyUntil.set(
+                        it.name,
+                        Math.max(
+                            busyUntil.get(it.name) ?? 0,
+                            busyUntil.get(above) ?? 0
+                        )
+                    )
                 // §4.5: a landing no frame has drawn since its release keeps the
                 // painted state of the hold it came from, unless its key
                 // changed: that ended it
@@ -1466,7 +1477,7 @@ export async function runSequence(
                 if (
                     wasHold !== 'landing' ||
                     caught?.expect !== 'terminal' ||
-                    caught.landedAtOnce ||
+                    caught.landed ||
                     caught.releasedFrame !== frames ||
                     !takenAt.has(it.name)
                 )
@@ -1484,11 +1495,11 @@ export async function runSequence(
                     deadline: Number.POSITIVE_INFINITY,
                     releasedFrame: -1,
                     releasedMoving: false,
-                    landedAtOnce: false,
+                    landed: false,
                     caughtLanding:
                         wasHold === 'landing' &&
                         caught?.expect === 'terminal' &&
-                        !caught.landedAtOnce &&
+                        !caught.landed &&
                         caught.releasedFrame !== frames,
                 })
                 // a take under the kill switch reports its element (§5.10)
@@ -1639,7 +1650,7 @@ export async function runSequence(
                     state !== (name === 'cancel' ? 'cancelled' : 'released')
                 )
                     fail('I6', it.name, `${name}: handle ${state}`)
-                d.landedAtOnce = ended
+                d.landed = ended
                 // a reduced 'jump' lands at once at A and restores in the
                 // release task: that is what the next paint shows (§5.10
                 // 'ended'; 5.A ruling R4, the F18 family)
@@ -1703,7 +1714,7 @@ export async function runSequence(
                     released:
                         releasing &&
                         wasHold === 'landing' &&
-                        !releasing.landedAtOnce
+                        !releasing.landed
                             ? releasing
                             : null,
                     segments: new Map(segments),
@@ -1728,7 +1739,7 @@ export async function runSequence(
                         (wasHold === 'landing' &&
                             releasing.releasedFrame === frames &&
                             releasing.releasedMoving &&
-                            !releasing.landedAtOnce &&
+                            !releasing.landed &&
                             // a reduced-motion change re-plans a landing as a jump
                             !world.reduced))
                 departs(it.name, live)
@@ -2232,6 +2243,9 @@ export async function runSequence(
                 })
                 continue
             }
+            // what moves it from here is no landing
+            const over = drives.get(it.name)
+            if (p.hold === 'landing' && over) over.landed = true
             const seg0 = segments.get(it.name)
             let seg: Segment
             if (seg0 && !seg0.started) {
