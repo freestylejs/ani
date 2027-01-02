@@ -736,6 +736,16 @@ describe('the click after a drag (G-5.6)', () => {
         expect(click(child).prevented).toBe(true)
     })
 
+    it('cancels the click of what holds the participant and the place the drag ended, as WebKit sends it', () => {
+        const { el } = panOn()
+        dragAndLift(el)
+        expect(click(document.body)).toEqual({
+            prevented: true,
+            reached: false,
+        })
+        expect(click(document.body).prevented).toBe(false)
+    })
+
     it('never cancels a keyboard click (detail 0), which leaves the canceller armed', () => {
         const { el } = panOn()
         dragAndLift(el)

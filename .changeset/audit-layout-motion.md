@@ -1,0 +1,15 @@
+---
+"@freestylejs/ani-layout": patch
+---
+
+Where a layout animation starts from, and at what speed, in the cases a run of 40 000 generated sequences and an audit by hand still found wrong:
+
+- An element that stands still when a change comes starts from rest, though its track has time left or only what is inside it moves. It could set off with a speed nobody saw.
+- An element taken in flight and let go, or taken again, no longer jumps by what the author resized it, or by a `layoutKey` that changed, in between.
+- What is inside a parent caught in flight stays where it is drawn. What had not moved by itself jumped by the distance the parent had left.
+- A shared element that takes over from one that was not displayed appears in its place. It flew in from the corner of the window, out of nothing.
+- The first change of a `createLayoutGroup()` may be one that hands a `layoutId` over.
+- A handoff out of a scroller flies again 150 ms after its last `scroll` event. No browser sends `scrollend` where the page became shorter under it, and none flew from then on.
+- An animation of an element's `::before` is none of the element.
+- An element with a `translate` of a length and a percentage is animated. One that cannot be, with `zoom` in Safari too, is listed in `snapped` also where only its parent moved.
+- `viewTransition` and `retimeViewTransition` draw the curve they are given. The browser's own `ease` was drawn on top of it.

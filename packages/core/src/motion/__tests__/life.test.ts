@@ -79,6 +79,8 @@ describe('errors, promises and lifetimes', () => {
         })
         is(same(t(), t()), true)
         is(same({ x: 1 }, { x: 2 }), false)
+        // as many keys, and not the same ones
+        is(same({ a: undefined, c: 1 }, { c: 1, w: 2 }), false)
     })
 
     it('a value at rest leaves the clock', () => {

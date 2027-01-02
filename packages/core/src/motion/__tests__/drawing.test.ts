@@ -18,6 +18,46 @@ describe('drawing', () => {
         is([e.style.clipPath, e.style['--p']], ['inset(0 0% 0 0)', '1'])
     })
 
+    it('a number past what CSS takes is drawn as the nearest it does', () => {
+        const b = bench(),
+            plain = box(),
+            text = box(),
+            m = ani.value({ width: 300, b: 10 }, { clock: b.clock })
+        m.bind(
+            plain,
+            ani.style<{ width: number; b: number }>({
+                width: ani.css`${'width'}px`,
+                filter: ani.css`blur(${'b'}px)`,
+                opacity: ani.css`${'width'}%`,
+            })
+        )
+        m.bind(
+            text,
+            ani.style<{ width: number; b: number }>({
+                // the sum is what CSS has to take, and not its parts
+                width: ani.css`calc(400px - ${'b'}px)`,
+                translate: ani.css`-${'b'}px 0`,
+            })
+        )
+        const seen = () => [
+            plain.style.width,
+            plain.style.filter,
+            plain.style.opacity,
+            text.style.width,
+            text.style.translate,
+        ]
+        is(seen(), [
+            '300px',
+            'blur(10px)',
+            '100%',
+            'calc(400px - 10px)',
+            '-10px 0',
+        ])
+        m.set({ width: -20, b: -4 })
+        b.run(0.1)
+        is(seen(), ['0px', 'blur(0px)', '0%', 'calc(400px - -4px)', '4px 0'])
+    })
+
     it('onUpdate draws text, SVG or a canvas', () => {
         const b = bench(),
             m = ani.value({ n: 0 }, { clock: b.clock })

@@ -427,6 +427,29 @@ describe('plan: layoutId', () => {
         ])
     })
 
+    it('hands off from no box of no size, nor from one over 50 times smaller or larger (§9.1)', () => {
+        const from = (w: number, h: number) =>
+            plan(
+                input([node({ layoutId: 'card', before: null })], {
+                    ids: new Map([
+                        [
+                            'card',
+                            {
+                                lead: null,
+                                retained: { x: 0, y: 0, w, h },
+                                retainedVelocity: null,
+                            },
+                        ],
+                    ]),
+                })
+            ).actions[0]!.kind
+        expect(from(50, 50)).toBe('track')
+        expect(from(0, 0)).toBe('none')
+        expect(from(50, 0)).toBe('none')
+        expect(from(1, 50)).toBe('none')
+        expect(from(50, 5000)).toBe('none')
+    })
+
     it('hands off from a retained box when the departing node is gone; no crossfade', () => {
         const ids = new Map<string, IdHistory>([
             ['card', { lead: null, retained: cardBox, retainedVelocity: null }],
@@ -645,6 +668,26 @@ describe('plan: nesting and anchors', () => {
         })
         expect(action.track.delay).toBe(0.8)
         void child
+    })
+
+    it('an unsupported node that did not move itself snaps under one that does, which carries it along', () => {
+        const still = { a: { x: 9, y: 9, w: 9, h: 9 } }
+        const at = (from: Box) =>
+            plan(
+                input([
+                    node({ before: from }),
+                    node({
+                        ...still,
+                        parent: 0,
+                        before: still.a,
+                        unsupported: true,
+                    }),
+                ])
+            ).snapped
+        expect(at({ x: 0, y: 0, w: 50, h: 50 })).toEqual([
+            { index: 1, reason: 'unsupported' },
+        ])
+        expect(at(node().a)).toEqual([])
     })
 
     it('an unsupported node snaps with its subtree', () => {

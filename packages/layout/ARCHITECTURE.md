@@ -524,6 +524,12 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
   flushes in one frame) keeps that track's origin and its start velocity: a from-rest track
   re-planned before its first frame stays from rest.
+- **Still is at rest.** A node whose drawn box moves no faster than 0.001 px/s on any channel at the
+  flush or the take stands still, whatever time its track has left and whatever moves inside it: it
+  starts from rest, at the time of the flush. What is written is rounded, so a node that holds its
+  place under a parent drawn resizing is measured with a rate of its own far below that. The slope of a
+  from-rest curve at its start was never presented, so a track no frame has advanced has no velocity
+  either.
 - A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
   when a clock frame has drawn it, or when it was taken from a node presented moving (its take
   velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
@@ -864,6 +870,12 @@ the same keep test applies (§10).
   its own track was moving, not holding a delay) are retained for `retain` seconds (default 1)
   of the group's clock after its removal, in view space as measured. The next flush uses them as they are: the new lead
   flies from where the old one was last seen on screen.
+- **Who leads before a flush.** A capture makes the newest drawn registrant of an id its lead where no
+  flush has recorded one and nothing is retained for it. So the first change of a group that no
+  framework flushes after a mount hands over as every later one does.
+- **Nothing to fly from.** A departing box that cannot be drawn at the new lead's size (no width or
+  no height, as of one with `display: none`, or beyond 50 times, §9.1) hands nothing over: the lead
+  appears at A.
 - **Actively scrolling source.** A scroll container (or the document) is **active** from its first
   `scroll` event until its `scrollend`, or until it has sent no `scroll` event for 150 ms: a scroll
   under way sends one a frame, and a `scrollend` does not always come. Safari before 26.2 has none,
@@ -1052,7 +1064,8 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   and no classification. A `layoutKey` restore (§4.7) moves presented boxes outside a frame and is
   not camera motion: a take of a node that a restore touched (on it or an ancestor) since the last
   frame baselines from its own take read, and the next held read of every live hold in its
-  subtree takes no camera shift from it (a re-layout there is still taken in).
+  subtree takes no camera shift from it (a re-layout there is still taken in), nor does a release.
+  The same holds for a take of a node that the author resized since the last frame without a capture.
 - **Held read cost.** One rect per held element per frame. When that rect moved by more than
   0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
   (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset
@@ -1079,7 +1092,9 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   part of the descendant's motion it inherited from its ancestor's flight). Its drawn box is
   continuous at the take; from the take its drawn velocity is its residual velocity plus `ḣ`, so a
   caught card stops its content's inherited motion with it while their own relative motion goes on.
-  A descendant with no track gets none (its residual is A).
+  A descendant with no track gets none (its residual is A) where it is drawn at `A + h` already.
+  Under a flying parent one that did not move itself is drawn at its A, and `h` would take it away
+  from there: it gets a residual from `A − h` with `−ḣ`, in the time of the flight the take caught.
 - **At release**, the release velocity enters exactly once, as the held node's origin track's
   incoming velocity; descendants inherit it through `h` and their residuals receive none. The run
   ends when `h` and every residual have settled.
@@ -1137,7 +1152,9 @@ never a second live node with its id.
 
 **popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
 relative to its real containing block (the nearest ancestor that establishes one for absolute
-positioning, or the initial containing block). The commit lifts it to `position: absolute` at that
+positioning, or the initial containing block; an ancestor with a size container is one only in a
+browser that takes it for one, which is asked of the browser once). Its place in a block that is turned
+or skewed is told from its middle, and a CSS `zoom` between them is divided out. The commit lifts it to `position: absolute` at that
 box, before the flush, so siblings are measured without the gap and move from t = 0.
 
 ### 6.1 Ownership between layout and an engine
@@ -1434,6 +1451,10 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   the enter has finished, so React never clears the values the enter is writing. Under
   `popLayout`, the exiting render measures the box relative to its containing block (§6) and the
   style lifts it there.
+- **Presence keys.** A child of `AnimatePresence` is who its key says in its own list, as in React: two lists may
+  each have a `1`. One without a key goes by its place, where what is not rendered (`{open && <Sheet />}`) counts
+  too, so the ones after it stay who they are. What a render that React abandons or holds back said of the children
+  is not taken: an exit that ends meanwhile lets go of its own child only.
 - **Presence context.** `AnimatePresence` keeps one presence context value per child key while the
   key's exit token, its presence, its enter flag, `mode` and `custom` hold. A render that changes
   none of them for a child hands it the same value, so React re-renders no consumer of that child
@@ -1723,8 +1744,8 @@ because nothing remains to measure.
 | Visible movers exceed `maxNodes` | plan | the whole flush snaps (all-or-nothing: no partial animation) | status `'capped'`; `mover-cap` |
 | Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
 | Connected participants exceed `maxParticipants` | count, before any read | capture and flush read nothing; the whole flush snaps | status `'capped'`; `participant-cap` |
-| A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A | `'unsupported'`; `unsupported-geometry` |
-| Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` (§6), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
+| A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A; under an ancestor that moves, it is carried along, and is listed though it did not move itself | `'unsupported'`; `unsupported-geometry` |
+| Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` of the element itself and not of its `::before` (§6), CSS `zoom` (WebKit shows it in no measurement), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
 | Spring settle > 10 s | plan | the node snaps | `'unsupported'`; `spring-timeout` |
 | Non-finite or out-of-range options | validation | throws before any state change | `ANI_INVALID_OPTIONS` |
 | Shared handoff out of an active scroller | §5.8 | presence enter at A | `handoff-scroll-active` |

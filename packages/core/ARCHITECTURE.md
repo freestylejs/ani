@@ -408,7 +408,10 @@ condition; a `render` is held against the names of CSS one by one, so a slip or 
 does not compile; a value on `ani.browser` has no `scrub`. Nothing of this is checked again at run time. What types
 cannot tell, names worked out as the program runs, passes.
 
-A number that did not move on its grid writes nothing,
+A number CSS does not take where it is written (an opacity above 1, a width or the radius of a `blur()` below 0) is
+drawn as the nearest it does, by every engine and in `ani.keyframes`: a declaration refused as a whole would leave the
+one before it on the screen. That is asked of the number and the text around it, so the `x` of `calc(100px - ${x}px)`
+goes where it goes. A number that did not move on its grid writes nothing,
 and neither does the first look of an element whose page already shows it. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
 own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.
@@ -421,13 +424,14 @@ velocity and a status are the frame engine's to 1e-7.
 - A motion that starts while nothing else moves stands until its first frame, which advances it by at most one 60 Hz
   frame. One that joins others keeps their time; a key that goes on loses none to one that starts.
 - A CSS easing is handed over as it is. Any other movement becomes the fewest `cubic-bezier` pieces that stay within
-  0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. A number the browser does not take (an opacity
-  above 1, a width below 0) is drawn as the nearest it does. Lanes that all set off from rest on one spring draw one
+  0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. Lanes that all set off from rest on one spring draw one
   curve, each at its size, so a try is told near enough or not from the lane that shows most; what that cannot tell
   within a rounding is held against every lane, so the curves are the same to the digit. A launch, an item whose lanes
   were all let go at rest together, is fitted in one walk for all of them; one that has a lane of another kind, or two
-  that end within a rounding of each other, takes the general walk. What `render` draws, colors, lengths and custom
-  properties are sampled at 1/120 s. A jump is two keyframes at one offset.
+  that end within a rounding of each other, takes the general walk. What `render` draws, colors, lengths, custom
+  properties and what the browser mixes in a way of its own (a hue, a gradient, a `line-height`) are sampled at
+  1/120 s. An integer is held to within three quarters of one: between two keyframes the browser rounds, so it shows
+  the one it is at or the next. A jump is two keyframes at one offset.
 - An endless loop becomes one animation with `iterations: Infinity` once its keys repeat with one period, however long
   it waits. Loops of different periods on one element, and movements longer than 60 s (10 s where sampled), are drawn
   piece by piece, each worked out before the one before it ends.
