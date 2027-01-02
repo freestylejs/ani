@@ -834,7 +834,7 @@ export async function LA16(): Promise<string> {
     const sheet = sheetOf(`
         @keyframes la16 { from { translate: 0px; } to { translate: 400px; } }
         .la16 > * { height: 30px; }
-        .la16.moved > :last-child { transition: transform 4s linear; transform: translateX(400px); }
+        .la16.moved > :last-child { transition: translate 4s linear; translate: 400px; }
         .la16 > :nth-last-child(2) { animation: la16 4s linear infinite; }
         .la16.held > * { animation-play-state: paused; }
         .la16 > :nth-last-child(3) { animation: la16 200ms linear both; }
@@ -917,6 +917,11 @@ export async function LA17(): Promise<string> {
         text: { margin: '0px', marginBottom: '0px' },
         shorthand: { margin: '3px 0 8px 2px' },
         logical: { marginInlineStart: 12, marginBlock: 4 },
+        // of a margin and a logical one the later counts
+        centred: { margin: 0, marginInline: 'auto', width: 200 },
+        start: { margin: 8, marginInlineStart: 24 },
+        end: { margin: '0 auto', marginBlockEnd: 12, width: 200 },
+        edges: { position: 'relative', inset: 0, insetInlineStart: 10 },
         inset: { position: 'relative', inset: '3px auto auto 14px' },
         offset: { position: 'relative', left: 14, top: 3 },
         size: { width: 120, boxSizing: 'content-box', padding: 4 },
@@ -952,4 +957,94 @@ export async function LA17(): Promise<string> {
     sheet.remove()
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${ids.length} styles`
+}
+
+/**
+ * An exit touches nothing but what leaves: no child comes or goes for its
+ * measure, a scroll-driven animation follows its scroller, one that was over
+ * runs when a rule starts it again, and an item inside the one that leaves has
+ * its own transitions. One of a percent size keeps the size it had.
+ */
+export async function LA18(): Promise<string> {
+    const sheet = sheetOf(`
+        @keyframes la18 { from { width: 0px; } to { width: 100px; } }
+        .la18 { padding: 16px; }
+        .la18 > * { height: 30px; }
+        .la18 > :last-child { animation: la18 100ms linear both; }
+        .la18.again > :last-child { animation: la18 4s linear both; }
+        .la18-bar { position: fixed; animation: la18 linear both; animation-timeline: scroll(root); }
+        .la18-in { width: 200px; transition: width 1s linear; }
+        .la18-in.out { width: 0px; }`)
+    const tall = make('height: 4000px; width: 10px;')
+    const bar = make('')
+    bar.className = 'la18-bar'
+    const Inner = () => {
+        const { ref, style, isPresent } = usePresence(
+            { enter: { opacity: 1 }, exit: { opacity: 0 } },
+            { transition: ani.curve({ duration: 5, ease: 'linear' }) }
+        )
+        return createElement('i', {
+            ref,
+            className: `la18-in${isPresent ? '' : ' out'}`,
+            style: { display: 'block', ...style },
+        })
+    }
+    const list = exits(
+        ['wide', 'around', 'last'],
+        (id) => ({
+            style: id === 'wide' ? { minWidth: '100%' } : {},
+            children: id === 'around' && createElement(Inner),
+        }),
+        'la18'
+    )
+    const { host, row } = list
+    const wrong: string[] = []
+    const scrolled = async (top: number) => {
+        window.scrollTo(0, top)
+        await frame()
+        await frame()
+        await frame()
+        return bar.getBoundingClientRect().width
+    }
+    const driven = CSS.supports('animation-timeline: scroll()')
+    const far = await scrolled(900)
+    await scrolled(300)
+    await sleep(150)
+    let children = 0
+    const watch = new MutationObserver((records) => {
+        children += records.length
+    })
+    watch.observe(host, { childList: true, subtree: true })
+
+    const wide = boxOf(row('wide'))
+    list.show('around', 'last')
+    expectBox(row('wide'), wide, 0.1, 'of a percent size')
+    await frame()
+
+    const inner = row('around').firstElementChild!
+    list.show('last')
+    await sleep(300)
+    const width = inner.getBoundingClientRect().width
+    if (width < 20 || width > 180)
+        wrong.push(`the one inside is ${width} wide on its way from 200 to 0`)
+
+    host.classList.add('again')
+    await frame()
+    await sleep(200)
+    const again = row('last').getAnimations()[0]
+    if (again?.playState !== 'running')
+        wrong.push(`the one that runs again is ${again?.playState}`)
+
+    if (driven) {
+        const now = await scrolled(900)
+        if (Math.abs(now - far) > 0.5)
+            wrong.push(`the bar is ${now} wide, not ${far}`)
+    }
+    watch.disconnect()
+    if (children > 0) wrong.push(`${children} changes of children`)
+    window.scrollTo(0, 0)
+    list.dispose()
+    for (const one of [tall, bar, sheet]) one.remove()
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return driven ? 'with a scroll-driven one' : 'without a scroll-driven one'
 }

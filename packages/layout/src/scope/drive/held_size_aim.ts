@@ -1,5 +1,5 @@
 import type { Box } from '../../geometry'
-import type { HeldSize, TimeOrigin } from '../../held_size'
+import { HOLD_SIZE_TOL, type HeldSize, type TimeOrigin } from '../../held_size'
 import { createTrack } from '../../solve'
 import { ONE_FRAME_S } from '../constants'
 import type { ScopeConfig } from '../ledger/config'
@@ -30,10 +30,17 @@ export function aimHeldSize(
     if (size.aimedAt(target.w, target.h)) return
     const moving = Math.abs(size.vw) > 1e-9 || Math.abs(size.vh) > 1e-9
     const resolved = config.motionOf(p, reduced)
+    // less than a frame is no time to go anywhere but where it goes anyway:
+    // the full motion, at the rate it has now, would take it past its end
+    const arrives = (from: number, to: number, rate: number) =>
+        Math.abs(to - from - rate * remaining!) <= HOLD_SIZE_TOL
     const motion =
         resolved.kind === 'timing' &&
         remaining !== null &&
-        remaining > ONE_FRAME_S
+        (remaining > ONE_FRAME_S ||
+            (remaining > 0 &&
+                arrives(size.w, target.w, size.vw) &&
+                arrives(size.h, target.h, size.vh)))
             ? { ...resolved, duration: remaining }
             : resolved
     const track = createTrack(

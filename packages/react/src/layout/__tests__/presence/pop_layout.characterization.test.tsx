@@ -3,6 +3,7 @@
 import { ani } from '@freestylejs/ani-core'
 import type { CSSProperties } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { act, mount } from '../../../__tests__/helpers'
 import { AnimatePresence, usePresence } from '../..'
@@ -469,7 +470,6 @@ async function runPopCase(row: GeometryCase) {
     const clock = createManualClock()
     const styles = new Map<Element, CSSStyleDeclaration>()
     let viewContainer: HTMLElement | null = null
-    let rects: { mockRestore(): void } | null = null
     const styleSpy = vi
         .spyOn(window, 'getComputedStyle')
         .mockImplementation((node: Element) => styles.get(node) ?? fakeStyle())
@@ -523,28 +523,15 @@ async function runPopCase(row: GeometryCase) {
 
         const rowRect = row.rowRect ?? ([160, 90, 80, 40] as const)
         const blockRect = row.blockRect ?? ([100, 50, 400, 200] as const)
-        element.getBoundingClientRect = () => fakeRect(...rowRect)
-        // the browser's part: where it draws a point that is set in the block
-        const frame = frameOf(row, blockRect)
-        rects = vi
-            .spyOn(Element.prototype, 'getBoundingClientRect')
-            .mockImplementation(function (this: HTMLElement) {
-                expect(this.localName).toBe('ani-point')
-                const [sx, sy, left, top] = frame
-                return fakeRect(
-                    left + Number.parseFloat(this.style.left) * sx,
-                    top + Number.parseFloat(this.style.top) * sy,
-                    0,
-                    0
-                )
-            })
+        standIn(element, () => fakeRect(...rowRect), frameOf(row, blockRect))
+        const count = view.container.querySelectorAll('*').length
 
         await view.rerender(<App show={false} />)
         const exiting = view.container.querySelector(
             '[data-node="row"]'
         ) as HTMLElement
-        // nothing of the measuring is left in the page
-        expect(view.container.querySelector('ani-point')).toBeNull()
+        // measuring adds nothing to the page
+        expect(view.container.querySelectorAll('*')).toHaveLength(count)
         const px = (value: string) =>
             `${Number(Number.parseFloat(value).toFixed(6)) + 0}px`
         const actual = {
@@ -556,7 +543,6 @@ async function runPopCase(row: GeometryCase) {
         await act(async () => clock.frames(20))
         return actual
     } finally {
-        rects?.mockRestore()
         styleSpy.mockRestore()
         await view.unmount()
     }

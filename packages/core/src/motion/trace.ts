@@ -1135,8 +1135,9 @@ function frameOf(
         easing,
     }
     const texts = textsOf(declarations, values)
+    // by the names Web Animations knows styles by
     for (let i = 0; i < texts.length; i++)
-        frame[declarations[i]!.name] = texts[i]!
+        frame[camel(declarations[i]!.name)] = texts[i]!
     return frame
 }
 
@@ -1432,7 +1433,7 @@ class Trace {
             const { declarations } = item.shape
             const texts = textsOf(declarations, a)
             for (let i = 0; i < texts.length; i++)
-                frame[declarations[i]!.name] = texts[i]!
+                frame[camel(declarations[i]!.name)] = texts[i]!
         } else {
             const style = render(
                 item.record((slot) => a[slot]!),

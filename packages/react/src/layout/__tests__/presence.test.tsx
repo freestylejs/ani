@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { act, mount } from '../../__tests__/helpers'
 import {
@@ -78,19 +79,8 @@ async function popInside(
     }
     const view = await mount(<App show={true} />)
     const row = view.container.querySelector('[data-id="row"]') as HTMLElement
-    row.getBoundingClientRect = drawn
-    const points = vi
-        .spyOn(Element.prototype, 'getBoundingClientRect')
-        .mockImplementation(function (this: HTMLElement) {
-            return rect(
-                left0 + scale * (Number.parseFloat(this.style.left) || 0),
-                top0 + scale * (Number.parseFloat(this.style.top) || 0),
-                0,
-                0
-            )()
-        })
+    standIn(row, drawn, [scale, scale, left0, top0])
     await view.rerender(<App show={false} />)
-    points.mockRestore()
     const exiting = view.container.querySelector(
         '[data-id="row"]'
     ) as HTMLElement
@@ -869,18 +859,7 @@ describe('react presence', () => {
             const row = view.container.querySelector(
                 '[data-id="row"]'
             ) as HTMLElement
-            row.getBoundingClientRect = () =>
-                ({
-                    left: 80,
-                    top: 10,
-                    x: 80,
-                    y: 10,
-                    right: 120,
-                    bottom: 30,
-                    width: 40,
-                    height: 20,
-                    toJSON: () => ({}),
-                }) as DOMRect
+            standIn(row, rect(80, 10, 40, 20))
             await view.rerender(<App show={true} width={40} />)
             await view.rerender(<App show={false} width={40} />)
             const exiting = view.container.querySelector(

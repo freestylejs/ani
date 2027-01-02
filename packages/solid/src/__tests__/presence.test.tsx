@@ -17,6 +17,7 @@ import {
     Show,
 } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../core/src/testing/index'
 import {
     AnimatePresence,
@@ -339,20 +340,8 @@ describe('`popLayout`', () => {
         )
         const view = await mount(Block, { ids: ['row'] })
         const element = find(view, 'row')!
-        element.getBoundingClientRect = drawn
-        const points = vi
-            .spyOn(Element.prototype, 'getBoundingClientRect')
-            .mockImplementation(function (this: Element) {
-                const { left, top } = (this as HTMLElement).style
-                return new DOMRect(
-                    left0 + scale * (Number.parseFloat(left) || 0),
-                    top0 + scale * (Number.parseFloat(top) || 0),
-                    0,
-                    0
-                )
-            })
+        standIn(element, drawn, [scale, scale, left0, top0])
         await view.rerender({ ids: [] })
-        points.mockRestore()
         const { position, left, top, width, height, boxSizing } = element.style
         expect(position).toBe('absolute')
         expect(boxSizing).toBe('border-box')
@@ -412,14 +401,14 @@ describe('`popLayout`', () => {
         const { Page, turn } = rows(fadeOut, { mode: 'popLayout' })
         const view = await mount(Page, { ids: ['a', 'b'] })
         const b = find(view, 'b')!
-        b.getBoundingClientRect = box(0, 0, 10, 10)
+        standIn(b, box(0, 0, 10, 10))
         await view.rerender({ ids: ['b', 'a'] })
-        b.getBoundingClientRect = box(80, 10, 40, 20)
+        standIn(b, box(80, 10, 40, 20))
         await view.rerender({ ids: ['a'] })
         expect(b.style.left).toBe('80px')
         expect(b.style.width).toBe('40px')
         // and once an exit
-        b.getBoundingClientRect = box(5, 5, 5, 5)
+        standIn(b, box(5, 5, 5, 5))
         await view.rerender({ ids: ['c', 'a'] })
         expect(b.style.left).toBe('80px')
         await turn(20)

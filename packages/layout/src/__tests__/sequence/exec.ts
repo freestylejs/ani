@@ -157,6 +157,8 @@ interface Drive {
      * nothing to land, and the node is at rest from that task on (§5.10).
      */
     landedAtOnce: boolean
+    /** Taken from a landing that a frame drew: it may have run until then. */
+    caughtLanding: boolean
 }
 
 interface Check {
@@ -715,9 +717,16 @@ export async function runSequence(
                 checks.splice(i, 1)
                 continue
             }
+            const off = (want: Box) =>
+                check.originOnly
+                    ? Math.max(
+                          Math.abs(centre(box).x - centre(want).x),
+                          Math.abs(centre(box).y - centre(want).y)
+                      )
+                    : diff(box, want)
             if (check.or) {
-                const other = diff(box, predict(check.or, now))
-                if (diff(box, predict(check.seg, now)) > TOL) {
+                const other = off(predict(check.or, now))
+                if (off(predict(check.seg, now)) > TOL) {
                     // it was the other one
                     check.seg = check.or
                     segments.set(check.name, check.or)
@@ -725,12 +734,7 @@ export async function runSequence(
                 } else if (other > TOL) check.or = undefined
             }
             const want = predict(check.seg, now)
-            const e = check.originOnly
-                ? Math.max(
-                      Math.abs(centre(box).x - centre(want).x),
-                      Math.abs(centre(box).y - centre(want).y)
-                  )
-                : diff(box, want)
+            const e = off(want)
             if (!(e <= TOL))
                 fail(
                     'I2',
@@ -1072,7 +1076,7 @@ export async function runSequence(
         v: { x: number; y: number }
     ): number {
         const it = items.get(name)!
-        const from = lastPainted.get(name) ?? it.layout
+        const from = lastPainted.get(name) ?? heldResized.get(name) ?? it.layout
         const dist = Math.max(
             Math.abs(centre(from).x - centre(it.layout).x),
             Math.abs(centre(from).y - centre(it.layout).y),
@@ -1456,9 +1460,11 @@ export async function runSequence(
                     if (until !== busyBefore.get(n))
                         busyUntil.set(n, busyBefore.get(n) ?? 0)
                 // §4.5: a landing no frame has drawn since its release keeps the
-                // painted state of the hold it came from
+                // painted state of the hold it came from, unless its key
+                // changed: that ended it
                 const caught = drives.get(it.name)
                 if (
+                    wasHold !== 'landing' ||
                     caught?.expect !== 'terminal' ||
                     caught.landedAtOnce ||
                     caught.releasedFrame !== frames ||
@@ -1479,6 +1485,11 @@ export async function runSequence(
                     releasedFrame: -1,
                     releasedMoving: false,
                     landedAtOnce: false,
+                    caughtLanding:
+                        wasHold === 'landing' &&
+                        caught?.expect === 'terminal' &&
+                        !caught.landedAtOnce &&
+                        caught.releasedFrame !== frames,
                 })
                 // a take under the kill switch reports its element (§5.10)
                 if (world.mode === 'snap')
@@ -1564,18 +1575,26 @@ export async function runSequence(
                     // unpainted one starts from rest at the release (§4.5)
                     const painted = frames > (takenAt.get(it.name) ?? frames)
                     if (from) {
-                        const seg = segment(
-                            motion,
-                            from,
-                            it.layout,
-                            { x: v.x, y: v.y, w: 0, h: 0 },
-                            painted ? lastFrame : mc.now,
-                            !painted
-                        )
+                        const landing = (on: boolean) =>
+                            segment(
+                                motion,
+                                from,
+                                it.layout,
+                                { x: v.x, y: v.y, w: 0, h: 0 },
+                                on ? lastFrame : mc.now,
+                                !on
+                            )
+                        const seg = landing(painted)
                         segments.set(it.name, seg)
                         checks.push({
                             name: it.name,
                             seg,
+                            // a landing caught where it ends was painted
+                            // while it ran, and its hold stays so (§4.5)
+                            or:
+                                !painted && d.caughtLanding
+                                    ? landing(true)
+                                    : undefined,
                             from: mc.now,
                             frames: 0,
                             label: `${name}(${v.x},${v.y})`,
@@ -1583,6 +1602,13 @@ export async function runSequence(
                         })
                     }
                 }
+                // the size channels keep the track they had through the hold
+                const sized = busyUntil.get(it.name) ?? 0
+                if (mc.now <= sized)
+                    sizing.set(
+                        it.name,
+                        Math.max(sized, sizing.get(it.name) ?? 0)
+                    )
                 // R10 (5.A ruling): the release's read adopts a held resize in
                 // place, which no frame drew: from this task the node is
                 // presented at its CSS box under the pose last painted (a
@@ -1805,12 +1831,16 @@ export async function runSequence(
                 mc.setReducedMotion(world.reduced)
                 segments.clear()
                 checks.length = 0
+                // it ends a landing, and turned back does not start it again
+                for (const d of drives.values()) d.releasedMoving = false
                 return
             case 'hidden':
                 disturb()
                 mc.setHidden(world.hidden)
                 // the clock is suspended by a page that hides while it runs
                 if (world.hidden && mc.pending > 0) resumed = true
+                // and a landing loses the time of the frame after it
+                for (const d of drives.values()) d.deadline += FRAME_MS.jank
                 segments.clear()
                 checks.length = 0
                 return
@@ -1890,6 +1920,10 @@ export async function runSequence(
         keyed.clear()
         if (!animate || scaled) {
             segments.clear()
+            // a new identity snaps (§4.7), in a hidden page too
+            for (const name of rekeyed)
+                if (world.ps.get(name)?.hold !== 'held')
+                    lastPainted.set(name, item(name).layout)
             return
         }
         const busy =
@@ -2068,6 +2102,7 @@ export async function runSequence(
                             frames: 0,
                             label: `re-plan ${it.name} (moved by itself)`,
                         })
+                        busyUntil.set(it.name, mc.now + busy)
                     }
                     continue
                 }
