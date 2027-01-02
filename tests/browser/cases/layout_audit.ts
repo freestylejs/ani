@@ -860,7 +860,9 @@ export async function LA16(): Promise<string> {
     card.attachShadow({ mode: 'open' }).append(inner)
     row('moves').append(card)
     sheet.textContent +=
-        '.la16 > :last-child .la16-card::part(dot) { animation: la16 4s linear; }'
+        '.la16.moved > :last-child .la16-card::part(dot) { transition: translate 4s linear; translate: 400px; }'
+    // a transition starts from a style that was there
+    await frame()
     await frame()
     host.classList.add('moved')
     await sleep(500)
