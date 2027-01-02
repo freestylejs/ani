@@ -268,13 +268,22 @@ interface RetakeState {
     readonly painted: boolean
     readonly drawn: ReadonlyMap<Participant, Box>
     readonly rates: ReadonlyMap<Participant, BoxVelocity>
-    readonly tracked: ReadonlySet<Participant>
     /**
-     * The pending time origin of each tracked residual no frame has drawn
-     * since it was planned from rest, taken before the landing settles
-     * (§4.5 l.491; 5.A R12).
+     * The time of each residual that runs, taken before the landing settles
+     * (that drops its drive): what the finger caught goes on from there
+     * (§4.5).
      */
-    readonly restOrigins: ReadonlyMap<Participant, number>
+    readonly times: ReadonlyMap<Participant, TrackTime>
+}
+
+/** How far a track's time has come (§4.5). */
+interface TrackTime {
+    readonly origin: TimeOrigin
+    /**
+     * No frame has drawn it since it was planned from rest: it is still at
+     * rest whatever its analytic rate says.
+     */
+    readonly resting: boolean
 }
 
 interface Run {
@@ -438,5 +447,6 @@ export type {
     Run,
     StyleReader,
     Timeline,
+    TrackTime,
     Write,
 }

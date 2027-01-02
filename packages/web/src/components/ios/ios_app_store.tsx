@@ -223,7 +223,8 @@ export function IosAppStore(props: IosAppStoreProps) {
                 (engine.openId === selected && engine.state !== 'closing')
             )
                 return
-            const open = () => engine.open(selected, target, photoOf(item))
+            const open = (on: ArticleSurface) =>
+                engine.open(selected, on, photoOf(item))
             // The article's photo is a new <img>: until it can paint, the
             // card stays as it is (pressed) and the article hidden, so no
             // frame shows a blank card.
@@ -233,7 +234,7 @@ export function IosAppStore(props: IosAppStoreProps) {
                 typeof photo.decode !== 'function' ||
                 engine.state === 'closing'
             ) {
-                open()
+                open(target)
                 return
             }
             let live = true
@@ -241,7 +242,11 @@ export function IosAppStore(props: IosAppStoreProps) {
                 .decode()
                 .catch(() => undefined)
                 .then(() => {
-                    if (live && surface.current === target) open()
+                    // The surface as it is mounted now, not the one this
+                    // effect read: StrictMode replays the article's effects,
+                    // which publishes the same elements as a new record.
+                    const now = surface.current
+                    if (live && now) open(now)
                 })
             return () => {
                 live = false

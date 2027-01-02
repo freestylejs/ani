@@ -43,10 +43,17 @@ import type {
     Geometry,
     Participant,
     RetakeState,
+    TrackTime,
 } from '../model'
 import { measureGeometry, measureNow } from '../read/geometry'
 import type { TreeReader } from '../read/tree'
-import { isLiveHold, restSize, runs, timelineRemaining } from '../track_math'
+import {
+    isLiveHold,
+    restSize,
+    runs,
+    timelineRemaining,
+    trackTime,
+} from '../track_math'
 import type { DriveStarter } from './drive_starter'
 import { startStatic } from './drive_starter'
 import type { DriveHandles } from './handle'
@@ -321,7 +328,10 @@ export class DriveTake {
             q.ride = hold
             hold.rides.add(q)
             heldReads.ensureFrameFor(q)
-            if (!(retake ? retake.tracked.has(q) : runs(q.drive))) continue
+            const time = retake
+                ? retake.times.get(q)
+                : runs(q.drive) && trackTime(q.drive!)
+            if (!time) continue
             const { parent } = q
             this.#ports.residual.plan(
                 q,
@@ -333,9 +343,7 @@ export class DriveTake {
                 parent,
                 parent && (rates.get(parent) ?? ZERO_VELOCITY),
                 parent && anchorDrawnOf(parent),
-                ...(retake
-                    ? ([retake.restOrigins.get(q) ?? null] as const)
-                    : [])
+                time
             )
         }
         hold.lastHX = h.x
@@ -386,17 +394,14 @@ export class DriveTake {
     ): RetakeState {
         const drawn = new Map<Participant, Box>()
         const rates = new Map<Participant, BoxVelocity>()
-        const tracked = new Set<Participant>()
-        const restOrigins = new Map<Participant, number>()
+        const times = new Map<Participant, TrackTime>()
         const { velocities } = drawnRates(frameNodes)
         this.#ports.frame.nodes.forEach(({ p: q }, i) => {
             drawn.set(q, frameSolved[i]!.drawn)
             rates.set(q, velocities[i]!)
             const d = q.drive
             if (q === p || !d || !runs(d)) return
-            tracked.add(q)
-            if (d.origin !== null && !d.track?.moving)
-                restOrigins.set(q, d.origin)
+            times.set(q, trackTime(d))
         })
         return {
             takeX: rect.x + g.fx * rect.w,
@@ -406,8 +411,7 @@ export class DriveTake {
             painted: existingHold.painted,
             drawn,
             rates,
-            tracked,
-            restOrigins,
+            times,
         }
     }
 

@@ -22,6 +22,7 @@ import type {
     Participant,
     ParticipantTree,
     Timeline,
+    TrackTime,
 } from '../../scope/model'
 import {
     type BoxVelocity,
@@ -92,6 +93,9 @@ function drive(
         authored,
     })
 }
+
+/** The time of a `drive()` whose track starts from rest. */
+const resting: TrackTime = { origin: 17, resting: true }
 
 function solveNode(g: Geometry, overrides: Partial<SolveNode> = {}): SolveNode {
     return {
@@ -407,7 +411,7 @@ function fixture() {
                     readonly w: number
                     readonly h: number
                 } | null,
-                _restOrigin?: number | null
+                _time?: TrackTime | null
             ) => {
                 events.push(`residual:${q.order}`)
                 expect(q.ride).toBe(p.hold)
@@ -1706,6 +1710,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rate,
                 presented,
+                resting,
             ],
             [
                 q2,
@@ -1717,6 +1722,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rate,
                 presented,
+                resting,
             ],
         ])
         expect(
@@ -1809,14 +1815,15 @@ describe('DriveTake (§5.10)', () => {
             'clamp',
             anchor,
             parentRate,
-            box
+            box,
+            resting
         )
         expect(q.ride).toBe(h)
         expect(h.rides.has(q)).toBe(true)
         expect(h.rides.has(parent)).toBe(source !== 'missing')
     })
 
-    it('uses the pre-settlement drawn/rate/track snapshots and pending rest origins for retake residuals', () => {
+    it('hands each residual the drawn box, rate and time it had before the landing settled', () => {
         const f = fixture()
         const { p } = f
         f.landing()
@@ -1954,7 +1961,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rates[0],
                 before[0]!.drawn,
-                73,
+                { origin: 73, resting: true },
             ],
             [
                 q2,
@@ -1966,7 +1973,7 @@ describe('DriveTake (§5.10)', () => {
                 bridge,
                 rates[2],
                 before[2]!.drawn,
-                null,
+                { origin: 74, resting: false },
             ],
             [
                 q3,
@@ -1978,7 +1985,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rates[0],
                 before[0]!.drawn,
-                null,
+                { origin: null, resting: false },
             ],
         ])
         expect(f.residual.plan.mock.calls[0]?.[1]).toEqual(q1Drawn)
@@ -2019,7 +2026,7 @@ describe('DriveTake (§5.10)', () => {
             f.p,
             ZERO_VELOCITY,
             a,
-            17
+            resting
         )
     })
 })
