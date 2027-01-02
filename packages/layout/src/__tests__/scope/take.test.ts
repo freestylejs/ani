@@ -1055,7 +1055,7 @@ describe('DriveTake (§5.10)', () => {
         p.element.style.translate = '30px -10px'
         p.element.style.scale = '2 3'
         const presented = f.model.rect(p.element)
-        const analytic = { x: 70, y: 20, w: 150, h: 100 }
+        const analytic = { ...presented, x: 70, y: 20 }
         if (baseline !== 'no-frame') {
             f.setFrame([
                 [
@@ -1807,7 +1807,11 @@ describe('DriveTake (§5.10)', () => {
                   : source === 'geometry'
                     ? parent.geometry!.a
                     : null
-        expect(f.residual.plan).toHaveBeenCalledExactlyOnceWith(
+        // and a parent drawn away from its A by a flight above it comes back too
+        expect(f.residual.plan.mock.calls.map(([one]) => one)).toEqual(
+            source === 'frame' ? [parent, q] : [q]
+        )
+        expect(f.residual.plan).toHaveBeenLastCalledWith(
             q,
             q.geometry.a,
             ZERO_VELOCITY,
@@ -1951,7 +1955,18 @@ describe('DriveTake (§5.10)', () => {
         ])
         expect(f.starter.ensure.mock.calls.map(([q]) => q)).toEqual([p, q1])
         const displacement = { x: 30, y: -10 }
-        expect(f.residual.plan.mock.calls).toEqual([
+        // those with no flight of their own left, that the owner's had carried
+        // away from their A
+        const carried = [bridge, ended, staticBefore]
+        expect(
+            f.residual.plan.mock.calls
+                .filter(([q]) => carried.includes(q))
+                .map((call) => [call[0], call[9]])
+        ).toEqual(carried.map((q) => [q, { origin: null, resting: false }]))
+        const flying = f.residual.plan.mock.calls.filter(
+            ([q]) => !carried.includes(q)
+        )
+        expect(flying).toEqual([
             [
                 q1,
                 before[1]!.drawn,
@@ -1989,10 +2004,10 @@ describe('DriveTake (§5.10)', () => {
                 { origin: null, resting: false },
             ],
         ])
-        expect(f.residual.plan.mock.calls[0]?.[1]).toEqual(q1Drawn)
-        expect(f.residual.plan.mock.calls[0]?.[2]).toEqual(r1)
-        expect(f.residual.plan.mock.calls[0]?.[8]).toEqual(ownerDrawn)
-        expect(f.residual.plan.mock.calls[1]?.[8]).toEqual(bridgeDrawn)
+        expect(flying[0]?.[1]).toEqual(q1Drawn)
+        expect(flying[0]?.[2]).toEqual(r1)
+        expect(flying[0]?.[8]).toEqual(ownerDrawn)
+        expect(flying[1]?.[8]).toEqual(bridgeDrawn)
         expect(h.lastHX).toBe(displacement.x)
         expect(h.lastHY).toBe(displacement.y)
         expect(f.events.lastIndexOf('start')).toBeGreaterThan(

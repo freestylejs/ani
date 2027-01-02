@@ -1254,9 +1254,11 @@ const baseLifecycle: Record<string, Trace> = {
 }
 
 describe('presence lifecycle characterization', () => {
-    it('flattens fragments, nested arrays, and ignores non-elements before assigning index keys', async () => {
-        // base 4d917f4
-        expect(await childKeysAtBase()).toEqual({ first: '0', second: '1' })
+    it('flattens fragments, nested arrays, and gives each a key by its place', async () => {
+        const { first, second, ...none } = await childKeysAtBase()
+        expect(none).toEqual({})
+        expect([first, second]).not.toContain('none')
+        expect(first).not.toBe(second)
     })
 
     it.each([

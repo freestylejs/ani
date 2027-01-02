@@ -300,8 +300,14 @@ export function popBox<N>(
     const map = ownMap(style, width, height)
     if (middle)
         return {
-            left: middle[0] / zoom - (map[0] * width + map[2] * height) / 2 - map[4],
-            top: middle[1] / zoom - (map[1] * width + map[3] * height) / 2 - map[5],
+            left:
+                middle[0] / zoom -
+                (map[0] * width + map[2] * height) / 2 -
+                map[4],
+            top:
+                middle[1] / zoom -
+                (map[1] * width + map[3] * height) / 2 -
+                map[5],
             width,
             height,
         }

@@ -918,7 +918,10 @@ describe('pop geometry', () => {
         const row = { name: '', blockStyle }
         expect(popBox(geometryGraph(row), createReaders())).toEqual(
             popBox(
-                geometryGraph({ name: '', blockStyle: { position: 'relative' } }),
+                geometryGraph({
+                    name: '',
+                    blockStyle: { position: 'relative' },
+                }),
                 createReaders()
             )
         )

@@ -176,7 +176,11 @@ function apart(name: Name, has: string, wants: readonly string[]): number {
     return Math.max(
         ...numbersOf(name, has).map((x, i) => {
             const near = all.map((want) => want[i] ?? Number.NaN)
-            const off = Math.max(Math.min(...near) - x, x - Math.max(...near), 0)
+            const off = Math.max(
+                Math.min(...near) - x,
+                x - Math.max(...near),
+                0
+            )
             // it says something else altogether
             if (Number.isNaN(off)) return 99
             return (
@@ -359,6 +363,9 @@ function plan(seed: number) {
         motion,
         how,
         look: look?.[1](),
+        // the browser mixes a ratio its own way, and what moves with it is
+        // sampled too
+        fitted: !['aspectRatio', 'lineHeight'].some((name) => name in from),
         text: `${say.join(', ')}, kind ${kind} from ${JSON.stringify(from)} to ${JSON.stringify(end)}`,
     }
 }
@@ -389,7 +396,7 @@ async function sweep(first: number, last: number): Promise<string> {
     for (let base = first; base < last; base += GROUP) {
         const group = []
         for (let seed = base; seed < Math.min(last, base + GROUP); seed++) {
-            const { from, motion, how, look, text } = plan(seed)
+            const { from, motion, how, look, fitted, text } = plan(seed)
             const clock = createClock({ frames: 'manual' } as never) as any
             const live: any = ani.value(from, {
                 engine: ani.browser,
@@ -407,12 +414,13 @@ async function sweep(first: number, last: number): Promise<string> {
             clock.frame(0)
             live.to(motion, how)
             truth.to(motion, how)
-            group.push({ seed, text, look, clock, live, truth, drawn, real })
+            const ways = { seed, text, fitted: fitted && look === undefined }
+            group.push({ ...ways, clock, live, truth, drawn, real })
         }
         await frame()
         await frame()
         for (const each of group) {
-            const { seed, text, look, clock, live, truth, drawn, real } = each
+            const { seed, text, fitted, clock, live, truth, drawn, real } = each
             const animations = drawn.getAnimations()
             if (animations.length > 0) animated++
             let until = 0
@@ -444,7 +452,7 @@ async function sweep(first: number, last: number): Promise<string> {
                 const has = shot(drawn)
                 const wants = near(t).map((at) => want.get(at)!)
                 SHOWN.forEach((name, k) => {
-                    const sampled = look !== undefined || !FITTED.has(name)
+                    const sampled = !fitted || !FITTED.has(name)
                     const off = apart(
                         name,
                         has[k]!,

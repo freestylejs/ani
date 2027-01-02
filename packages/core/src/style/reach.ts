@@ -20,9 +20,12 @@ export interface Reach {
 /** Styles of no number below 0. */
 const UPWARD =
     /^(?:aspect|border|outline(?!O)|columnR|columns|flex|font(?:$|Size|Stretch)|perspective$|zoom|r[xy]?$|stroke(?:D.*y$|M))|padding|(?:width|height|size|radius|gap|basis)$/i
-/** Those the browser mixes in a way of its own, or not at all. */
+/**
+ * Those the browser mixes in a way of its own, or not at all. Safari lets a line
+ * height go below 0 between two keyframes, and draws the line as if none was set.
+ */
 const UNEVEN =
-    /^(?:-|animation|aspectR|background$|grid(?!.*gap)|mask$|font$)|image|ineClamp$/i
+    /^(?:-|animation|aspectR|background$|grid(?!.*gap)|mask$|font$|lineH)|image|ineClamp$/i
 
 /** Functions of no number below 0, up to what is said in them. */
 const RISING =

@@ -15,6 +15,7 @@ import {
     popStyle,
 } from '../../../packages/binding/src/presence_binding'
 import { createContainer, expectClose, expectEqual } from './assert'
+import { silenceWarnings } from './layout_kit'
 
 export const caseTimeouts: Record<string, number> = { LA5: 30_000 }
 
@@ -63,10 +64,9 @@ export async function LA1(): Promise<string> {
         element.style.left = '400px'
     })
     await transition.ready
-    const count = retimeViewTransition({
-        timing: ani.curve({ duration: 1, ease: 'linear' }),
-        duration: 0.4,
-    } as never)
+    const count = retimeViewTransition(
+        ani.curve({ duration: 0.4, ease: 'linear' })
+    )
     if (count === 0) throw new Error('nothing was retimed')
     const running = document
         .getAnimations()
@@ -180,6 +180,7 @@ export async function LA3(): Promise<void> {
 
 /** A child of a growing parent is drawn as it is, or said not to be. */
 export async function LA4(): Promise<void> {
+    const warnings = silenceWarnings()
     for (const [css, followed] of [
         ['translate: calc(5% + 10px) 4px', true],
         ['scale: 1.2', true],
@@ -207,9 +208,12 @@ export async function LA4(): Promise<void> {
         expectEqual(snaps, followed ? [] : ['unsupported'], css)
         expectEqual(report.snapped.length, followed ? 0 : 1, css)
         expectBox(child, was, 0.6, `${css}, at the end`)
+        // a development build says why
+        expectEqual(warnings.messages.splice(0).length > 0, !followed, css)
         group.dispose()
         parent.remove()
     }
+    warnings.restore()
 }
 
 /** A scroll that ends with no word of it does not keep a shared element from flying. */

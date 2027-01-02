@@ -25,19 +25,20 @@ import type { Plan, Step } from './read'
 /**
  * Whether the browser draws every number between two keyframes as they move:
  * one shown in two places is as far from its goal in both, so each place takes
- * as much of it.
+ * as much of it, and as an integer in both or in neither.
  */
 function evenly(declarations: readonly Declaration[]): boolean {
     const first: Part[] = []
     for (const { parts, decode } of declarations)
         for (const part of parts) {
-            const { lane, least, most, even } = part
+            const { lane, least, most, even, steps } = part
             const other = (first[lane] ??= part)
             if (
                 decode !== null ||
                 !even ||
                 other.least !== least ||
-                other.most !== most
+                other.most !== most ||
+                (other.steps === 1) !== (steps === 1)
             )
                 return false
         }

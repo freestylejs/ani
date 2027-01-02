@@ -7,6 +7,7 @@ import {
     type VisibilitySource,
 } from '../loop/clock'
 import { quantize, stepsOf } from '../style/keys'
+import { reachOf, within } from '../style/reach'
 
 declare const __ANI_DEV__: boolean
 
@@ -185,11 +186,12 @@ export function createManualClock(
 
 /**
  * The number the frame clock writes to the style key `key` for `value`: the
- * value rounded to that key's grid (ARCHITECTURE C-7.1). Use it to assert a
+ * value rounded to that key's grid (ARCHITECTURE C-7.1), and no less or more
+ * than CSS takes (C-6.5: a width goes to 0, an opacity from 0 to 1). Use it to assert a
  * rendered style against a value read from the engine, which stays exact.
  */
 export function frameWritten(key: string, value: number): number {
-    return quantize(value, stepsOf(key))
+    return within(reachOf(key), quantize(value, stepsOf(key)))
 }
 
 export { resetDefaultClock }

@@ -436,6 +436,40 @@ describe('ani.browser', () => {
         }
     })
 
+    it.each([
+        ['a spring that swings', ani.spring({ duration: 0.8, bounce: 0.6 })],
+        [
+            'an ease that swings',
+            ani.curve({
+                duration: 0.8,
+                ease: (t) =>
+                    t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(12 * t),
+            }),
+        ],
+    ] as const)('an integer is drawn as the one it is at or the next, by %s', (_, how) => {
+        for (const [from, to] of [
+            [20, 0],
+            [0, 3],
+            [18.088, 0.4],
+        ] as const)
+            for (const beside of [{}, { translateX: 200 }]) {
+                const h = host()
+                const b = bench()
+                const e = box()
+                const start = { zIndex: from, translateX: 0 }
+                const real = ani.value(start, { clock: b.clock })
+                const m = ani.value(start, { engine: h.engine })
+                m.bind(e)
+                m.to({ zIndex: to, ...beside }, how)
+                real.to({ zIndex: to, ...beside }, how)
+                for (let i = 0; i < 90; i++) {
+                    b.run(0.01)
+                    h.pass(10)
+                    near(drawn(e, 'zIndex')[0]!, real.value.zIndex, 0.8)
+                }
+            }
+    })
+
     it("an endless loop is the browser's", () => {
         const h = host(),
             e = box(),

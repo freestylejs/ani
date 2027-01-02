@@ -25,10 +25,7 @@ interface CapturePorts {
         Participants,
         'closed' | 'document' | 'sequence' | 'get' | 'connected'
     >
-    readonly config: ConfigView<
-        'maxParticipants',
-        'inFrame' | 'read' | 'now'
-    >
+    readonly config: ConfigView<'maxParticipants', 'inFrame' | 'read' | 'now'>
     readonly tree: Pick<TreeReader, 'last' | 'pass'>
     readonly roots: Pick<RootWatch, 'sharedCount' | 'scrollingAround'>
     readonly history: Pick<
