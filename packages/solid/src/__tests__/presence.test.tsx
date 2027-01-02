@@ -17,6 +17,7 @@ import {
     Show,
 } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../core/src/testing/index'
 import {
     AnimatePresence,
@@ -319,11 +320,15 @@ describe('`popLayout`', () => {
     const box = (left: number, top: number, width: number, height: number) =>
         vi.fn(() => new DOMRect(left, top, width, height))
 
-    /** Where a row is lifted to, inside a block drawn as `stub` says. */
+    /**
+     * Where a row is lifted to that is drawn at `drawn`. The browser's part is
+     * given: how it scales what is set in the block, and from where.
+     */
     async function lifted(
         block: JSX.CSSProperties,
         row: JSX.CSSProperties,
-        stub: (row: HTMLElement, block: HTMLElement) => void
+        drawn: () => DOMRect,
+        [scale, left0, top0]: readonly [number, number, number] = [1, 0, 0]
     ) {
         const { Page, turn } = rows(fadeOut, { mode: 'popLayout', style: row })
         const Block = (props: { ids: string[] }) => (
@@ -335,7 +340,7 @@ describe('`popLayout`', () => {
         )
         const view = await mount(Block, { ids: ['row'] })
         const element = find(view, 'row')!
-        stub(element, view.container.querySelector('div')!)
+        standIn(element, drawn, [scale, scale, left0, top0])
         await view.rerender({ ids: [] })
         const { position, left, top, width, height, boxSizing } = element.style
         expect(position).toBe('absolute')
@@ -358,12 +363,9 @@ describe('`popLayout`', () => {
                     'border-top': '2px solid',
                 },
                 { height: '20px' },
-                (row, block) => {
-                    row.getBoundingClientRect = box(30, 10, 40, 20)
-                    block.getBoundingClientRect = box(0, 0, 200, 100)
-                    Object.defineProperty(block, 'scrollLeft', { value: 5 })
-                    Object.defineProperty(block, 'scrollTop', { value: 3 })
-                }
+                box(30, 10, 40, 20),
+                // the border, less what is scrolled: 5 and 3
+                [1, 5, -1]
             )
         ).toEqual({ left: '25px', top: '11px', width: '40px', height: '20px' })
     })
@@ -383,19 +385,15 @@ describe('`popLayout`', () => {
                     transform: 'matrix(0.5, 0, 0, 1, 0, 5)',
                     'transform-origin': '30px 15px',
                 },
-                (row, block) => {
-                    row.getBoundingClientRect = box(50, 50, 60, 60)
-                    block.getBoundingClientRect = box(0, 0, 400, 200)
-                }
+                box(50, 50, 60, 60),
+                [2, 0, 0]
             )
         ).toEqual({ left: '10px', top: '20px', width: '60px', height: '30px' })
     })
 
     it('counts from the page where nothing else is around it', async () => {
         expect(
-            await lifted({}, { height: '20px' }, (row) => {
-                row.getBoundingClientRect = box(30, 10, 40, 20)
-            })
+            await lifted({}, { height: '20px' }, box(30, 10, 40, 20))
         ).toMatchObject({ left: '30px', top: '10px' })
     })
 
@@ -403,14 +401,14 @@ describe('`popLayout`', () => {
         const { Page, turn } = rows(fadeOut, { mode: 'popLayout' })
         const view = await mount(Page, { ids: ['a', 'b'] })
         const b = find(view, 'b')!
-        b.getBoundingClientRect = box(0, 0, 10, 10)
+        standIn(b, box(0, 0, 10, 10))
         await view.rerender({ ids: ['b', 'a'] })
-        b.getBoundingClientRect = box(80, 10, 40, 20)
+        standIn(b, box(80, 10, 40, 20))
         await view.rerender({ ids: ['a'] })
         expect(b.style.left).toBe('80px')
         expect(b.style.width).toBe('40px')
         // and once an exit
-        b.getBoundingClientRect = box(5, 5, 5, 5)
+        standIn(b, box(5, 5, 5, 5))
         await view.rerender({ ids: ['c', 'a'] })
         expect(b.style.left).toBe('80px')
         await turn(20)

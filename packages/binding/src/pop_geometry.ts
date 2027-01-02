@@ -1,15 +1,8 @@
 export interface PopStyle {
-    position: string
     transform: string
     translate: string
     scale: string
     rotate: string
-    filter: string
-    backdropFilter: string
-    perspective: string
-    contain: string
-    containerType?: string
-    willChange: string
     width: string
     height: string
     boxSizing: string
@@ -31,47 +24,20 @@ export interface PopRect {
     height: number
 }
 
-export interface PopView {
-    scrollX: number
-    scrollY: number
-}
-
-export interface PopReaders<N> {
-    parent(node: N): N | null
-    style(node: N): PopStyle
-    rect(node: N): PopRect
-    scrollLeft(node: N): number
-    scrollTop(node: N): number
-    view(node: N): PopView | null
+/** An element as it is drawn at one moment. */
+export interface Drawn {
+    readonly rect: PopRect
+    readonly style: PopStyle
 }
 
 const px = (value: string): number => Number.parseFloat(value) || 0
 
-/** A computed value other than its initial one (`''` where not computed). */
-const set = (value: string | undefined, initial = 'none'): boolean =>
-    value !== undefined && value !== '' && value !== initial
-
-/** Whether `style` makes its element the containing block of absolute descendants. */
-function containsAbsolute(style: PopStyle): boolean {
-    return (
-        set(style.position, 'static') ||
-        set(style.transform) ||
-        set(style.translate) ||
-        set(style.scale) ||
-        set(style.rotate) ||
-        set(style.filter) ||
-        set(style.backdropFilter) ||
-        set(style.perspective) ||
-        /layout|paint|strict|content/.test(style.contain) ||
-        /size/.test(style.containerType ?? '') ||
-        /transform|translate|scale|rotate|filter|perspective/.test(
-            style.willChange
-        )
-    )
-}
+/** A computed value other than `none` (`''` where not computed). */
+const set = (value: string | undefined): boolean =>
+    value !== undefined && value !== '' && value !== 'none'
 
 /** The border-box size of a computed style, before transforms (0 where not computed). */
-function borderBox(style: PopStyle): {
+export function borderBox(style: PopStyle): {
     width: number
     height: number
 } {
@@ -89,13 +55,17 @@ function borderBox(style: PopStyle): {
             px(style.borderTopWidth) +
             px(style.borderBottomWidth)
     }
-    return { width, height }
+    // that of an inline box is not
+    return {
+        width: style.width === 'auto' ? 0 : width,
+        height: style.height === 'auto' ? 0 : height,
+    }
 }
 
 /** A 2D affine map `[a, b, c, d, e, f]`: `x′ = a·x + c·y + e`, `y′ = b·x + d·y + f`. */
-type Affine = readonly [number, number, number, number, number, number]
+export type Affine = readonly [number, number, number, number, number, number]
 
-const IDENTITY: Affine = [1, 0, 0, 1, 0, 0]
+export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0]
 
 function compose(m: Affine, n: Affine): Affine {
     return [
@@ -184,87 +154,65 @@ function ownMap(style: PopStyle, width: number, height: number): Affine {
 }
 
 /**
- * The exiting element's CSS box as `position: absolute` offsets in its
- * containing block (§6, §7.2 popLayout): the nearest ancestor that contains
- * absolute descendants, else the initial containing block. Measured from the
- * rect, so the block's scale is divided out and the element's own transforms
- * (presence's `transform`, layout's pose, authored ones) are taken back out:
- * the lifted element keeps them, and draws exactly where it was.
+ * From where a box at 0, 0 of `frame` starts to the corner of its rect, which
+ * is that of the four corners it is drawn with.
  */
-export function popBox<N>(
-    element: N,
-    read: PopReaders<N>
+export function cornerOf(
+    frame: Affine,
+    style: PopStyle,
+    width: number,
+    height: number
+): readonly [number, number] {
+    const map = compose(frame, ownMap(style, width, height))
+    return [
+        map[4] + Math.min(0, map[0] * width) + Math.min(0, map[2] * height),
+        map[5] + Math.min(0, map[1] * width) + Math.min(0, map[3] * height),
+    ]
+}
+
+/**
+ * The CSS box that is drawn as `drawn` is, as `position: absolute` offsets in
+ * the containing block that is drawn by `frame` (§6, §7.2 popLayout): from
+ * `left` and `top`, in the px they are set in, to where rects are. Its own
+ * transforms (presence's `transform`, layout's pose, authored ones) are taken
+ * back out: the lifted element keeps them, and draws exactly where it was.
+ */
+export function boxIn(
+    frame: Affine,
+    { rect, style }: Drawn
 ): {
     left: number
     top: number
     width: number
     height: number
 } {
-    const rect = read.rect(element)
-    let block: N | null = null
-    let blockStyle: PopStyle | null = null
-    for (let node = read.parent(element); node; node = read.parent(node)) {
-        const candidate = read.style(node)
-        if (containsAbsolute(candidate)) {
-            block = node
-            blockStyle = candidate
-            break
-        }
-    }
-    // the drawn rect in the block's padding-box coordinates
-    let left: number
-    let top: number
-    let sx = 1
-    let sy = 1
-    if (!block || !blockStyle) {
-        const view = read.view(element)
-        left = rect.left + (view?.scrollX ?? 0)
-        top = rect.top + (view?.scrollY ?? 0)
-    } else {
-        const outer = read.rect(block)
-        // the border-box size before transforms, exact
-        const size = borderBox(blockStyle)
-        sx = size.width > 0 ? outer.width / size.width : 1
-        sy = size.height > 0 ? outer.height / size.height : 1
-        left =
-            (rect.left - outer.left) / sx -
-            px(blockStyle.borderLeftWidth) +
-            read.scrollLeft(block)
-        top =
-            (rect.top - outer.top) / sy -
-            px(blockStyle.borderTopWidth) +
-            read.scrollTop(block)
-    }
-    const drawnWidth = rect.width / sx
-    const drawnHeight = rect.height / sy
-    const style = read.style(element)
     const own = borderBox(style)
+    const e = frame[4]
+    const f = frame[5]
+    // nothing of it is drawn (a scale of 0), or nothing is laid out at all
+    const flat = frame[0] * frame[3] === frame[1] * frame[2]
+    const [a, b, c, d] = flat ? IDENTITY : frame
+    const det = a * d - b * c
+    const drawnWidth = rect.width / (Math.hypot(a, b) || 1)
+    const drawnHeight = rect.height / (Math.hypot(c, d) || 1)
     // the CSS size where computed, else the drawn one through the own scale
     const unscale = ownMap(style, drawnWidth, drawnHeight)
+    const straight = unscale[1] === 0 && unscale[2] === 0
     const width =
         own.width > 0
             ? own.width
-            : unscale[1] === 0 && unscale[2] === 0 && unscale[0] !== 0
-              ? drawnWidth / Math.abs(unscale[0])
-              : drawnWidth
+            : drawnWidth / ((straight && Math.abs(unscale[0])) || 1)
     const height =
         own.height > 0
             ? own.height
-            : unscale[1] === 0 && unscale[2] === 0 && unscale[3] !== 0
-              ? drawnHeight / Math.abs(unscale[3])
-              : drawnHeight
-    // the drawn rect is the bounding box of the own map's corners
-    const map = ownMap(style, width, height)
-    let minX = Number.POSITIVE_INFINITY
-    let minY = Number.POSITIVE_INFINITY
-    for (const [x, y] of [
-        [0, 0],
-        [width, 0],
-        [0, height],
-        [width, height],
-    ] as const) {
-        minX = Math.min(minX, map[0] * x + map[2] * y + map[4])
-        minY = Math.min(minY, map[1] * x + map[3] * y + map[5])
+            : drawnHeight / ((straight && Math.abs(unscale[3])) || 1)
+    const [ox, oy] = cornerOf([a, b, c, d, 0, 0], style, width, height)
+    const x = rect.left - e - ox
+    const y = rect.top - f - oy
+    return {
+        left: (d * x - c * y) / det,
+        top: (a * y - b * x) / det,
+        width,
+        height,
     }
-    return { left: left - minX, top: top - minY, width, height }
 }

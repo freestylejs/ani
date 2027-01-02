@@ -23,7 +23,6 @@ function harness(initial: readonly PresenceEntry<string>[]) {
             entries = next
             log.push(`commit:${next.map((item) => item.key).join(',')}`)
         },
-        forget: (key) => log.push(`forget:${String(key)}`),
         onExitComplete: (key) => log.push(`complete:${String(key)}`),
     })
     return {
@@ -82,14 +81,14 @@ describe('ExitRegistry', () => {
         expect(state.entries()).toEqual([])
         expect(state.log).toEqual(
             // base 4d917f4
-            ['forget:a', 'commit:', 'complete:a']
+            ['commit:', 'complete:a']
         )
 
         state.replace([entry('a', 2)])
         const third = state.registry.register('a')
         state.registry.reportExit('a', third, 2)
         expect(state.entries()).toEqual([entry('a', 2)])
-        expect(state.log).toEqual(['forget:a', 'commit:', 'complete:a'])
+        expect(state.log).toEqual(['commit:', 'complete:a'])
     })
 
     it('settles after the last unregister only when the entry is exiting', () => {
@@ -103,7 +102,7 @@ describe('ExitRegistry', () => {
         expect(exiting.entries()).toEqual([])
         expect(exiting.log).toEqual(
             // base 4d917f4
-            ['forget:a', 'commit:', 'complete:a']
+            ['commit:', 'complete:a']
         )
 
         const present = harness([entry('a', 4, true)])
@@ -125,7 +124,7 @@ describe('ExitRegistry', () => {
         expect(empty.entries()).toEqual([])
         expect(empty.log).toEqual(
             // base 4d917f4
-            ['forget:a', 'commit:', 'complete:a']
+            ['commit:', 'complete:a']
         )
 
         const stale = harness([entry('a', 6)])
@@ -144,7 +143,7 @@ describe('ExitRegistry', () => {
         expect(stale.entries()).toEqual([])
         expect(stale.log).toEqual(
             // base 4d917f4
-            ['forget:a', 'commit:', 'complete:a']
+            ['commit:', 'complete:a']
         )
     })
 
@@ -181,7 +180,7 @@ describe('ExitRegistry', () => {
         expect(state.entries()).toEqual([])
         expect(state.log).toEqual(
             // base 4d917f4
-            ['forget:a', 'commit:', 'complete:a']
+            ['commit:', 'complete:a']
         )
 
         // base 4d917f4: maybeSettle must ignore the old token after unregister.
@@ -195,7 +194,7 @@ describe('ExitRegistry', () => {
         expect(stale.log).toEqual([])
         stale.registry.reportExit('a', remaining, 9)
         expect(stale.entries()).toEqual([])
-        expect(stale.log).toEqual(['forget:a', 'commit:', 'complete:a'])
+        expect(stale.log).toEqual(['commit:', 'complete:a'])
     })
 
     it('removes an unregistered id from both live and completed sets', () => {
@@ -220,21 +219,23 @@ describe('ExitRegistry', () => {
         expect(state.entries()).toEqual([entry('a', 10)])
     })
 
-    it('clears same-token completion state on re-entry', () => {
+    it('forgets who was done once the key has come back and leaves again', () => {
         // base 4d917f4: unit contract a6 (D-14/A-1)
         const state = harness([entry('a', 11)])
         const first = state.registry.register('a')
         const second = state.registry.register('a')
 
         state.registry.reportExit('a', first, 11)
-        state.registry.reenter('a')
-        state.registry.reportExit('a', second, 11)
+        state.replace([entry('a', 11, true)])
+        // each exit has a token of its own
+        state.replace([entry('a', 12)])
+        state.registry.reportExit('a', second, 12)
 
         expect(state.entries()).toEqual(
             // base 4d917f4
-            [entry('a', 11)]
+            [entry('a', 12)]
         )
-        state.registry.reportExit('a', first, 11)
+        state.registry.reportExit('a', first, 12)
         expect(state.entries()).toEqual([])
     })
 
@@ -249,14 +250,7 @@ describe('ExitRegistry', () => {
         expect(state.entries()).toEqual([])
         expect(state.log).toEqual(
             // base 4d917f4
-            [
-                'forget:a',
-                'commit:',
-                'complete:a',
-                'forget:b',
-                'commit:',
-                'complete:b',
-            ]
+            ['commit:', 'complete:a', 'commit:', 'complete:b']
         )
     })
 })

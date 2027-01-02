@@ -6,6 +6,7 @@ import type {
 } from '@freestylejs/ani-binding'
 import { type Clock, defaultClock } from '@freestylejs/ani-core'
 import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
+import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../../../__tests__/helpers'
 import { LayoutContext, PresenceContext } from '../../context'
@@ -63,6 +64,19 @@ describe('usePresenceControl seam', () => {
 
         expect(context.log).toEqual(['register:1'])
         await view.rerender(<App presence={context.value} />)
+        expect(context.log).toEqual(['register:1'])
+
+        await view.unmount()
+        expect(context.log).toEqual(['register:1', 'unregister:1'])
+    })
+
+    it('stays registered as StrictMode replays its effects', async () => {
+        const context = createPresenceContextSpy()
+        const view = await mount(
+            <StrictMode>
+                <App presence={context.value} />
+            </StrictMode>
+        )
         expect(context.log).toEqual(['register:1'])
 
         await view.unmount()

@@ -3,6 +3,7 @@
 import { ani } from '@freestylejs/ani-core'
 import type { CSSProperties } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { act, mount } from '../../../__tests__/helpers'
 import { AnimatePresence, usePresence } from '../..'
@@ -44,105 +45,12 @@ const rowBase = {
     transformOrigin: '0px 0px',
 } satisfies Partial<CSSStyleDeclaration>
 
-const triggerCases: GeometryCase[] = [
-    { name: 'contain position', blockStyle: { position: 'relative' } },
-    {
-        name: 'contain transform',
-        blockStyle: { transform: 'matrix(1, 0, 0, 1, 0, 0)' },
-    },
-    { name: 'contain translate', blockStyle: { translate: '0px' } },
-    { name: 'contain scale', blockStyle: { scale: '1' } },
-    { name: 'contain rotate', blockStyle: { rotate: '0deg' } },
-    { name: 'contain filter', blockStyle: { filter: 'blur(0px)' } },
-    {
-        name: 'contain backdropFilter',
-        blockStyle: { backdropFilter: 'blur(0px)' },
-    },
-    { name: 'contain perspective', blockStyle: { perspective: '1000px' } },
-    { name: 'contain layout', blockStyle: { contain: 'layout' } },
-    { name: 'contain paint', blockStyle: { contain: 'paint' } },
-    { name: 'contain strict', blockStyle: { contain: 'strict' } },
-    { name: 'contain content', blockStyle: { contain: 'content' } },
-    { name: 'contain container size', blockStyle: { containerType: 'size' } },
-    {
-        name: 'contain container inline-size',
-        blockStyle: { containerType: 'inline-size' },
-    },
-    {
-        name: 'contain will-change transform',
-        blockStyle: { willChange: 'transform' },
-    },
-    {
-        name: 'contain will-change translate',
-        blockStyle: { willChange: 'translate' },
-    },
-    { name: 'contain will-change scale', blockStyle: { willChange: 'scale' } },
-    {
-        name: 'contain will-change rotate',
-        blockStyle: { willChange: 'rotate' },
-    },
-    {
-        name: 'contain will-change filter',
-        blockStyle: { willChange: 'filter' },
-    },
-    {
-        name: 'contain will-change perspective',
-        blockStyle: { willChange: 'perspective' },
-    },
-]
-
 const geometryCases: GeometryCase[] = [
-    ...triggerCases,
-    {
-        name: 'non-trigger static',
-        blockStyle: {
-            position: 'static',
-            transform: 'none',
-            translate: 'none',
-            scale: 'none',
-            rotate: 'none',
-            filter: 'none',
-            backdropFilter: 'none',
-            perspective: 'none',
-        },
-    },
-    {
-        name: 'non-trigger none',
-        blockStyle: {
-            position: '',
-            transform: 'none',
-            translate: 'none',
-            scale: 'none',
-            rotate: 'none',
-            filter: 'none',
-            backdropFilter: 'none',
-            perspective: 'none',
-        },
-    },
-    {
-        name: 'non-trigger empty',
-        blockStyle: {
-            position: '',
-            transform: '',
-            translate: '',
-            scale: '',
-            rotate: '',
-            filter: '',
-            backdropFilter: '',
-            perspective: '',
-        },
-    },
     {
         name: 'page coordinates with scroll',
         pageScroll: [17, 23],
         rowRect: [30, 10, 40, 20],
         blockStyle: {},
-    },
-    {
-        name: 'zero-size containing block uses unit scale',
-        blockStyle: { position: 'relative', width: '0px', height: '0px' },
-        rowRect: [30, 10, 40, 20],
-        blockRect: [0, 0, 400, 200],
     },
     {
         name: 'border-box block size excludes padding from scale',
@@ -329,177 +237,9 @@ type PopStyle = Record<'left' | 'top' | 'width' | 'height', string>
 
 const baseExpected: Record<string, PopStyle> = {
     // base 4d917f4
-    'contain position': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain transform': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain translate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain scale': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain rotate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain filter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain backdropFilter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain perspective': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain layout': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain paint': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain strict': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain content': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain container size': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain container inline-size': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change transform': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change translate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change scale': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change rotate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change filter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change perspective': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger static': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger none': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger empty': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
     'page coordinates with scroll': {
         left: '47px',
         top: '33px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'zero-size containing block uses unit scale': {
-        left: '30px',
-        top: '10px',
         width: '40px',
         height: '20px',
     },
@@ -542,8 +282,8 @@ const baseExpected: Record<string, PopStyle> = {
     'rotate deg': { left: '55px', top: '15px', width: '40px', height: '40px' },
     // base 4d917f4
     'rotate grad': {
-        left: '55.00000000000001px',
-        top: '15.000000000000007px',
+        left: '55px',
+        top: '15px',
         width: '40px',
         height: '40px',
     },
@@ -686,6 +426,46 @@ const baseExpected: Record<string, PopStyle> = {
     },
 }
 
+/** The scale of the row's containing block (the page without one), and where its padding box starts. */
+function frameOf(row: GeometryCase, [left, top, width, height]: Box) {
+    const [pageX, pageY] = row.pageScroll ?? [0, 0]
+    if (row.blockStyle && Object.keys(row.blockStyle).length === 0)
+        return [1, 1, -pageX, -pageY] as const
+    const style: Partial<CSSStyleDeclaration> = {
+        ...containingBlockBase,
+        ...row.blockStyle,
+    }
+    const px = (value?: string) => Number.parseFloat(value ?? '') || 0
+    const around = (...values: (string | undefined)[]) =>
+        style.boxSizing === 'border-box'
+            ? 0
+            : values.reduce((sum, value) => sum + px(value), 0)
+    const sx =
+        width /
+        (px(style.width) +
+            around(
+                style.paddingLeft,
+                style.paddingRight,
+                style.borderLeftWidth,
+                style.borderRightWidth
+            ))
+    const sy =
+        height /
+        (px(style.height) +
+            around(
+                style.paddingTop,
+                style.paddingBottom,
+                style.borderTopWidth,
+                style.borderBottomWidth
+            ))
+    return [
+        sx,
+        sy,
+        left + (px(style.borderLeftWidth) - (row.scrollLeft ?? 0)) * sx,
+        top + (px(style.borderTopWidth) - (row.scrollTop ?? 0)) * sy,
+    ] as const
+}
+
 async function runPopCase(row: GeometryCase) {
     const clock = createManualClock()
     const styles = new Map<Element, CSSStyleDeclaration>()
@@ -717,19 +497,6 @@ async function runPopCase(row: GeometryCase) {
         )
     }
 
-    const scrollXDescriptor = Object.getOwnPropertyDescriptor(window, 'scrollX')
-    const scrollYDescriptor = Object.getOwnPropertyDescriptor(window, 'scrollY')
-    if (row.pageScroll) {
-        Object.defineProperty(window, 'scrollX', {
-            configurable: true,
-            value: row.pageScroll[0],
-        })
-        Object.defineProperty(window, 'scrollY', {
-            configurable: true,
-            value: row.pageScroll[1],
-        })
-    }
-
     const view = await mount(<App show={true} />)
     viewContainer = view.container
     try {
@@ -756,133 +523,25 @@ async function runPopCase(row: GeometryCase) {
 
         const rowRect = row.rowRect ?? ([160, 90, 80, 40] as const)
         const blockRect = row.blockRect ?? ([100, 50, 400, 200] as const)
-        element.getBoundingClientRect = () => fakeRect(...rowRect)
-        block.getBoundingClientRect = () => fakeRect(...blockRect)
-        block.scrollLeft = row.scrollLeft ?? 0
-        block.scrollTop = row.scrollTop ?? 0
+        standIn(element, () => fakeRect(...rowRect), frameOf(row, blockRect))
+        const count = view.container.querySelectorAll('*').length
 
         await view.rerender(<App show={false} />)
         const exiting = view.container.querySelector(
             '[data-node="row"]'
         ) as HTMLElement
+        // measuring adds nothing to the page
+        expect(view.container.querySelectorAll('*')).toHaveLength(count)
+        const px = (value: string) =>
+            `${Number(Number.parseFloat(value).toFixed(6)) + 0}px`
         const actual = {
-            left: exiting.style.left,
-            top: exiting.style.top,
-            width: exiting.style.width,
-            height: exiting.style.height,
+            left: px(exiting.style.left),
+            top: px(exiting.style.top),
+            width: px(exiting.style.width),
+            height: px(exiting.style.height),
         }
         await act(async () => clock.frames(20))
         return actual
-    } finally {
-        styleSpy.mockRestore()
-        await view.unmount()
-        if (scrollXDescriptor)
-            Object.defineProperty(window, 'scrollX', scrollXDescriptor)
-        if (scrollYDescriptor)
-            Object.defineProperty(window, 'scrollY', scrollYDescriptor)
-    }
-}
-
-async function runReadOrder(containingBlock: boolean): Promise<string[]> {
-    const clock = createManualClock()
-    const log: string[] = []
-    const styles = new Map<Element, CSSStyleDeclaration>()
-    const labels = new Map<Element, string>()
-    let recording = false
-    let element: HTMLElement | null = null
-
-    const styleSpy = vi
-        .spyOn(window, 'getComputedStyle')
-        .mockImplementation((node: Element) => {
-            if (recording) log.push(`style:${labels.get(node) ?? 'unknown'}`)
-            const style = styles.get(node) ?? fakeStyle()
-            if (recording && node === element) recording = false
-            return style
-        })
-
-    function Row() {
-        const presence = usePresence(fadeOut, { clock: clock.clock })
-        return (
-            <div
-                ref={presence.ref}
-                data-node="row"
-                style={presence.style as CSSProperties}
-            />
-        )
-    }
-
-    function App({ show }: { show: boolean }) {
-        return (
-            <div data-node="block">
-                <div data-node="far">
-                    <div data-node="near">
-                        <AnimatePresence initial={false} mode="popLayout">
-                            {show && <Row key="row" />}
-                        </AnimatePresence>
-                    </div>
-                </div>
-            </div>
-        )
-    }
-
-    const view = await mount(<App show={true} />)
-    try {
-        element = view.container.querySelector(
-            '[data-node="row"]'
-        ) as HTMLElement
-        const near = view.container.querySelector(
-            '[data-node="near"]'
-        ) as HTMLElement
-        const far = view.container.querySelector(
-            '[data-node="far"]'
-        ) as HTMLElement
-        const block = view.container.querySelector(
-            '[data-node="block"]'
-        ) as HTMLElement
-
-        for (const [node, label] of [
-            [element, 'row'],
-            [near, 'near'],
-            [far, 'far'],
-            [block, 'block'],
-            [view.container, 'container'],
-            [document.body, 'body'],
-            [document.documentElement, 'html'],
-        ] as const) {
-            labels.set(node, label)
-        }
-
-        styles.set(element, fakeStyle(rowBase))
-        styles.set(near, fakeStyle())
-        styles.set(far, fakeStyle())
-        styles.set(
-            block,
-            fakeStyle(
-                containingBlock
-                    ? {
-                          ...containingBlockBase,
-                          position: 'relative',
-                      }
-                    : {}
-            )
-        )
-        styles.set(view.container, fakeStyle())
-        styles.set(document.body, fakeStyle())
-        styles.set(document.documentElement, fakeStyle())
-
-        element.getBoundingClientRect = () => {
-            recording = true
-            log.push('rect:row')
-            return fakeRect(160, 90, 80, 40)
-        }
-        block.getBoundingClientRect = () => {
-            if (recording) log.push('rect:block')
-            return fakeRect(100, 50, 400, 200)
-        }
-
-        await view.rerender(<App show={false} />)
-        await act(async () => clock.frames(20))
-        return log
     } finally {
         styleSpy.mockRestore()
         await view.unmount()
@@ -892,39 +551,6 @@ async function runReadOrder(containingBlock: boolean): Promise<string[]> {
 describe('popLayout geometry characterization', () => {
     it.each(geometryCases)('$name', async (row) => {
         expect(await runPopCase(row)).toEqual(baseExpected[row.name])
-    })
-
-    it.each([
-        [
-            'with containing block',
-            true,
-            // base 4d917f4
-            [
-                'rect:row',
-                'style:near',
-                'style:far',
-                'style:block',
-                'rect:block',
-                'style:row',
-            ],
-        ],
-        [
-            'without containing block',
-            false,
-            // base 4d917f4
-            [
-                'rect:row',
-                'style:near',
-                'style:far',
-                'style:block',
-                'style:container',
-                'style:body',
-                'style:html',
-                'style:row',
-            ],
-        ],
-    ] as const)('read order %s', async (_name, containing, expected) => {
-        expect(await runReadOrder(containing)).toEqual(expected)
     })
 })
 

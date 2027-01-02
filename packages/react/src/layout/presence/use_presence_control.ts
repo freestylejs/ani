@@ -1,7 +1,7 @@
 import { presenceClock } from '@freestylejs/ani-binding'
 import { ExitWatchdog, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import { useContext, useRef } from 'react'
-import { useIsoLayoutEffect } from '../../owned'
+import { useIsoInsertionEffect, useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
 
 /** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
@@ -21,21 +21,32 @@ export function usePresenceControl(options?: { maxExit?: number }): {
         CONTROL_MAX_EXIT
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
-    contextRef.current = context
     const groupClock = useContext(LayoutContext)?.presenceClock
     const groupClockRef = useRef(groupClock)
-    groupClockRef.current = groupClock
+    useIsoInsertionEffect(() => {
+        contextRef.current = context
+        groupClockRef.current = groupClock
+    })
     const exit = useRef<{ token: number; watchdog: ExitWatchdog } | null>(null)
 
+    // StrictMode replays the effects of mounted and moved fibers: one that
+    // leaves and comes back in the same task stays registered, with the exit
+    // it has reported
     const registration = useRef<number | null>(null)
+    const leaving = useRef(false)
     useIsoLayoutEffect(() => {
         const current = contextRef.current
         if (!current) return
-        const id = current.register()
-        registration.current = id
+        leaving.current = false
+        registration.current ??= current.register()
         return () => {
-            current.unregister(id)
-            registration.current = null
+            leaving.current = true
+            queueMicrotask(() => {
+                const id = registration.current
+                if (!leaving.current || id === null) return
+                registration.current = null
+                current.unregister(id)
+            })
         }
     }, [])
 
