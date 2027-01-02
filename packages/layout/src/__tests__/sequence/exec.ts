@@ -1265,10 +1265,11 @@ export async function runSequence(
                 for (const q of items.values())
                     if (mc.now > (busyBefore.get(q.name) ?? 0))
                         busyUntil.set(q.name, busyBefore.get(q.name) ?? 0)
-                // the DOM change of a resting leaf is presented at once, no
-                // frame needed; a moving one's presented box is not predicted
-                // until the next flush (a contract miss, §11.3 I8)
-                if (!bareStale.has(it.name)) lastPainted.set(it.name, it.layout)
+                // the DOM change is presented at once, no frame needed: a
+                // leaf with no pose at its layout, one that moves or stands
+                // under a moving parent at its new layout through the poses
+                // last written (measured truth, §4.5)
+                lastPainted.set(it.name, platform.painted(it.el, root))
                 const want = bareWarned.has(it.name) ? 0 : 1
                 bareWarned.add(it.name)
                 await platform.settle()
@@ -1926,9 +1927,27 @@ export async function runSequence(
                 continue
             }
             if (heldAncestor(world, p)) continue
+            // a flush writes a landing's first pose, also one no frame has
+            // drawn: it is presented at the origin it starts from, no more at
+            // the CSS box of a resize its release adopted (§5.10; R10)
+            const landing = segments.get(it.name)
+            if (p.hold === 'landing' && landing && !landing.started) {
+                const o = centre(landing.spec.before)
+                const { w, h } = lastPainted.get(it.name) ?? it.layout
+                lastPainted.set(it.name, {
+                    x: o.x - w / 2,
+                    y: o.y - h / 2,
+                    w,
+                    h,
+                })
+            }
             // a running node whose A did not move keeps its own view-space
-            // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled)
-            if (diff(old, it.layout) < 1e-9) continue
+            // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled);
+            // one with a new identity (§4.7) is presented at its A from here
+            if (diff(old, it.layout) < 1e-9) {
+                if (rekeyed.has(it.name)) lastPainted.set(it.name, it.layout)
+                continue
+            }
             if (rekeyed.has(it.name)) {
                 // a new identity snaps (§4.7)
                 forget(it.name)
