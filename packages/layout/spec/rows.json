@@ -928,6 +928,18 @@
     {
         "id": "§4.5-04",
         "section": "4.5",
+        "quote": "**Still is at rest.** A node whose drawn box moves no faster than 0.001 px/s on any channel at the",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/drawn_velocity.test.ts",
+                "name": "a box that moves no faster than 0.001 px/s on any channel stands still"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§4.5-05",
+        "section": "4.5",
         "quote": "A track started by a **release** (§5.10) carries the release velocity. A hold is **painted** when a clock",
         "rows": [
             {
@@ -978,7 +990,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§4.5-05",
+        "id": "§4.5-06",
         "section": "4.5",
         "quote": "Fades, held size continuations and release origins take their pair's origin, so they stay in step; a",
         "rows": [
@@ -999,7 +1011,7 @@
         "fit": "direct"
     },
     {
-        "id": "§4.5-06",
+        "id": "§4.5-07",
         "section": "4.5",
         "quote": "The read phase is used only by held elements (§5.10); `update` solves; `commit` writes only declarations",
         "rows": [
@@ -1015,7 +1027,7 @@
         "fit": "topic"
     },
     {
-        "id": "§4.5-07",
+        "id": "§4.5-08",
         "section": "4.5",
         "quote": "A node settles when its own track ended, no hold is live on it, and no ancestor still animates: its saved",
         "rows": [
@@ -1031,7 +1043,7 @@
         "fit": "topic"
     },
     {
-        "id": "§4.5-08",
+        "id": "§4.5-09",
         "section": "4.5",
         "quote": "**Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list",
         "rows": [
@@ -1055,7 +1067,7 @@
         "fit": "direct"
     },
     {
-        "id": "§4.5-09",
+        "id": "§4.5-10",
         "section": "4.5",
         "quote": "**A frame allocates no per-node record.** The solved record of a node is rewritten in place each",
         "rows": [
@@ -2157,11 +2169,27 @@
     {
         "id": "§5.8-04",
         "section": "5.8",
+        "quote": "**Who leads before a flush.** A capture makes the newest drawn registrant of an id its lead where no",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/first_handoff.test.ts",
+                "name": "hands a lead over to what takes its place"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/first_handoff.test.ts",
+                "name": "from the newest of two that share its id"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.8-05",
+        "section": "5.8",
         "quote": "**Actively scrolling source.** A scroll container (or the document) is **active** from its first `scroll`",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded however much time passes"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             },
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
@@ -2174,7 +2202,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-05",
+        "id": "§5.8-06",
         "section": "5.8",
         "quote": "**Crossfade** runs only when the lead changed in this flush, the previous lead is exiting under presence, the",
         "rows": [
@@ -2190,7 +2218,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-06",
+        "id": "§5.8-07",
         "section": "5.8",
         "quote": "**Opacity.** With the lead's progress `p` (§5.3: perceptual for a spring lead, eased for a timing lead),",
         "rows": [
@@ -2207,7 +2235,7 @@
         "oracle": "oracle.ts expectedCrossfade"
     },
     {
-        "id": "§5.8-07",
+        "id": "§5.8-08",
         "section": "5.8",
         "quote": "**Nested pairs.** Opacities multiply down the tree, so a pair whose lead is inside another",
         "rows": [
@@ -2227,7 +2255,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-08",
+        "id": "§5.8-09",
         "section": "5.8",
         "quote": "**Inert follower.** The exiting follower is set `inert` from the crossfade's first frame and restored",
         "rows": [
@@ -2246,7 +2274,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-09",
+        "id": "§5.8-10",
         "section": "5.8",
         "quote": "**Reversal.** When the new lead is the follower of the running crossfade (a menu reopened while it closes),",
         "rows": [
@@ -2266,7 +2294,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-10",
+        "id": "§5.8-11",
         "section": "5.8",
         "quote": "The follower draws at the lead's track until that track ends (the lead's clamped track under `{ maxDuration",
         "rows": [
@@ -2278,7 +2306,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-11",
+        "id": "§5.8-12",
         "section": "5.8",
         "quote": "A lead retargeted during its crossfade (same lead, A moved) keeps the fade: its timeline, the follower's and",
         "rows": [
@@ -2290,7 +2318,7 @@
         "fit": "topic"
     },
     {
-        "id": "§5.8-12",
+        "id": "§5.8-13",
         "section": "5.8",
         "quote": "If presence animates `opacity` on a crossfade node (its `present` record names `opacity`), the pair hands off",
         "rows": [
@@ -2302,7 +2330,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-13",
+        "id": "§5.8-14",
         "section": "5.8",
         "quote": "Two live, non-exiting nodes with one id print a development warning; the newest leads and the other animates",
         "rows": [
@@ -3212,7 +3240,7 @@
     {
         "id": "§6-11",
         "section": "6",
-        "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box relative",
+        "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures where it is drawn",
         "rows": [
             {
                 "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
@@ -3546,7 +3574,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded however much time passes"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             }
         ],
         "fit": "direct"
@@ -4020,7 +4048,7 @@
             },
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             },
             {
                 "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
@@ -4944,7 +4972,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             }
         ],
         "fit": "direct"

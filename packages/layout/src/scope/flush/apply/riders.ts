@@ -67,9 +67,14 @@ function updateRidersOf(
         if (d.kind === 'follow' || d.kind === 'held') continue
         p.ride = hold
         hold.rides.add(p)
-        const { presented: presentedH, dh } = holdDisplacements.get(hold) ?? {
+        const {
+            presented: presentedH,
+            dh,
+            shifted,
+        } = holdDisplacements.get(hold) ?? {
             presented: { x: 0, y: 0 },
             dh: { x: 0, y: 0 },
+            shifted: false,
         }
         const b = entry.fresh?.rects.get(p) ?? null
         // a rider's drawn velocity is its residual's plus ḣ (§5.10):
@@ -102,9 +107,12 @@ function updateRidersOf(
         const jump = read.reduced === 'jump'
         // §5.7 on the residual: its own A is unchanged and options are
         // equal, so keep the residual's remaining time; the new h still
-        // carries the child with the parent's t = 0 write
+        // carries the child with the parent's t = 0 write. A held node whose
+        // own origin at A moved (a commit resized it about its centre)
+        // measures h from elsewhere: the residual re-plans from what is drawn
         if (
             running &&
+            !shifted &&
             !jump &&
             !optionsChanged &&
             (presented === null ||

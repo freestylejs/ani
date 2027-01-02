@@ -1,12 +1,13 @@
 import { WARNINGS } from '../../dev/warnings'
 import { containsFlat, readOffsetSize, viewRect } from '../../dom'
-import { originVelocity } from '../../drawn_velocity'
+import { isStill, originVelocity } from '../../drawn_velocity'
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
 import { snapsReferenceBox } from '../../feature'
 import { type Box, IDENTITY_MAP, type Map2 } from '../../geometry'
-import { HeldSize } from '../../held_size'
+import { HeldSize, HOLD_SIZE_TOL } from '../../held_size'
 import { invalidOptions } from '../../motion'
+import { moved } from '../../plan'
 import type { Realizer } from '../../realize/raf'
 import { layoutRuntime } from '../../runtime'
 import {
@@ -43,10 +44,17 @@ import type {
     Geometry,
     Participant,
     RetakeState,
+    TrackTime,
 } from '../model'
 import { measureGeometry, measureNow } from '../read/geometry'
 import type { TreeReader } from '../read/tree'
-import { isLiveHold, restSize, runs, timelineRemaining } from '../track_math'
+import {
+    isLiveHold,
+    restSize,
+    runs,
+    timelineRemaining,
+    trackTime,
+} from '../track_math'
 import type { DriveStarter } from './drive_starter'
 import { startStatic } from './drive_starter'
 import type { DriveHandles } from './handle'
@@ -79,7 +87,9 @@ interface TakePorts {
     readonly runs: Pick<RunLedger, 'deferring'>
     readonly writes: Pick<OwnedWrites, 'commit'>
     readonly diagnostics: DetailedDiagnostics<'element'>
-    readonly config: ConfigView<'waapi' | 'reducedMode' | 'motionOf'>
+    readonly config: ConfigView<
+        'waapi' | 'reducedMode' | 'motionOf' | 'threshold'
+    >
     readonly stats: Pick<ReadCounts, 'rects' | 'offsets' | 'styles'>
     readonly transaction: Pick<Transaction, 'frameBoundary'>
     readonly stepper: Pick<FrameStepper, 'step'>
@@ -250,15 +260,28 @@ export class DriveTake {
         heldReads.adoptHeldGeometry(p, g)
         // the baseline the first held read measures camera motion against:
         // the last solve's analytic drawn box, unless none is current (the
-        // node is not in the frame, or a key restore since the last frame
-        // changed it or an ancestor): then the take's own read (5.A R6)
+        // node is not in the frame, a key restore since the last frame changed it
+        // or an ancestor, or the author resized it since without a capture;
+        // none of these is camera motion): then the take's own read (5.A R6)
         const restored = frame.isKeyRestored([p, ...chainOf(p)])
-        const analytic = (restored ? undefined : drawnMap.get(p)) ?? rect
+        const solved = drawnMap.get(p)
+        const resized =
+            solved !== undefined &&
+            (Math.abs(solved.w - rect.w) > HOLD_SIZE_TOL ||
+                Math.abs(solved.h - rect.h) > HOLD_SIZE_TOL)
+        const analytic = (restored || resized ? undefined : solved) ?? rect
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
         const velocity = this.#takeVelocity(p, g, retake, engine, drawnVelocity)
-        const size = this.#continueSize(p, g, rect, retake, drawnVelocity)
+        const size = this.#continueSize(
+            p,
+            g,
+            rect,
+            retake,
+            drawnVelocity,
+            resized
+        )
         if (!p.drive) startStatic(this.#ports.starter, config, p, g)
         const [holdLayoutLeft, holdLayoutTop] =
             heldReads.readLayoutOffset(element)
@@ -321,7 +344,12 @@ export class DriveTake {
             q.ride = hold
             hold.rides.add(q)
             heldReads.ensureFrameFor(q)
-            if (!(retake ? retake.tracked.has(q) : runs(q.drive))) continue
+            const time =
+                (retake
+                    ? retake.times.get(q)
+                    : runs(q.drive) && trackTime(q.drive!)) ||
+                this.#displacedTime(q, qg, drawn.get(q), h, velocity)
+            if (!time) continue
             const { parent } = q
             this.#ports.residual.plan(
                 q,
@@ -333,9 +361,7 @@ export class DriveTake {
                 parent,
                 parent && (rates.get(parent) ?? ZERO_VELOCITY),
                 parent && anchorDrawnOf(parent),
-                ...(retake
-                    ? ([retake.restOrigins.get(q) ?? null] as const)
-                    : [])
+                time
             )
         }
         hold.lastHX = h.x
@@ -356,6 +382,40 @@ export class DriveTake {
             )
         }
         return handle
+    }
+
+    /**
+     * The time of a residual for a descendant with no track that the take would
+     * displace: under a flying parent it was drawn at its A, and from the take it
+     * rides `h`. Its residual starts at `A − h` and carries `−ḣ`, in the time of
+     * the flight the take caught; `null` when it is drawn at `A + h` already.
+     */
+    #displacedTime(
+        q: Participant,
+        { a, fx, fy }: Geometry,
+        drawn: Box | undefined,
+        h: LayoutDriveVector,
+        dh: LayoutDriveVector
+    ): TrackTime | null {
+        const { config } = this.#ports
+        const channels = {
+            mode: q.options.layout ?? true,
+            anchor: null,
+            fx,
+            fy,
+        }
+        if (
+            !drawn ||
+            moved(
+                { ...drawn, x: drawn.x - h.x, y: drawn.y - h.y },
+                a,
+                channels
+            ) < config.threshold
+        )
+            return null
+        return isStill({ ...dh, w: 0, h: 0 })
+            ? { origin: config.clock.now(), resting: true }
+            : { origin: null, resting: false }
     }
 
     #assertNoNestedHold(p: Participant, element: HTMLElement): void {
@@ -386,17 +446,14 @@ export class DriveTake {
     ): RetakeState {
         const drawn = new Map<Participant, Box>()
         const rates = new Map<Participant, BoxVelocity>()
-        const tracked = new Set<Participant>()
-        const restOrigins = new Map<Participant, number>()
+        const times = new Map<Participant, TrackTime>()
         const { velocities } = drawnRates(frameNodes)
         this.#ports.frame.nodes.forEach(({ p: q }, i) => {
             drawn.set(q, frameSolved[i]!.drawn)
             rates.set(q, velocities[i]!)
             const d = q.drive
             if (q === p || !d || !runs(d)) return
-            tracked.add(q)
-            if (d.origin !== null && !d.track?.moving)
-                restOrigins.set(q, d.origin)
+            times.set(q, trackTime(d))
         })
         return {
             takeX: rect.x + g.fx * rect.w,
@@ -406,8 +463,7 @@ export class DriveTake {
             painted: existingHold.painted,
             drawn,
             rates,
-            tracked,
-            restOrigins,
+            times,
         }
     }
 
@@ -453,7 +509,7 @@ export class DriveTake {
                 if (!rate) continue
                 const { fx, fy } = a.geometry ?? { fx: 0.5, fy: 0.5 }
                 const v = originVelocity(rate, fx, fy)
-                if (Math.hypot(v.x, v.y) > 1e-6) {
+                if (!isStill({ ...v, w: 0, h: 0 })) {
                     from = v
                     break
                 }
@@ -468,7 +524,9 @@ export class DriveTake {
         g: Geometry,
         rect: Box,
         retake: RetakeState | null,
-        drawnVelocity: BoxVelocity
+        drawnVelocity: BoxVelocity,
+        /** The author resized it since the last solve, without a capture. */
+        resized: boolean
     ): HeldSize {
         // a running track is the size continuation. A kept pose timeline has
         // no single size track: its size continues from the presented size
@@ -477,20 +535,19 @@ export class DriveTake {
         const d = p.drive
         const kept = runs(d) ? d!.timeline : null
         const track = runs(d) && !kept ? d!.track : null
+        const sampled = track && trackSize(track, d!.elapsed)
+        // the presented size, where the track no longer says it
+        const { w, h } = sampled && !resized ? sampled : rect
         const size =
             retake?.size ??
             new HeldSize({
                 track,
                 elapsed: d ? d.elapsed : 0,
                 origin: d ? d.origin : config.clock.now(),
-                ...(track
-                    ? trackSize(track, d!.elapsed)
-                    : {
-                          w: rect.w,
-                          h: rect.h,
-                          vw: kept ? drawnVelocity.w : 0,
-                          vh: kept ? drawnVelocity.h : 0,
-                      }),
+                w,
+                h,
+                vw: (sampled?.vw ?? (kept && drawnVelocity.w)) || 0,
+                vh: (sampled?.vh ?? (kept && drawnVelocity.h)) || 0,
                 targetW: g.a.w,
                 targetH: g.a.h,
             })

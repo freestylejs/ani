@@ -59,8 +59,10 @@ export function ancestorsAmong(
 }
 
 /**
- * How long (ms) without a `scroll` event ends a scroll where the browser has
- * no `scrollend` (Safari before 26.2): a scroll under way sends one a frame.
+ * How long (ms) without a `scroll` event ends a scroll whose `scrollend` has
+ * not come: a scroll under way sends one a frame. Safari before 26.2 has no
+ * `scrollend`, and no browser sends one where the scroll position changed
+ * because the content shrank, or the container stopped scrolling.
  */
 const SCROLL_QUIET = 150
 
@@ -75,9 +77,8 @@ export class RootWatch {
     readonly #rootUsers = new Map<ShadowRoot, number>()
     /**
      * Scroll event targets (a scroll container, or the document) from their
-     * first `scroll` event until their `scrollend`, with when they scrolled
-     * last (ms). Where `scrollend` is unavailable, until they have not
-     * scrolled for `SCROLL_QUIET`; elsewhere time never clears it.
+     * first `scroll` event until their `scrollend`, or until they have not
+     * scrolled for `SCROLL_QUIET`, with when they scrolled last (ms).
      */
     readonly #active = new Map<EventTarget, number>()
     /** Registered participants with a `layoutId`: the listeners are armed while there is one. */
@@ -88,7 +89,6 @@ export class RootWatch {
      * flat-ancestor chain as the last pass walked it.
      */
     #listening: Map<Document | ShadowRoot, () => void> | null = null
-    #scrollEnds = false
     /** The shadow roots on the flat-ancestor chains of the last capture or flush (§5.8). */
     #chainRoots: ReadonlySet<ShadowRoot> = new Set()
     /** The end-of-task check is queued. */
@@ -245,21 +245,14 @@ export class RootWatch {
     #listen(root: Document | ShadowRoot): void {
         if (!this.#listening || this.#listening.has(root)) return
         root.addEventListener('scroll', this.#onScroll, this.#listener)
-        if (this.#scrollEnds)
-            root.addEventListener(
+        root.addEventListener('scrollend', this.#onScrollEnd, this.#listener)
+        this.#listening.set(root, () => {
+            root.removeEventListener('scroll', this.#onScroll, this.#listener)
+            root.removeEventListener(
                 'scrollend',
                 this.#onScrollEnd,
                 this.#listener
             )
-        this.#listening.set(root, () => {
-            root.removeEventListener('scroll', this.#onScroll, this.#listener)
-            if (this.#scrollEnds) {
-                root.removeEventListener(
-                    'scrollend',
-                    this.#onScrollEnd,
-                    this.#listener
-                )
-            }
         })
     }
 
@@ -280,9 +273,6 @@ export class RootWatch {
         if (this.#shared > 0 && this.#document.document) {
             if (!this.#listening) {
                 this.#listening = new Map()
-                const view = this.#document.document.defaultView
-                this.#scrollEnds =
-                    'onscrollend' in (view ?? this.#document.document)
                 this.#listen(this.#document.document)
             }
             for (const root of this.#rootUsers.keys()) this.#listen(root)
@@ -345,9 +335,7 @@ export class RootWatch {
         const around = into ?? new Map<Participant, readonly EventTarget[]>()
         around.clear()
         if (this.#active.size === 0) return around
-        const quiet = this.#scrollEnds
-            ? Number.NEGATIVE_INFINITY
-            : performance.now() - SCROLL_QUIET
+        const quiet = performance.now() - SCROLL_QUIET
         for (const [target, last] of this.#active) {
             // a removed container scrolls nothing a participant is drawn in
             const gone =

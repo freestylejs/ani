@@ -19,6 +19,8 @@ import {
     format,
     isLiveHold,
     rebased,
+    runs,
+    trackTime,
     translated,
 } from '../../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from '../pass'
@@ -357,6 +359,7 @@ export class ActionApplier {
         const wasFollower = d?.kind === 'follow' || d?.kind === 'held'
         // a lead retargeted mid-crossfade keeps its fade: the pair
         // stays on the same asymmetric timeline and release (§5.6)
+        const undrawn = d !== null && runs(d) && trackTime(d).resting
         const keptFade =
             !action.fadeLead && d?.fade?.role === 'lead' && !fadeEnded(d.fade)
                 ? d.fade
@@ -377,10 +380,12 @@ export class ActionApplier {
         // §4.5: a node painted moving continues from that frame's
         // time: B and its velocity are the drawn box and velocity
         // of the last painted frame; a drive no frame has drawn yet
-        // keeps its origin; a node at rest starts from rest now
-        const origin: TimeOrigin = action.track.moving
-            ? (d?.origin ?? null)
-            : this.#ports.config.clock.now()
+        // keeps its origin, also from rest; a node at rest starts from
+        // rest now
+        const origin: TimeOrigin =
+            action.track.moving || undrawn
+                ? (d?.origin ?? null)
+                : this.#ports.config.clock.now()
         drive.release?.()
         drive.release = null
         drive.track = action.track

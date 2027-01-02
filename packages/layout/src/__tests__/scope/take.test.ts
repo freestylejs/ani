@@ -22,6 +22,7 @@ import type {
     Participant,
     ParticipantTree,
     Timeline,
+    TrackTime,
 } from '../../scope/model'
 import {
     type BoxVelocity,
@@ -92,6 +93,9 @@ function drive(
         authored,
     })
 }
+
+/** The time of a `drive()` whose track starts from rest. */
+const resting: TrackTime = { origin: 17, resting: true }
 
 function solveNode(g: Geometry, overrides: Partial<SolveNode> = {}): SolveNode {
     return {
@@ -327,6 +331,7 @@ function fixture() {
         ),
     }
     const config = {
+        threshold: 1,
         get waapi() {
             events.push('waapi')
             return state.waapi
@@ -407,7 +412,7 @@ function fixture() {
                     readonly w: number
                     readonly h: number
                 } | null,
-                _restOrigin?: number | null
+                _time?: TrackTime | null
             ) => {
                 events.push(`residual:${q.order}`)
                 expect(q.ride).toBe(p.hold)
@@ -758,7 +763,7 @@ describe('DriveTake (§5.10)', () => {
         ['height', 'take: the element is zero-sized.', false],
         ['scale-x', 'take: the element has a zero or negative scale.', true],
         ['scale-y', 'take: the element has a zero or negative scale.', true],
-        ['zoom', 'take: the element geometry is not supported.', true],
+        ['zoom', 'take: the element cannot be driven (zoom 2).', false],
     ] as const)('refuses invalid %s after the read batch without touching an old landing', (kind, message, engineRead) => {
         const f = fixture()
         const { p } = f
@@ -1050,7 +1055,7 @@ describe('DriveTake (§5.10)', () => {
         p.element.style.translate = '30px -10px'
         p.element.style.scale = '2 3'
         const presented = f.model.rect(p.element)
-        const analytic = { x: 70, y: 20, w: 150, h: 100 }
+        const analytic = { ...presented, x: 70, y: 20 }
         if (baseline !== 'no-frame') {
             f.setFrame([
                 [
@@ -1706,6 +1711,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rate,
                 presented,
+                resting,
             ],
             [
                 q2,
@@ -1717,6 +1723,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rate,
                 presented,
+                resting,
             ],
         ])
         expect(
@@ -1800,7 +1807,11 @@ describe('DriveTake (§5.10)', () => {
                   : source === 'geometry'
                     ? parent.geometry!.a
                     : null
-        expect(f.residual.plan).toHaveBeenCalledExactlyOnceWith(
+        // and a parent drawn away from its A by a flight above it comes back too
+        expect(f.residual.plan.mock.calls.map(([one]) => one)).toEqual(
+            source === 'frame' ? [parent, q] : [q]
+        )
+        expect(f.residual.plan).toHaveBeenLastCalledWith(
             q,
             q.geometry.a,
             ZERO_VELOCITY,
@@ -1809,14 +1820,15 @@ describe('DriveTake (§5.10)', () => {
             'clamp',
             anchor,
             parentRate,
-            box
+            box,
+            resting
         )
         expect(q.ride).toBe(h)
         expect(h.rides.has(q)).toBe(true)
         expect(h.rides.has(parent)).toBe(source !== 'missing')
     })
 
-    it('uses the pre-settlement drawn/rate/track snapshots and pending rest origins for retake residuals', () => {
+    it('hands each residual the drawn box, rate and time it had before the landing settled', () => {
         const f = fixture()
         const { p } = f
         f.landing()
@@ -1943,7 +1955,18 @@ describe('DriveTake (§5.10)', () => {
         ])
         expect(f.starter.ensure.mock.calls.map(([q]) => q)).toEqual([p, q1])
         const displacement = { x: 30, y: -10 }
-        expect(f.residual.plan.mock.calls).toEqual([
+        // those with no flight of their own left, that the owner's had carried
+        // away from their A
+        const carried = [bridge, ended, staticBefore]
+        expect(
+            f.residual.plan.mock.calls
+                .filter(([q]) => carried.includes(q))
+                .map((call) => [call[0], call[9]])
+        ).toEqual(carried.map((q) => [q, { origin: null, resting: false }]))
+        const flying = f.residual.plan.mock.calls.filter(
+            ([q]) => !carried.includes(q)
+        )
+        expect(flying).toEqual([
             [
                 q1,
                 before[1]!.drawn,
@@ -1954,7 +1977,7 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rates[0],
                 before[0]!.drawn,
-                73,
+                { origin: 73, resting: true },
             ],
             [
                 q2,
@@ -1966,7 +1989,7 @@ describe('DriveTake (§5.10)', () => {
                 bridge,
                 rates[2],
                 before[2]!.drawn,
-                null,
+                { origin: 74, resting: false },
             ],
             [
                 q3,
@@ -1978,13 +2001,13 @@ describe('DriveTake (§5.10)', () => {
                 p,
                 rates[0],
                 before[0]!.drawn,
-                null,
+                { origin: null, resting: false },
             ],
         ])
-        expect(f.residual.plan.mock.calls[0]?.[1]).toEqual(q1Drawn)
-        expect(f.residual.plan.mock.calls[0]?.[2]).toEqual(r1)
-        expect(f.residual.plan.mock.calls[0]?.[8]).toEqual(ownerDrawn)
-        expect(f.residual.plan.mock.calls[1]?.[8]).toEqual(bridgeDrawn)
+        expect(flying[0]?.[1]).toEqual(q1Drawn)
+        expect(flying[0]?.[2]).toEqual(r1)
+        expect(flying[0]?.[8]).toEqual(ownerDrawn)
+        expect(flying[1]?.[8]).toEqual(bridgeDrawn)
         expect(h.lastHX).toBe(displacement.x)
         expect(h.lastHY).toBe(displacement.y)
         expect(f.events.lastIndexOf('start')).toBeGreaterThan(
@@ -2019,7 +2042,7 @@ describe('DriveTake (§5.10)', () => {
             f.p,
             ZERO_VELOCITY,
             a,
-            17
+            resting
         )
     })
 })
@@ -2374,7 +2397,7 @@ describe('DriveTake D-32 direct pins', () => {
         const solver = await import('../../solve')
         if (retake) f.landing()
         p.geometry = geometry()
-        const analytic = { x: 70, y: 20, w: 150, h: 100 }
+        const analytic = { ...a, x: 70, y: 20 }
         f.setFrame([
             [
                 p,

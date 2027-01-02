@@ -414,12 +414,14 @@ describe('retimeViewTransition', () => {
                 {
                     effect: {
                         pseudoElement: '::view-transition-group(ani-hero)',
+                        getKeyframes: () => [],
                         updateTiming: groupUpdate,
                     },
                 },
                 {
                     effect: {
                         pseudoElement: '::view-transition-group(ani-heroine)',
+                        getKeyframes: () => [],
                         updateTiming: unrelatedUpdate,
                     },
                 },
@@ -437,6 +439,54 @@ describe('retimeViewTransition', () => {
             easing: expect.any(String),
         })
         expect(unrelatedUpdate).not.toHaveBeenCalled()
+    })
+
+    it('says the curve once: the keyframes are linear, and the group still goes to where its element is', () => {
+        const ease = { easing: 'ease', composite: 'auto' }
+        const first = { ...ease, offset: null, computedOffset: 0 }
+        const last = { ...ease, offset: null, computedOffset: 1 }
+        const effectOf = (pseudoElement: string, frames: object[]) => ({
+            pseudoElement,
+            updateTiming: vi.fn(),
+            getKeyframes: () => frames,
+            setKeyframes: vi.fn(),
+        })
+        const group = effectOf('::view-transition-group(a)', [
+            { ...first, width: '10px' },
+            { ...last, width: '20px' },
+        ])
+        const authored = effectOf('::view-transition-group(b)', [
+            { ...first, width: '10px' },
+            { ...last, width: '20px' },
+        ])
+        const old = effectOf('::view-transition-old(a)', [
+            { ...first, opacity: '1' },
+            { ...last, opacity: '0' },
+        ])
+        Object.defineProperty(document, 'getAnimations', {
+            configurable: true,
+            value: () => [
+                {
+                    animationName: '-ua-view-transition-group-anim-a',
+                    effect: group,
+                },
+                { animationName: 'mine', effect: authored },
+                { animationName: '-ua-view-transition-fade-out', effect: old },
+            ],
+        })
+        expect(retimeViewTransition({ duration: 0.3 })).toBe(3)
+        const linear = { easing: 'linear', composite: 'auto', offset: null }
+        expect(group.setKeyframes).toHaveBeenCalledWith([
+            { ...linear, width: '10px' },
+        ])
+        expect(authored.setKeyframes).toHaveBeenCalledWith([
+            { ...linear, width: '10px' },
+            { ...linear, width: '20px' },
+        ])
+        expect(old.setKeyframes).toHaveBeenCalledWith([
+            { ...linear, opacity: '1' },
+            { ...linear, opacity: '0' },
+        ])
     })
 })
 

@@ -134,8 +134,14 @@ export function play(
     return animation
 }
 
-/** Seconds since the track started (its delay included); 0 while pending. */
-export function elapsedOf(animation: Animation): number {
+/**
+ * Seconds since the track started (its delay included); 0 while pending. A
+ * running animation is set to the time it has, so that a rect read after this
+ * is the box drawn then (§4.1).
+ */
+export function restyled(animation: Animation): number {
     const time = animation.currentTime
-    return typeof time === 'number' ? time / 1000 : 0
+    if (typeof time !== 'number') return 0
+    if (animation.playState === 'running') animation.currentTime = time
+    return time / 1000
 }

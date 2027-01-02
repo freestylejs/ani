@@ -342,6 +342,30 @@ export function retimeViewTransition(
     return retimeEffects(motion, names, null).count
 }
 
+/**
+ * Makes the keyframes of a native effect linear, so that its timing alone says
+ * the curve. CSS gives each of them the element's `animation-timing-function`,
+ * and the browser's own say none: they would ease (`ease`) what is eased.
+ */
+function straighten(effect: KeyframeEffect, animation: Animation): void {
+    const frames = effect.getKeyframes()
+    if (frames.every(({ easing }) => easing === 'linear')) return
+    const { animationName } = animation as Partial<CSSAnimation>
+    // the browser's own group goes to where its element is by then, which no
+    // keyframe says: one written down would hold it there
+    const open =
+        effect.pseudoElement?.startsWith('::view-transition-group') &&
+        animationName?.startsWith('-ua-')
+    effect.setKeyframes(
+        frames
+            .filter(({ computedOffset }) => !open || computedOffset < 1)
+            .map(({ computedOffset: _, ...frame }) => ({
+                ...frame,
+                easing: 'linear',
+            }))
+    )
+}
+
 /** Retiming metadata stays local; no public spring fallback or second motion law. */
 function retimeEffects(
     motion: ViewTransitionMotion,
@@ -392,6 +416,7 @@ function retimeEffects(
                     iterationStart: 0,
                 }),
             })
+            straighten(effect as KeyframeEffect, animation)
             count++
         } catch {
             complete = false

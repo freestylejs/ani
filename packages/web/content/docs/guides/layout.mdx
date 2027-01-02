@@ -312,13 +312,15 @@ function Detail() {
 | :--- | :--- |
 | `'culled'` | The element is out of sight before and after the change. |
 | `'capped'` | More than `maxNodes` visible elements would move, or there are more than `maxParticipants`. |
-| `'unsupported'` | A rotation or a skew, an ancestor that is no participant and is scaled, rotated or skewed, a CSS transition or animation of `translate` or `scale`, no size, `display: inline` or `contents`, a size that grows or shrinks more than 50 times, or a spring that needs more than 10 seconds. |
+| `'unsupported'` | A rotation or a skew, a `zoom` of its own, an ancestor that is no participant and is scaled, rotated or skewed, a CSS transition or animation of `translate` or `scale`, no size, `display: inline` or `contents`, a size that grows or shrinks more than 50 times, or a spring that needs more than 10 seconds. |
 | `'stale'` | Nobody read the page before the change, or a frame passed since. |
 | `'reduced'` | The user prefers reduced motion. |
 | `'disabled'` | [The switch](#runtime-and-diagnostics) is off. |
 | `'failed'` | An error inside the engine. Every style is as you wrote it. |
 
 `'unsupported'`, `'capped'` and `'stale'` warn once in development, with the cause.
+
+Inside a parent that changes its size, an `'unsupported'` element is stretched with the parent until the motion is over, as one that is no participant is. Put the rotation on an element inside the participant, and the participant keeps its shape.
 
 | Status | Meaning |
 | :--- | :--- |

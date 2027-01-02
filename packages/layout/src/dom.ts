@@ -153,8 +153,11 @@ function cssComponents(value: string): string[] {
     return parts
 }
 
-/** A computed length, including linear calc(px ± %). */
-function parseCalcLen(token: string): Len | null {
+/**
+ * A computed length, including linear calc(px ± %). An element out of the
+ * document computes to empty strings, which have no component: `null`.
+ */
+function parseCalcLen(token = ''): Len | null {
     const direct = parseLen(token)
     if (direct) return direct
     if (!token.startsWith('calc(') || !token.endsWith(')')) return null
@@ -179,11 +182,12 @@ function parseCalcLen(token: string): Len | null {
 
 function parseTranslate(value: string): readonly [Len, Len] | null {
     if (value === 'none') return NO_TRANSLATE
-    const parts = value.split(' ')
+    // a length with a percentage is said as `calc(5% + 10px)`
+    const parts = cssComponents(value)
     if (parts.length > 3) return null
-    const x = parseLen(parts[0]!)
-    const y = parts[1] === undefined ? ZERO : parseLen(parts[1])
-    const z = parts[2] === undefined ? ZERO : parseLen(parts[2])
+    const x = parseCalcLen(parts[0])
+    const y = parts[1] === undefined ? ZERO : parseCalcLen(parts[1])
+    const z = parts[2] === undefined ? ZERO : parseCalcLen(parts[2])
     if (!x || !y || !z || z.px !== 0 || z.pct !== 0) return null
     return [x, y]
 }
@@ -249,7 +253,7 @@ function radiiFromStyle(style: CSSStyleDeclaration): Len[] {
     const radii: Len[] = []
     for (const property of RADIUS_PROPERTIES) {
         const parts = cssComponents(style.getPropertyValue(property))
-        const x = parseCalcLen(parts[0]!) ?? ZERO
+        const x = parseCalcLen(parts[0]) ?? ZERO
         const y = parts[1] === undefined ? x : (parseCalcLen(parts[1]) ?? ZERO)
         radii.push(x, y)
     }
@@ -362,7 +366,8 @@ function ownedAnimationTarget(animation: Animation): Element | null {
     }
     const effect = animation.effect as KeyframeEffect | null
     const target = effect?.target
-    if (!target) return null
+    // one of its `::before` is not on it
+    if (!target || effect.pseudoElement) return null
     if (
         css.transitionProperty === 'translate' ||
         css.transitionProperty === 'scale'
@@ -419,7 +424,7 @@ export interface Transform {
 /**
  * The classifier of an element's own computed transforms: its translate,
  * scale and presence matrix, or why they are not a 2D translate and scale (a
- * rotation, skew or 3D component, or an unparseable value). `measure()` and
+ * rotation, skew or 3D component, a zoom, or an unparseable value). `measure()` and
  * the support check's inner-scale read (§4.2) share it.
  */
 export function readTransform(style: CSSStyleDeclaration): Transform | string {
@@ -441,6 +446,11 @@ export function readTransform(style: CSSStyleDeclaration): Transform | string {
     }
     if (!isZeroAngle(style.rotate)) {
         return DEV ? `rotate "${style.rotate}"` : 'unsupported'
+    }
+    // WebKit says a zoomed box in the zoomed element's own pixels, as it says
+    // its size: no measurement shows it
+    if (style.zoom && style.zoom !== '1' && style.zoom !== 'normal') {
+        return DEV ? `zoom ${style.zoom}` : 'unsupported'
     }
     return { translate, scale, matrix }
 }

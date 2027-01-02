@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flatTree } from '../../dom'
+import { LeadHistory } from '../../scope/ledger/leads'
 import type {
     EngineState,
     Participant,
@@ -57,6 +58,7 @@ function fixture(maxParticipants = 10) {
     }
     const clock = {
         inFrame: false,
+        now: () => 0,
         read: vi.fn((fn: () => void) => clockReads.push(fn)),
     }
     const mark = vi.fn()
@@ -89,6 +91,7 @@ function fixture(maxParticipants = 10) {
                 return into ?? new Map()
             },
         },
+        history: new LeadHistory(),
         scratch,
         reads: { counts: stats, mark },
         diagnostics: { subject: {}, setParticipants: count },

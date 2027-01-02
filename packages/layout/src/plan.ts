@@ -2,7 +2,7 @@
  * Per flush: who animates, keep or retarget, `layoutId` handoff, crossfade
  * pairs and every snap reason. Pure: no DOM, no clock.
  */
-import type { Box } from './geometry'
+import { type Box, scalable } from './geometry'
 import type { KeepPath } from './measure'
 import type { LayoutAnchor, LayoutMode, Motion } from './motion'
 import {
@@ -251,6 +251,18 @@ export interface Plan {
 /** Whether a node draws a movement of its own under this action (it counts against `maxNodes`). */
 export function moves({ kind }: Action): boolean {
     return kind === 'track' || kind === 'keep' || kind === 'follow'
+}
+
+/** Whether the movement of a node under this action changes its size. */
+function scales(action: Action, node: PlanNode | null | undefined): boolean {
+    if (action.kind === 'follow') return true
+    const track =
+        action.kind === 'track'
+            ? action.track
+            : action.kind === 'keep'
+              ? node?.track
+              : null
+    return !!track && (track.b[2] !== track.a[2] || track.b[3] !== track.a[3])
 }
 
 const NONE: Action = { kind: 'none' }
@@ -704,6 +716,8 @@ export function plan(input: PlanInput): Plan {
             (node.lateRegistered && (node.parent < 0 || measured(node.parent)))
         if (
             lead.handoff === null ||
+            // one that was not displayed has no box to fly from
+            !scalable(lead.handoff, node.a) ||
             !eligible ||
             // out of an actively scrolling container: nothing is handed over
             node.scrollActive ||
@@ -752,6 +766,8 @@ export function plan(input: PlanInput): Plan {
     const unsupported: boolean[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
+    /** Drawn at another size than its own: by its track or, when nothing counters it, its parent's. */
+    const scaled: boolean[] = []
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
         const p = node ? node.parent : -1
@@ -765,6 +781,9 @@ export function plan(input: PlanInput): Plan {
             : NONE
         actions.push(action)
         animated.push(moves(action))
+        scaled.push(
+            unsupported[i]! ? p >= 0 && scaled[p]! : scales(action, node)
+        )
     }
 
     /** The action of node `i`; `rest` when it draws no movement of its own. */
@@ -796,7 +815,16 @@ export function plan(input: PlanInput): Plan {
         const movedFrom = (from: Box) =>
             moved(from, node.a, node, parentBefore, parentAfter)
         if (unsupported[i]) {
-            if (node.moving || (b && movedFrom(b) >= threshold)) {
+            // under a parent drawn scaled it is scaled with it: its map
+            // cannot be counter-projected (§5.5). One with no box shows nothing
+            if (
+                (parentIndex >= 0 &&
+                    scaled[parentIndex]! &&
+                    node.a.w > 0 &&
+                    node.a.h > 0) ||
+                node.moving ||
+                (b && movedFrom(b) >= threshold)
+            ) {
                 snapped.push({ index: i, reason: 'unsupported' })
             }
             return NONE

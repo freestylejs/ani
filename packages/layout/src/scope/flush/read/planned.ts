@@ -159,15 +159,24 @@ export function reexpress(
     engine: EngineState,
     frozen: ReadonlyMap<Participant, FrameNode>,
     frame: { readonly nodes: readonly FrameNode[] },
-    skipsKeeps: boolean
+    skipsKeeps: boolean,
+    threshold: number
 ): FlushReadState['reexpress'] {
     return frame.nodes.length > 0 && !skipsKeeps
-        ? reexpressed(entry, planned, engine, frozen, frame, skipsKeeps)
+        ? reexpressed(
+              entry,
+              planned,
+              engine,
+              frozen,
+              frame,
+              skipsKeeps,
+              threshold
+          )
         : []
 }
 
 function reexpressed(
-    ...[entry, planned, engine, frozen, frame, skipsKeeps]: Parameters<
+    ...[entry, planned, engine, frozen, frame, , threshold]: Parameters<
         typeof reexpress
     >
 ): ReturnType<typeof reexpress> {
@@ -221,6 +230,7 @@ function reexpressed(
                           w: raw.w - captured.w,
                           h: raw.h - captured.h,
                       },
+                      threshold,
                       ancestors,
                       // the parent's drawn frame at capture and now, from the
                       // rects already read (no read): its rest box onto its rect

@@ -206,6 +206,7 @@ export function createLayoutGroup(
         config,
         tree: treeReader,
         roots: rootWatch,
+        history: leadHistory,
         scratch: readScratch,
         reads: readStats,
         diagnostics,

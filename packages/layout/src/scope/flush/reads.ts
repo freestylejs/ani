@@ -165,7 +165,8 @@ export class FlushReads {
             engine,
             frozen,
             this.#ports.frame,
-            skipsKeeps
+            skipsKeeps,
+            this.#ports.config.threshold
         )
 
         const bounds = entry.scratch.bounds

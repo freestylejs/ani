@@ -179,7 +179,7 @@ ends; it only animates the visual difference back to that truth.
   viewport is a uniform camera. Toolbars and the on-screen keyboard that move fixed elements are
   browser layout changes, which measurement captures.
 - **`scrollend`** is in Chromium, in Firefox and in Safari from 26.2. The design uses it only to clear the
-  "actively scrolling" state, and has a rule for a browser without it (§5.8).
+  "actively scrolling" state, and does not wait for one that does not come (§5.8).
 
 ### 3.2 Spaces and maps
 
@@ -249,7 +249,7 @@ follower, §5.8) keeps those matrices, its own and its ancestors', but not its C
 | Hold per held node: take point, offset, handle state | Scope (drive) | Until a terminal state |
 | Pose per node per frame | Solver output | One frame |
 | Registry: element → options and `layoutKey`; `layoutId` → lead and exiting follower; retained boxes; the scope's document | Scope | Until removal (+ `retain`) |
-| Active scroll containers (event targets between `scroll` and `scrollend`) | Scope | While the scope has a shared participant at the end of a task; cleared by a real disarm (§5.8) |
+| Active scroll containers (event targets from `scroll` to `scrollend`, or to 150 ms without another) | Scope | While the scope has a shared participant at the end of a task; cleared by a real disarm (§5.8) |
 | Presence state: present / entering / exiting / exited | Presence handle | Until exit settles |
 
 ### 3.4 Invariants
@@ -524,6 +524,12 @@ This subsection is the default `'raf'` frame contract; WAAPI timing is §10.
   advances by the frame's `dt` like every running track. A track that no frame has drawn yet (two
   flushes in one frame) keeps that track's origin and its start velocity: a from-rest track
   re-planned before its first frame stays from rest.
+- **Still is at rest.** A node whose drawn box moves no faster than 0.001 px/s on any channel at the
+  flush or the take stands still, whatever time its track has left and whatever moves inside it: it
+  starts from rest, at the time of the flush. What is written is rounded, so a node that holds its
+  place under a parent drawn resizing is measured with a rate of its own far below that. The slope of a
+  from-rest curve at its start was never presented, so a track no frame has advanced has no velocity
+  either.
 - A track started by a **release** (§5.10) carries the release velocity. A hold is **painted**
   when a clock frame has drawn it, or when it was taken from a node presented moving (its take
   velocity is non-zero: the frame that drew that motion is its last painted frame). The release of
@@ -827,13 +833,16 @@ ancestor maps decides that a track may be left alone.
      positioning or transform-origin, counter-projected through the parent's new map (H18-B).
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
    ancestor's pose has scale 1 on both axes (no ancestor track or hold is changing a scale), and
-   every participant ancestor's inner-map scale is the one the track was planned with. Then the
-   node's drawn box moved by exactly the rest-space `δ` (the composed linear map from its layout
+   every participant ancestor's inner-map scale is the one the track was planned with, and the size
+   part of `J` is below `threshold` on both axes. Then the node's drawn box moved by exactly the rest-space `δ` (the composed linear map from its layout
    box to the screen is the same at rest and at `t_k`), so translating its origin channels (and
    its anchor offset target, unchanged) by `δ` moves the drawn box by exactly `J`.
    - Path 2 is reached only when `|J| ≥ 0.01 px`, that is, for the commit's own change, and the
      keep test bounds it below `threshold`. So the drawn box takes that sub-threshold change at
      once, as any sub-threshold change does (§5.1), and the timeline is not restarted.
+   - The keep test compares sizes at rest. A box on its way from 600 px to 20 px is drawn up to 30
+     times its size at rest, and so is what that size changes by: 0.9 px would show as 24 px. So
+     the size is judged once more as it is drawn, and such a node takes path 3.
    - Shape, timing, elapsed time, velocity and size channels are unchanged. It lands exactly on
      `A_new`, and it keeps the ancestor matrices it was planned with (§3.2).
 3. **Retargeted from `(B, v)`** otherwise. Under an ancestor whose scale is live, the camera moved
@@ -864,13 +873,20 @@ the same keep test applies (§10).
   its own track was moving, not holding a delay) are retained for `retain` seconds (default 1)
   of the group's clock after its removal, in view space as measured. The next flush uses them as they are: the new lead
   flies from where the old one was last seen on screen.
+- **Who leads before a flush.** A capture makes the newest drawn registrant of an id its lead where no
+  flush has recorded one and nothing is retained for it. So the first change of a group that no
+  framework flushes after a mount hands over as every later one does.
+- **Nothing to fly from.** A departing box that cannot be drawn at the new lead's size (no width or
+  no height, as of one with `display: none`, or beyond 50 times, §9.1) hands nothing over: the lead
+  appears at A.
 - **Actively scrolling source.** A scroll container (or the document) is **active** from its first
-  `scroll` event until its `scrollend`. A handoff, or a reparent of a participant, whose departing
+  `scroll` event until its `scrollend`, or until it has sent no `scroll` event for 150 ms: a scroll
+  under way sends one a frame, and a `scrollend` does not always come. Safari before 26.2 has none,
+  and no browser sends one for a scroll position that changed because the content became shorter or
+  the container stopped scrolling. A handoff, or a reparent of a participant, whose departing
   node is inside an active container while the new lead is outside it, does not fly: the lead
   enters as a presence enter (or appears at A when it has no presence), with diagnostic
-  `handoff-scroll-active`. Time never clears the state; only `scrollend` does. Where `scrollend` is
-  unavailable (Safari before 26.2), a container is active until it has sent no `scroll` event for
-  150 ms: a scroll under way sends one a frame. The listeners are one passive capture-phase `scroll` and `scrollend` pair
+  `handoff-scroll-active`. The listeners are one passive capture-phase `scroll` and `scrollend` pair
   per event root: the `Document` and every `ShadowRoot` on a participant's flat-ancestor chain
   (each walked node's root and each assigned slot's root, collected by the walks of the capture and
   the flush, with no reads). They are armed while the scope has a shared participant. Disarming is
@@ -1051,7 +1067,8 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   and no classification. A `layoutKey` restore (§4.7) moves presented boxes outside a frame and is
   not camera motion: a take of a node that a restore touched (on it or an ancestor) since the last
   frame baselines from its own take read, and the next held read of every live hold in its
-  subtree takes no camera shift from it (a re-layout there is still taken in).
+  subtree takes no camera shift from it (a re-layout there is still taken in), nor does a release.
+  The same holds for a take of a node that the author resized since the last frame without a capture.
 - **Held read cost.** One rect per held element per frame. When that rect moved by more than
   0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
   (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset
@@ -1078,7 +1095,9 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   part of the descendant's motion it inherited from its ancestor's flight). Its drawn box is
   continuous at the take; from the take its drawn velocity is its residual velocity plus `ḣ`, so a
   caught card stops its content's inherited motion with it while their own relative motion goes on.
-  A descendant with no track gets none (its residual is A).
+  A descendant with no track gets none (its residual is A) where it is drawn at `A + h` already.
+  Under a flying parent one that did not move itself is drawn at its A, and `h` would take it away
+  from there: it gets a residual from `A − h` with `−ḣ`, in the time of the flight the take caught.
 - **At release**, the release velocity enters exactly once, as the held node's origin track's
   incoming velocity; descendants inherit it through `h` and their residuals receive none. The run
   ends when `h` and every residual have settled.
@@ -1134,10 +1153,14 @@ exit that ended (`'exited'`, `'timeout'`) while the element is still mounted is 
 flush that pairs it after a reduced-motion exit already ended makes it the pair's follower (§5.8),
 never a second live node with its id.
 
-**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
-relative to its real containing block (the nearest ancestor that establishes one for absolute
-positioning, or the initial containing block). The commit lifts it to `position: absolute` at that
-box, before the flush, so siblings are measured without the gap and move from t = 0.
+**popLayout.** In the render where a child stops being present, `usePresence` measures where it is
+drawn and what a box in its place would be drawn with: three points, set beside it for that one
+read, tell where the browser counts an absolute box from and how it scales, turns, zooms and scrolls
+it. Nothing is asked of the ancestors by name, so a browser's own rule for a containing block holds.
+The child's own transforms are taken back out, and it keeps them. The commit lifts it to
+`position: absolute` at that box, before the flush, so siblings are measured without the gap and move
+from t = 0. Where the points fall together (a scale of 0, or no layout at all) the block is taken as
+drawn straight. A block that itself moves as it gets shorter takes the child along.
 
 ### 6.1 Ownership between layout and an engine
 
@@ -1433,6 +1456,10 @@ usePresenceControl(options?: { maxExit?: number }): { isPresent, safeToRemove } 
   the enter has finished, so React never clears the values the enter is writing. Under
   `popLayout`, the exiting render measures the box relative to its containing block (§6) and the
   style lifts it there.
+- **Presence keys.** A child of `AnimatePresence` is who its key says in its own list, as in React: two lists may
+  each have a `1`. One without a key goes by its place, where what is not rendered (`{open && <Sheet />}`) counts
+  too, so the ones after it stay who they are. What a render that React abandons or holds back said of the children
+  is not taken: an exit that ends meanwhile lets go of its own child only.
 - **Presence context.** `AnimatePresence` keeps one presence context value per child key while the
   key's exit token, its presence, its enter flag, `mode` and `custom` hold. A render that changes
   none of them for a child hands it the same value, so React re-renders no consumer of that child
@@ -1722,8 +1749,8 @@ because nothing remains to measure.
 | Visible movers exceed `maxNodes` | plan | the whole flush snaps (all-or-nothing: no partial animation) | status `'capped'`; `mover-cap` |
 | Visible movers reach 80 % of `maxNodes` | plan | animates normally | `stats.lastMovers` and diagnostics `metrics.movers`/`maxNodes` show the headroom; development warning `ANI_DEV_LAYOUT_MOVER_HEADROOM` |
 | Connected participants exceed `maxParticipants` | count, before any read | capture and flush read nothing; the whole flush snaps | status `'capped'`; `participant-cap` |
-| A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A | `'unsupported'`; `unsupported-geometry` |
-| Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` (§6), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
+| A map the engine does not own on a participant (box-changing rotation or skew, 3D, `zoom`) | support check (§4.2) | that subtree snaps to A; under an ancestor that moves, it is carried along, and is listed though it did not move itself | `'unsupported'`; `unsupported-geometry` |
+| Rotate, skew or a non-translation transform in computed values, an unparseable transform or authored value, a CSS transition or animation on `translate`/`scale` of the element itself and not of its `::before` (§6), CSS `zoom` (WebKit shows it in no measurement), zero size, `display: contents`/`inline`, a size change beyond 50× | computed-value classifier on active nodes | that subtree snaps | `'unsupported'` |
 | Spring settle > 10 s | plan | the node snaps | `'unsupported'`; `spring-timeout` |
 | Non-finite or out-of-range options | validation | throws before any state change | `ANI_INVALID_OPTIONS` |
 | Shared handoff out of an active scroller | §5.8 | presence enter at A | `handoff-scroll-active` |
@@ -1908,7 +1935,10 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   and capped at 1,000 subdivisions (1,001 keyframes including both ends); long travel can bind
   the cap, so it is not a strict bound.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
-  animation's current value). A track's elapsed time is its animation's `currentTime`.
+  animation's current value). A track's elapsed time is its animation's `currentTime`. WebKit leaves
+  the rect of what its compositor moves at the value the main thread last styled, hundreds of pixels
+  behind; before the first rect each running animation is set to the time it has, which styles it
+  again (`realize/waapi.ts` `restyled`).
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
   its time scale; reduced motion is still read from the clock at each flush. Under main-thread jank
   the compositor may have drawn ahead of the main thread's value, so a retarget can step back by
@@ -1976,7 +2006,7 @@ once, failing-first, when the row lands.
 | L-MEAS-13 an earlier rAF callback moves an ancestor; a later callback calls `update()` (via Ani's clock) | Aged at once, §4.4, never the intermediate box as B |
 | L-MEAS-14 scroll anchoring during a run, in a scrolled column: (a) cards driven from a commit that also scrolls (the L-MEAS-2 shape) for 24 frames, also with `overflow: hidden` cards, with the WAAPI engine, and in Firefox with classic scrollbars; (b) a banner above grows mid-run, with non-driven content visible between the cards, and with only driven cards visible; (c) a deletion above mid-run | (a) `scrollTop` never moves by layout's writes in any engine, and every frame is on the oracle. (b) With non-driven content visible, the browser's compensation holds; with only driven cards, the shift is presented uncompensated (§12) and the cards follow content. (c) As (b). The S2 fallback is applied only where the probe says so: none in Chromium and WebKit |
 | L-HAND-1 list item → fixed detail and back (in a scroller) | Shared handoff; coverage 1 at every frame |
-| L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend` | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
+| L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend`; after 150 ms with no event | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
 | L-SPRING-1 channels, b ∈ {−0.8, −0.3, 0, 0.2, 0.4, 0.9}, 60/120 Hz | `c(0) = B`, `c′(0) = v`, settle within ε, against the oracle |
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
 | L-SPRING-3 merge, validation, WAAPI spring acceptance, settle cap | Union semantics; invalid motion throws before any state change; flat WAAPI position springs accepted at group and participant level |
@@ -2140,7 +2170,7 @@ and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_
 | S2 anchoring | The correction is applied before the flush's first rect read. Layout's writes never move a scroll offset, and a driven node is never the anchor. Measured: Chromium never re-anchors on a transform (it treats a pose change of the anchor as a suppression trigger); WebKit has no CSS anchoring; **Firefox counts the anchor node's transform**, so a pose write re-anchors (120 px at t = 0, drifting on every frame) | **Normative fallback, Firefox:** on an engine where the probe below shows that a transform moves the anchor, each driven participant, scroll containers included, gets `overflow-anchor: none` as an owned declaration, in the same mutation as its first pose write, restored byte for byte at settle (§6); the WAAPI engine carries it in every keyframe of the node's animation. **Probe:** once per document, at the start of the first flush that will write a pose (either engine) and before its first rect read, on a fixed, hidden 10 × 10 scroll container with no scrollbar (`scrollbar-width: none`, so classic scrollbars cannot empty its scrollport), `scrollTop` 10 and one child: one `translate` write, a 1 px reflow of the container, one `scrollTop` read. It is removed in the same task and counted in `stats.probes` |
 | S3 React | Every L-MEAS-5 sequence in 18.3 and 19 gives a fresh capture or a reported aged one | None needed: aging is the conservative path |
 | S4 held read | A per-frame rect read before writes is exact and costs ≤ 0.1 ms per held element | None needed for the rect. The re-layout test's integer offsets add the named `HOLD_OFFSET_QUANTUM` bound of §5.10 |
-| S5 `scrollend` | Fires after momentum and smooth scroll | §5.8's conservative rule |
+| S5 `scrollend` | Fires after momentum and smooth scroll; not where the content became shorter | §5.8's 150 ms |
 
 Each spike's outcome is recorded with the checkpoint judgment that accepted it, and is reproduced
 by its rows.

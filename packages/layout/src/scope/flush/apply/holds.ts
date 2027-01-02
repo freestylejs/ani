@@ -1,4 +1,4 @@
-import { originVelocity } from '../../../drawn_velocity'
+import { isStill, originVelocity } from '../../../drawn_velocity'
 import type { Box } from '../../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../../held_size'
 import type { PlanNode } from '../../../plan'
@@ -232,7 +232,7 @@ function retargetLanding(
     entry: Pick<FlushEntry, 'fresh'>,
     read: Pick<FlushReadState, 'velocity'>,
     reducedNow: HoldConfig['reducedMode'],
-    config: Pick<HoldConfig, 'motionOf'>,
+    config: Pick<HoldConfig, 'clock' | 'motionOf'>,
     riders: readonly Participant[],
     stepper: RefreshHoldsPorts['stepper'],
     diagnostics: HoldDiagnostics
@@ -273,16 +273,22 @@ function retargetLanding(
     const d = p.drive
     let track: Track
     if (b && v) {
+        // §4.5: a landing that stands still (its origin is at A while its
+        // descendants still move) starts from rest now, as its size does
+        const ov = originVelocity(v, fx, fy)
+        const rests = start ? !old.moving : isStill({ ...ov, w: 0, h: 0 })
         const motion = config.motionOf(p, reducedNow)
         const refusal: TrackRefusalDetail = { settle: null }
         const next = createTrack(
             b,
             a,
-            v,
+            rests ? null : v,
             fx,
             fy,
             true,
-            Math.hypot(v.x, v.y) > 1e-9 ? { ...motion, delay: 0 } : motion,
+            !rests && Math.hypot(v.x, v.y) > 1e-9
+                ? { ...motion, delay: 0 }
+                : motion,
             null,
             refusal
         )
@@ -297,7 +303,8 @@ function retargetLanding(
             return
         }
         track = next
-        // the landing keeps its time origin (§4.5)
+        // a moving landing, or one no frame has drawn, keeps its time origin
+        if (rests && !start) hold.releaseOrigin = config.clock.now()
         hold.releaseElapsed = 0
         if (d) {
             d.elapsed = 0
@@ -322,6 +329,12 @@ export interface HoldDisplacement {
         readonly y: number
     }
     readonly dh: { readonly x: number; readonly y: number }
+    /**
+     * Whether the held node's own A origin moved in this flush (its size or
+     * place did): `h` is measured from it, so a residual kept as it was would
+     * carry its rider by that much.
+     */
+    readonly shifted: boolean
 }
 
 export function sampleDisplacements(
@@ -369,7 +382,15 @@ function displacementsOf(
             hold.state === 'held'
                 ? { x: hold.hx - originX, y: hold.hy - originY }
                 : measured
-        holdDisplacements.set(hold, { presented: measured, dh })
+        holdDisplacements.set(hold, {
+            presented: measured,
+            dh,
+            shifted:
+                Math.max(
+                    Math.abs(measured.x - hold.lastHX),
+                    Math.abs(measured.y - hold.lastHY)
+                ) >= HOLD_ORIGIN_TOL,
+        })
         hold.lastHX = display.x
         hold.lastHY = display.y
     }

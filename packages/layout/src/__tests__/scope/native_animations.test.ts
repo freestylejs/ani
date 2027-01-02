@@ -65,4 +65,26 @@ describe('scope/native_animations', () => {
         native.syncElapsed()
         expect(p.drive.elapsed).toBe(2.5)
     })
+
+    it('sets a running animation to the time it has, and no other', () => {
+        const native = new NativeAnimations()
+        const set: [string, number][] = []
+        for (const playState of ['running', 'paused', 'finished']) {
+            native.adopt(
+                participant(),
+                {
+                    playState,
+                    get currentTime() {
+                        return 700
+                    },
+                    set currentTime(time: number) {
+                        set.push([playState, time])
+                    },
+                } as unknown as Animation,
+                {} as Track
+            )
+        }
+        native.syncElapsed()
+        expect(set).toEqual([['running', 700]])
+    })
 })

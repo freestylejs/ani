@@ -32,6 +32,7 @@ import type {
     Matrix,
     Participant,
     Timeline,
+    TrackTime,
 } from './model'
 
 /** Puts a drive at rest on `a`: no track, still projected under what moves around it. */
@@ -291,6 +292,11 @@ function runs(d: Drive | null): boolean {
     return d.track !== null && !trackEnded(d.track, d.elapsed)
 }
 
+/** How far a drive's track has come (§4.5). */
+function trackTime({ origin, track }: Drive): TrackTime {
+    return { origin, resting: origin !== null && !track?.moving }
+}
+
 /**
  * The second space-separated component of a declaration layout wrote, as
  * `split(' ')[1]` parses it, without the array; `undefined` when there is
@@ -439,6 +445,7 @@ export {
     timelineEnded,
     timelinePose,
     timelineRemaining,
+    trackTime,
     translated,
     writtenPose,
 }

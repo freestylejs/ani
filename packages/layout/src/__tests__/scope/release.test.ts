@@ -340,6 +340,19 @@ afterEach(() => {
     document.body.innerHTML = ''
 })
 
+/** A hold that ends in this task, outside a frame, is drawn in it. */
+const DRAWN_NOW = [
+    'deferring',
+    'inFrame',
+    'defer',
+    'boundary',
+    'step:null',
+    'boundary:fallback',
+    'stop',
+    'undefer',
+    'flushDeferred',
+]
+
 describe('DriveRelease (§5.10)', () => {
     it.each([
         'drive',
@@ -537,6 +550,7 @@ describe('DriveRelease (§5.10)', () => {
             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
             'unsupported-geometry',
             'finish:invalidated',
+            ...DRAWN_NOW,
         ])
         expect(f.warn).toHaveBeenCalledExactlyOnceWith(
             'ANI_DEV_DRIVE_HOLD_UNSUPPORTED',
@@ -720,6 +734,7 @@ describe('DriveRelease (§5.10)', () => {
             'reduced',
             'now',
             'finish:ended',
+            ...DRAWN_NOW,
         ])
         expect(f.hold).toMatchObject({
             state: 'cancelled',
@@ -887,6 +902,7 @@ describe('DriveRelease (§5.10)', () => {
             ...(reduced ? ['ANI_DEV_LAYOUT_REDUCED_NO_FIT'] : []),
             code,
             'finish:ended',
+            ...DRAWN_NOW,
         ])
         expect(f.diagnostics.diagnose).toHaveBeenCalledExactlyOnceWith(
             code,

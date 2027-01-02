@@ -126,7 +126,7 @@ function planned(f: Running) {
 }
 
 function paths(f: Running, skips = false) {
-    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips)
+    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips, 1)
 }
 
 describe('scope/flush/plannedBoxes', () => {
@@ -328,7 +328,8 @@ describe('scope/flush/reexpress', () => {
     it.each([
         { raw: box(0.005, -0.005, 40.005, 19.995), path: 'unchanged' },
         { raw: box(0.01), path: 'translate' },
-        { raw: box(0, 0, 41), path: 'translate' },
+        { raw: box(0, 0, 40.9), path: 'translate' },
+        { raw: box(0, 0, 41), path: 'retarget' },
     ])('chooses the measured jump path: $path', ({ raw, path }) => {
         const f = running()
         f.entry.scratch.rects[0] = raw
