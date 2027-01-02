@@ -756,7 +756,7 @@ export async function LA15(): Promise<string> {
     document.head.append(sheet)
     const Item = ({ at }: { readonly at: number }) => {
         const { ref, style } = usePresence<HTMLDivElement>(
-            { exit: { opacity: 0 } },
+            { enter: { opacity: 1 }, exit: { opacity: 0 } },
             { transition: ani.curve({ duration: 5, ease: 'linear' }) }
         )
         return createElement('div', { ref, style, className: `la15 la15-${at}` })
