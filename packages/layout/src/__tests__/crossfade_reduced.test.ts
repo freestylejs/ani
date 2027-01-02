@@ -245,6 +245,52 @@ describe('H20 §9.4 jump: a handoff ends as a completed fade', () => {
         for (const stop of stops) stop()
     })
 
+    it('keeps a follower held mid-flight hidden when a later flush may move again', async () => {
+        const clock = createManualClock()
+        const group = createLayoutGroup({
+            clock: clock.clock,
+            motion,
+            reducedMotion: 'jump',
+            threshold: 1,
+        })
+        const stops: (() => void)[] = []
+        const card = element(CARD)
+        const cardPresence = presence()
+        stops.push(group.add(card, { layoutId: 'card' }))
+        stops.push(linkPresence(card, cardPresence.link))
+        group.capture()
+        await group.flush()
+        // the card is on its way to a new place when the preference turns on
+        group.capture()
+        model.place(card, { ...CARD, y: CARD.y + 200 })
+        void group.flush()
+        clock.frames(3)
+        clock.setReducedMotion(true)
+        cardPresence.set(true)
+        group.capture()
+        const sheet = element(SHEET)
+        stops.push(group.add(sheet, { layoutId: 'card' }))
+        void group.flush()
+        expect(card.style.opacity).toBe('0')
+        const held = model.rect(card)
+
+        // the exit is still playing when the preference turns off again
+        clock.setReducedMotion(false)
+        group.capture()
+        void group.flush()
+        clock.frames(2)
+        expect(card.style.opacity).toBe('0')
+        expect(card.getAttribute('inert')).toBe('')
+        expectBox(model.rect(card), held, 'card held')
+
+        stops[0]!()
+        stops[1]!()
+        expect(card.style.opacity).toBe('')
+        expect(card.hasAttribute('inert')).toBe(false)
+        group.dispose()
+        for (const stop of stops) stop()
+    })
+
     it('restores the follower as the new lead and hides the old lead at the endpoint', async () => {
         const clock = createManualClock({ reducedMotion: true })
         const group = createLayoutGroup({
@@ -424,6 +470,16 @@ describe('H22 §5.8/§9.1: a crossfade settles as a completed fade', () => {
         expect(p.sheet.style.opacity).toBe('')
         expect(p.card.style.opacity).toBe('0')
         expect(p.card.getAttribute('inert')).toBe('')
+
+        // under the cap again, the next flush leaves the follower as it is
+        p.stops.at(-1)!()
+        const held = model.rect(p.card)
+        p.group.capture()
+        void p.group.flush()
+        p.clock.frames(2)
+        expect(p.card.style.opacity).toBe('0')
+        expect(p.card.getAttribute('inert')).toBe('')
+        expectBox(model.rect(p.card), held, 'card held')
 
         p.stops[0]!()
         p.stops[1]!()

@@ -1778,7 +1778,8 @@ A held phase is never affected. A mode toggled during a run applies at the next 
 tracks: `'jump'` finishes them; `maxDuration` re-plans them clamped from their presented box,
 carrying velocity under `'raf'` and starting at rest under WAAPI. A crossfade finished by `'jump'`
 ends as a completed fade: the lead gets its opacity back, and the exiting follower is held at
-opacity 0 (and `inert`) at its presented box until presence unmounts it. Under `{ maxDuration }`
+opacity 0 (and `inert`) at its presented box until presence unmounts it: no later flush plans it a
+track, though that box is not its A. Under `{ maxDuration }`
 the pair's clamped timeline is the lead's: the follower and the participants counter-projected
 through it draw at that track for the whole fade, so a per-participant clamp never moves a layer of
 the pair to a different timeline.

@@ -237,7 +237,8 @@ export class PlanInput {
             node.motion = config.motionOf(p, reduced)
             node.layoutId = p.keyChanged ? null : (options.layoutId ?? null)
             node.crossfade = options.layoutCrossfade ?? true
-            node.exiting = shared && this.exiting(p)
+            const exiting = shared && this.exiting(p)
+            node.exiting = exiting
             node.presenceOpacity =
                 (shared && presenceOf(p.element)?.opacity) ?? false
             node.focusInside = focusChain?.has(p.element) ?? false
@@ -246,6 +247,9 @@ export class PlanInput {
                 p.keyChanged ||
                 p.hold !== null ||
                 underHold ||
+                // a follower whose crossfade is over waits for its unmount where
+                // it was last drawn, hidden: its A is no place to go (§5.8, §9.4)
+                (d?.kind === 'held' && exiting) ||
                 ('layoutDependency' in options &&
                     p.dependency !== null &&
                     Object.is(p.dependency.value, options.layoutDependency))

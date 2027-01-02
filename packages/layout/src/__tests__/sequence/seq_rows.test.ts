@@ -258,6 +258,20 @@ describe('engine findings fixed in P2 (2.A rows, feat/ani-pg-p2f)', () => {
             ['flush'],
             ['f60'],
         ]))
+    it('a follower held mid-flight by reduced motion stays hidden when motion is back (K3 3598)', () =>
+        row('K3', [
+            ['capture'],
+            ['c.resize', 'L0'],
+            ['flush'],
+            ['reduced'],
+            ['capture'],
+            ['handoff', 'L0'],
+            ['flush'],
+            ['reduced'],
+            ['capture'],
+            ['c.centred', 's'],
+            ['flush'],
+        ]))
 })
 
 describe('sequence regression rows', () => {
