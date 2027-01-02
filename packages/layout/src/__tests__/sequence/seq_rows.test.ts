@@ -1677,6 +1677,62 @@ describe('the failing seeds of 400 000, shrunk', () => {
                 ['f60'],
             ],
         ],
+        [
+            'K2',
+            '439825',
+            [
+                ['capture'],
+                ['c.resize', 'P'],
+                ['flush'],
+                ['c.bare', 'r1'],
+                ['jank'],
+                ['capture'],
+                ['flush'],
+                ['c.bare', 'r1'],
+                ['capture'],
+                ['c.resize', 'r1'],
+                ['flush'],
+            ],
+        ],
+        [
+            'K3',
+            '559326',
+            [
+                ['take', 's'],
+                ['f60'],
+                ['release', 's', 2],
+                ['key', 's'],
+                ['take', 's'],
+                ['c.centred', 's'],
+                ['cancel', 's'],
+                ['jank'],
+            ],
+        ],
+        [
+            'K3',
+            '592306',
+            [
+                ['take', 'L0'],
+                ['release', 'L0', 2],
+                ['reduced'],
+                ['capture'],
+                ['flush'],
+                ['reduced'],
+                ['capture'],
+                ['handoff', 'L0'],
+                ['flush'],
+            ],
+        ],
+        [
+            'K3',
+            '559326, with no frame before',
+            [
+                ['take', 's'],
+                ['c.centred', 's'],
+                ['cancel', 's'],
+                ['jank'],
+            ],
+        ],
     ]
     it.each(SEEDS)('%s %s', (ctx, _seeds, ops) => row(ctx, ops))
 })

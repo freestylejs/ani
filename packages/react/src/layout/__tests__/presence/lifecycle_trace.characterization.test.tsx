@@ -17,6 +17,7 @@ import {
     useLayoutEffect,
 } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { act, mount } from '../../../__tests__/helpers'
 import {
@@ -170,18 +171,7 @@ async function lifecycleTrace(mode: Mode, strict: boolean): Promise<Trace> {
 
     const view = await mount(strictWrap(<App ids={['a']} />, strict))
     const a = view.container.querySelector('[data-id="a"]') as HTMLElement
-    a.getBoundingClientRect = () =>
-        ({
-            left: 10,
-            top: 20,
-            x: 10,
-            y: 20,
-            right: 50,
-            bottom: 40,
-            width: 40,
-            height: 20,
-            toJSON: () => ({}),
-        }) as DOMRect
+    standIn(a, () => fakeRect(10, 20, 40, 20))
     const trace: Trace = {
         mount: take(),
         add: [],
@@ -243,10 +233,10 @@ async function popTokenTrace() {
         const element = view.container.querySelector(
             '[data-pop-token]'
         ) as HTMLElement
-        element.getBoundingClientRect = () => {
+        standIn(element, () => {
             rectReads++
             return fakeRect(30, 10, 40, 20)
-        }
+        })
 
         await view.rerender(<App token={1} present={false} />)
         const first = { rectReads, style }
@@ -686,7 +676,7 @@ async function seamStyleTrace() {
     )
     try {
         const pop = view.container.querySelector('[data-pop]') as HTMLElement
-        pop.getBoundingClientRect = () => fakeRect(30, 10, 40, 20)
+        standIn(pop, () => fakeRect(30, 10, 40, 20))
         await view.rerender(
             <>
                 <PresenceContext.Provider value={syncContext}>
@@ -914,7 +904,7 @@ async function ownedWriteTrace() {
         const element = view.container.querySelector(
             '[data-owned-write]'
         ) as HTMLElement
-        element.getBoundingClientRect = () => fakeRect(30, 10, 40, 20)
+        standIn(element, () => fakeRect(30, 10, 40, 20))
 
         await view.rerender(<App token={1} />)
         await view.rerender(<App token={1} />)
@@ -1278,7 +1268,7 @@ describe('presence lifecycle characterization', () => {
         // base 4d917f4
         const expected = {
             first: {
-                rectReads: 1,
+                rectReads: 5,
                 style: {
                     position: 'absolute',
                     inset: '10.0000px auto auto 30.0000px',
@@ -1288,6 +1278,10 @@ describe('presence lifecycle characterization', () => {
                     left: '30.0000px',
                     width: 40,
                     height: 20,
+                    minWidth: '0.0000px',
+                    minHeight: '0.0000px',
+                    maxWidth: 'none',
+                    maxHeight: 'none',
                     margin: '0.0000px',
                     marginTop: '0.0000px',
                     marginRight: '0.0000px',
@@ -1298,7 +1292,7 @@ describe('presence lifecycle characterization', () => {
                 },
             },
             second: {
-                rectReads: 2,
+                rectReads: 10,
                 style: {
                     position: 'absolute',
                     inset: '10.0000px auto auto 30.0000px',
@@ -1308,6 +1302,10 @@ describe('presence lifecycle characterization', () => {
                     left: '30.0000px',
                     width: 40,
                     height: 20,
+                    minWidth: '0.0000px',
+                    minHeight: '0.0000px',
+                    maxWidth: 'none',
+                    maxHeight: 'none',
                     margin: '0.0000px',
                     marginTop: '0.0000px',
                     marginRight: '0.0000px',
@@ -1433,6 +1431,10 @@ describe('presence lifecycle characterization', () => {
                 left: '30.0000px',
                 width: 40,
                 height: 20,
+                minWidth: '0.0000px',
+                minHeight: '0.0000px',
+                maxWidth: 'none',
+                maxHeight: 'none',
                 margin: '0.0000px',
                 marginTop: '0.0000px',
                 marginRight: '0.0000px',
@@ -1502,6 +1504,10 @@ describe('presence lifecycle characterization', () => {
                 'marginLeft',
                 'marginRight',
                 'marginTop',
+                'maxHeight',
+                'maxWidth',
+                'minHeight',
+                'minWidth',
                 'opacity',
                 'pointerEvents',
                 'position',
@@ -1521,6 +1527,10 @@ describe('presence lifecycle characterization', () => {
                 'marginLeft',
                 'marginRight',
                 'marginTop',
+                'maxHeight',
+                'maxWidth',
+                'minHeight',
+                'minWidth',
                 'pointerEvents',
                 'position',
                 'right',

@@ -1072,7 +1072,8 @@ export async function runSequence(
         v: { x: number; y: number }
     ): number {
         const it = items.get(name)!
-        const from = lastPainted.get(name) ?? it.layout
+        const from =
+            lastPainted.get(name) ?? heldResized.get(name) ?? it.layout
         const dist = Math.max(
             Math.abs(centre(from).x - centre(it.layout).x),
             Math.abs(centre(from).y - centre(it.layout).y),
@@ -1456,9 +1457,11 @@ export async function runSequence(
                     if (until !== busyBefore.get(n))
                         busyUntil.set(n, busyBefore.get(n) ?? 0)
                 // §4.5: a landing no frame has drawn since its release keeps the
-                // painted state of the hold it came from
+                // painted state of the hold it came from, unless its key
+                // changed: that ended it
                 const caught = drives.get(it.name)
                 if (
+                    wasHold !== 'landing' ||
                     caught?.expect !== 'terminal' ||
                     caught.landedAtOnce ||
                     caught.releasedFrame !== frames ||
@@ -1805,6 +1808,8 @@ export async function runSequence(
                 mc.setReducedMotion(world.reduced)
                 segments.clear()
                 checks.length = 0
+                // it ends a landing, and turned back does not start it again
+                for (const d of drives.values()) d.releasedMoving = false
                 return
             case 'hidden':
                 disturb()
@@ -2068,6 +2073,7 @@ export async function runSequence(
                             frames: 0,
                             label: `re-plan ${it.name} (moved by itself)`,
                         })
+                        busyUntil.set(it.name, mc.now + busy)
                     }
                     continue
                 }

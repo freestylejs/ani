@@ -41,7 +41,7 @@ const set = (value: string | undefined): boolean =>
     value !== undefined && value !== '' && value !== 'none'
 
 /** The border-box size of a computed style, before transforms (0 where not computed). */
-function borderBox(style: PopStyle): {
+export function borderBox(style: PopStyle): {
     width: number
     height: number
 } {
@@ -154,6 +154,23 @@ function ownMap(style: PopStyle, width: number, height: number): Affine {
 }
 
 /**
+ * From where a box at 0, 0 of `frame` starts to the corner of its rect, which
+ * is that of the four corners it is drawn with.
+ */
+export function cornerOf(
+    frame: Affine,
+    style: PopStyle,
+    width: number,
+    height: number
+): readonly [number, number] {
+    const map = compose(frame, ownMap(style, width, height))
+    return [
+        map[4] + Math.min(0, map[0] * width) + Math.min(0, map[2] * height),
+        map[5] + Math.min(0, map[1] * width) + Math.min(0, map[3] * height),
+    ]
+}
+
+/**
  * The exiting element's CSS box as `position: absolute` offsets in its
  * containing block (§6, §7.2 popLayout), from where it is drawn. Its own
  * transforms (presence's `transform`, layout's pose, authored ones) are taken
@@ -169,6 +186,9 @@ export function popBox<N>(
     height: number
 } {
     const rect = read.rect(element)
+    const style = read.style(element)
+    // as it is now: one under way may be over once the frame is known
+    const own = borderBox(style)
     const frame = read.frame(element)
     const e = frame[4]
     const f = frame[5]
@@ -176,8 +196,6 @@ export function popBox<N>(
     const flat = frame[0] * frame[3] === frame[1] * frame[2]
     const [a, b, c, d] = flat ? IDENTITY : frame
     const det = a * d - b * c
-    const style = read.style(element)
-    const own = borderBox(style)
     const drawnWidth = rect.width / (Math.hypot(a, b) || 1)
     const drawnHeight = rect.height / (Math.hypot(c, d) || 1)
     // the CSS size where computed, else the drawn one through the own scale
@@ -191,20 +209,9 @@ export function popBox<N>(
         own.height > 0
             ? own.height
             : drawnHeight / ((straight && Math.abs(unscale[3])) || 1)
-    // the corner of its rect is that of the four it is drawn with at 0, 0
-    const map = compose([a, b, c, d, 0, 0], ownMap(style, width, height))
-    const x =
-        rect.left -
-        e -
-        map[4] -
-        Math.min(0, map[0] * width) -
-        Math.min(0, map[2] * height)
-    const y =
-        rect.top -
-        f -
-        map[5] -
-        Math.min(0, map[1] * width) -
-        Math.min(0, map[3] * height)
+    const [ox, oy] = cornerOf([a, b, c, d, 0, 0], style, width, height)
+    const x = rect.left - e - ox
+    const y = rect.top - f - oy
     return {
         left: (d * x - c * y) / det,
         top: (a * y - b * x) / det,

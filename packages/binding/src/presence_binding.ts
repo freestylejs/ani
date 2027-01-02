@@ -6,7 +6,13 @@ import {
     type PresenceOptions,
 } from '@freestylejs/ani-layout'
 import { PresencePhaseClock } from './phase_clock'
-import { type Affine, type PopReaders, popBox } from './pop_geometry'
+import {
+    type Affine,
+    borderBox,
+    cornerOf,
+    type PopReaders,
+    popBox,
+} from './pop_geometry'
 
 /** What `AnimatePresence` tells an element inside. */
 export interface PresenceContextValue {
@@ -28,154 +34,6 @@ export interface PresenceContextValue {
 /** How far apart a frame is measured, in px: far, as rects are rounded. */
 const SPAN = 1000
 
-/** What an element runs by a rule: a CSS animation or a CSS transition. */
-interface RuleAnimation extends Animation {
-    readonly animationName?: string
-    readonly transitionProperty?: string
-}
-
-const nameOf = ({ animationName, transitionProperty }: RuleAnimation) =>
-    animationName ?? transitionProperty
-
-/** One of them as it was before a measure, which may end it. */
-function snapshot(one: RuleAnimation) {
-    const { target, pseudoElement } = one.effect as KeyframeEffect
-    const { currentTime, pending, playState, playbackRate } = one
-    return {
-        one,
-        target,
-        pseudoElement,
-        currentTime,
-        pending,
-        playState,
-        playbackRate,
-    }
-}
-
-/** Where `node` is, and the open shadow trees beside it. */
-function treesOf(node: HTMLElement): (Document | ShadowRoot)[] {
-    const trees = [node.getRootNode() as Document | ShadowRoot]
-    const into = ({ shadowRoot }: Element) => {
-        if (!shadowRoot) return
-        trees.push(shadowRoot)
-        shadowRoot.querySelectorAll('*').forEach(into)
-    }
-    if (node.parentElement) into(node.parentElement)
-    node.parentNode?.querySelectorAll('*').forEach(into)
-    return trees
-}
-
-/**
- * Keeps the next event of each of `types` about `one` from the page, which was
- * told of it before.
- */
-function hush(one: RuleAnimation, types: readonly string[]): void {
-    const { target, pseudoElement } = one.effect as KeyframeEffect
-    const view = target?.ownerDocument.defaultView
-    if (!view) return
-    const stop = (event: Event) => {
-        const {
-            animationName,
-            propertyName,
-            pseudoElement: part,
-        } = event as AnimationEvent & TransitionEvent
-        if (
-            event.target !== target ||
-            part !== (pseudoElement ?? '') ||
-            (animationName ?? propertyName) !== nameOf(one)
-        )
-            return
-        view.removeEventListener(event.type, stop, true)
-        // the page itself ended one that runs no more
-        const runs = target
-            ?.getAnimations({ subtree: true })
-            .some(
-                (now) =>
-                    nameOf(now) === nameOf(one) &&
-                    (now.effect as KeyframeEffect).pseudoElement ===
-                        pseudoElement
-            )
-        if (runs || !event.type.endsWith('cancel'))
-            event.stopImmediatePropagation()
-    }
-    for (const type of types) view.addEventListener(type, stop, true)
-    // they are sent as the next frame begins
-    view.requestAnimationFrame(() =>
-        view.requestAnimationFrame(() => {
-            for (const type of types) view.removeEventListener(type, stop, true)
-        })
-    )
-}
-
-/**
- * Runs `measure`, which sets an element among others for a moment. A rule that
- * counts children (`:last-child`) and animates has it start its animation or
- * its transition anew for that: each goes on from where it was, and one that
- * was over stays over.
- */
-function undisturbed<T>(node: HTMLElement, measure: () => T): T {
-    const trees = treesOf(node)
-    const listed = () =>
-        trees
-            .flatMap((tree): RuleAnimation[] => tree.getAnimations?.() ?? [])
-            .filter((one) => nameOf(one) !== undefined)
-    const was = listed().map(snapshot)
-    const result = measure()
-    const known = new Map(was.map((past) => [past.one, past]))
-    for (const one of listed()) {
-        const effect = one.effect as KeyframeEffect
-        let past = known.get(one)
-        // WebKit starts the same one anew where another rule had it for a moment
-        if (past && past.currentTime === one.currentTime) continue
-        if (!past) {
-            const at = was.findIndex(
-                ({ one: old, target, pseudoElement }) =>
-                    target === effect.target &&
-                    pseudoElement === effect.pseudoElement &&
-                    old.animationName === one.animationName &&
-                    old.transitionProperty === one.transitionProperty
-            )
-            if (at >= 0) [past] = was.splice(at, 1)
-        }
-        if (!past) {
-            one.cancel()
-            continue
-        }
-        // Chromium keeps one that a script has paused, beside the new one
-        if (past.one !== one) past.one.cancel()
-        const before = past.one.effect as KeyframeEffect
-        const timing = before.getTiming()
-        // where a transition came from no rule says
-        if (one.transitionProperty) {
-            effect.setKeyframes(before.getKeyframes() as unknown as Keyframe[])
-            effect.updateTiming(timing as OptionalEffectTiming)
-        }
-        const time = past.currentTime
-        one.currentTime = time
-        if (one.playbackRate !== past.playbackRate)
-            one.playbackRate = past.playbackRate
-        // one that a rule pauses is, and goes on as soon as the rule says
-        if (past.playState === 'paused' && one.playState !== 'paused')
-            one.pause()
-        // the page was told nothing of one that waits for its first frame, and
-        // not that one began whose delay is not over
-        if (past.pending && past.playState === 'running') continue
-        const begun = typeof time !== 'number' || time > (timing.delay ?? 0)
-        const over = past.playState === 'finished'
-        const told = one.transitionProperty
-            ? ['transitionrun', 'transitioncancel', begun && 'transitionstart']
-            : [
-                  over ? 'animationend' : 'animationcancel',
-                  begun && 'animationstart',
-              ]
-        hush(
-            one,
-            told.filter((type) => typeof type === 'string')
-        )
-    }
-    return result
-}
-
 /**
  * The frames measured since the last change of the page, by parent and by what
  * of a child chooses its containing block. Many leave at once, and each measure
@@ -187,26 +45,28 @@ const forget = () => {
 }
 
 /**
- * Where the browser draws an absolute box that stands beside `node`. What its
+ * Where the browser draws an absolute box that stands for `node`. What its
  * containing block is, where it starts and how it is scaled, zoomed, turned
- * and scrolled all show in the rects of three points set in it.
+ * and scrolled all show in the rects of the element itself, set at three
+ * places in it. Nothing is added to the page for it: a rule that counts
+ * children (`:last-child`) would start its animations anew.
  */
-function frameOf(node: HTMLElement): Affine {
+function frameOf(
+    node: HTMLElement,
+    read: Pick<PopReaders<HTMLElement>, 'style' | 'rect'>
+): Affine {
     const parent = node.parentNode
     const { gridArea, zoom } = getComputedStyle(node)
-    const own = `grid-area:${gridArea};zoom:${zoom}`
-    // an inline box of several parts has a frame in each, so there the points
-    // stand next to the element
+    // an inline box of several parts has a frame in each
     const inline =
         node.parentElement !== null &&
         getComputedStyle(node.parentElement).display === 'inline'
-    if (!parent || inline)
-        return undisturbed(node, () => measuredFrame(node, own, inline))
+    if (!parent || inline) return measuredFrame(node, read)
     if (!frames) {
         frames = new Map()
         queueMicrotask(forget)
     }
-    const key = `${node.slot};${own}`
+    const key = `${node.slot};${gridArea};${zoom}`
     let of = frames.get(parent)
     if (!of) {
         of = new Map()
@@ -214,7 +74,7 @@ function frameOf(node: HTMLElement): Affine {
     }
     let frame = of.get(key)
     if (!frame) {
-        frame = undisturbed(node, () => measuredFrame(node, own, false))
+        frame = measuredFrame(node, read)
         of.set(key, frame)
     }
     return frame
@@ -222,45 +82,51 @@ function frameOf(node: HTMLElement): Affine {
 
 function measuredFrame(
     node: HTMLElement,
-    own: string,
-    inline: boolean
+    read: Pick<PopReaders<HTMLElement>, 'style' | 'rect'>
 ): Affine {
-    const page = node.ownerDocument
-    const point = (x: number, y: number, more: string) => {
-        const at = page.createElement('ani-point')
-        at.style.cssText = `all:initial;position:absolute;left:${x}px;top:${y}px;${more}`
-        return at
-    }
-    // clipped, so that no scrolling container gets longer by it
-    const origin = point(
-        0,
-        0,
-        `width:0;height:0;overflow:hidden;visibility:hidden;${own}`
-    )
-    const across = point(SPAN, 0, '')
-    const down = point(0, SPAN, '')
-    origin.append(across, down)
-    origin.slot = node.slot
     const { style } = node
-    const position = style.getPropertyValue('position')
-    const priority = style.getPropertyPriority('position')
-    if (inline) {
-        node.after(origin)
-        // whether a block splits the inline box decides which part comes first
-        style.setProperty('position', 'absolute', 'important')
-    } else node.parentNode?.append(origin)
-    const o = origin.getBoundingClientRect()
-    const u = across.getBoundingClientRect()
-    const v = down.getBoundingClientRect()
-    origin.remove()
-    if (inline) style.setProperty('position', position, priority)
+    const was = style.cssText
+    const rect = node.getBoundingClientRect()
+    // its own size: one that scrolls stays where it was scrolled to
+    const own = borderBox(getComputedStyle(node))
+    const width = own.width || rect.width
+    const height = own.height || rect.height
+    // the way nothing scrolls, so that no container gets longer by it
+    const { direction, writingMode } = getComputedStyle(
+        node.parentElement ?? node
+    )
+    const span =
+        direction === 'rtl' || writingMode.endsWith('-rl') ? SPAN : -SPAN
+    const at = (left: number, top: number) => {
+        Object.assign(style, lifted(left, top, width, height), {
+            width: `${width}px`,
+            height: `${height}px`,
+        })
+        // a transition of the page would have it on its way there
+        placed(node)
+        return read.rect(node)
+    }
+    const o = at(0, 0)
+    const u = at(span, 0)
+    const v = at(0, -SPAN)
+    const turned: Affine = [
+        (u.left - o.left) / span,
+        (u.top - o.top) / span,
+        (o.left - v.left) / SPAN,
+        (o.top - v.top) / SPAN,
+        0,
+        0,
+    ]
+    const [x, y] = cornerOf(turned, read.style(node), width, height)
+    style.cssText = was
+    placed(node)
     return [
-        (u.left - o.left) / SPAN,
-        (u.top - o.top) / SPAN,
-        (v.left - o.left) / SPAN,
-        (v.top - o.top) / SPAN,
-        o.left,
-        o.top,
+        turned[0],
+        turned[1],
+        turned[2],
+        turned[3],
+        o.left - x,
+        o.top - y,
     ]
 }
 
@@ -281,11 +147,11 @@ function popReaders(): PopReaders<HTMLElement> {
         }
         return node
     }
-    return {
-        style: (node) => getComputedStyle(still(node)),
-        rect: (node) => still(node).getBoundingClientRect(),
-        frame: frameOf,
+    const read = {
+        style: (node: HTMLElement) => getComputedStyle(still(node)),
+        rect: (node: HTMLElement) => still(node).getBoundingClientRect(),
     }
+    return { ...read, frame: (node) => frameOf(node, read) }
 }
 
 /** What enters and leaves by a binding, by its element. */
@@ -311,6 +177,9 @@ function carried(
 const spelled = (x: number) => `${x.toFixed(4)}px`
 const NONE = /*@__PURE__*/ spelled(0)
 
+/** The order of the sides in the `style` of what is lifted. */
+const sides = /*@__PURE__*/ new WeakMap<Element, readonly string[]>()
+
 /**
  * The style that lifts an exiting element out of the flow where it is
  * (`popLayout`). One inside another that is lifted with it stays where it is
@@ -319,7 +188,13 @@ const NONE = /*@__PURE__*/ spelled(0)
  */
 export function popStyle(element: HTMLElement, context: PresenceContextValue) {
     if (carried(element, context)) return {}
+    if (!sides.has(element)) sides.set(element, sidesOf(element))
     const { left, top, width, height } = popBox(element, popReaders())
+    return lifted(left, top, width, height)
+}
+
+/** The style of an element out of the flow, its border box at `left` and `top`. */
+function lifted(left: number, top: number, width: number, height: number) {
     const x = spelled(left)
     const y = spelled(top)
     return {
@@ -331,6 +206,11 @@ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
         left: x,
         width,
         height,
+        // those in percent count from another block now
+        minWidth: NONE,
+        minHeight: NONE,
+        maxWidth: 'none',
+        maxHeight: 'none',
         margin: NONE,
         marginTop: NONE,
         marginRight: NONE,
@@ -342,7 +222,7 @@ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
 }
 
 const PLACE =
-    /^(?:margin|inset|top|right|bottom|left|width|height|position|box-sizing|pointer-events)/
+    /^(?:margin|inset|top|right|bottom|left|(?:min-|max-)?(?:width|height)|position|box-sizing|pointer-events)/
 
 /**
  * An element that was lifted out of the flow, or set back in it, is there at
@@ -351,8 +231,29 @@ const PLACE =
  */
 function placed(element: HTMLElement): void {
     for (const one of element.getAnimations?.() ?? [])
-        if (PLACE.test((one as RuleAnimation).transitionProperty ?? ''))
+        if (PLACE.test((one as Partial<CSSTransition>).transitionProperty ?? ''))
             one.cancel()
+}
+
+/** What the element's own `style` says of its margins and insets, in its order. */
+function sidesOf({ style }: HTMLElement): string[] {
+    return Array.from(style).filter((name) =>
+        /^(?:margin|inset|top|right|bottom|left)/.test(name)
+    )
+}
+
+/**
+ * Of a margin and a `margin-inline` the later one counts. What was taken away
+ * and written again came last.
+ */
+function inOrder({ style }: HTMLElement, names: readonly string[]): void {
+    for (const name of names) {
+        const value = style.getPropertyValue(name)
+        const priority = style.getPropertyPriority(name)
+        if (!value) continue
+        style.removeProperty(name)
+        style.setProperty(name, value, priority)
+    }
 }
 
 /** The phase an element came in with: the one of now, or the one before an exit. */
@@ -446,12 +347,23 @@ export class PresenceBinding<E extends HTMLElement> {
         // the page changed
         forget()
         const { element } = this
-        if (element && (context.present ? this.#lifted : context.popLayout)) {
-            placed(element)
+        const lifts =
+            !context.present &&
+            context.popLayout &&
+            element !== null &&
+            !carried(element, context)
+        if (element && (context.present ? this.#lifted : lifts)) {
+            const order = context.present ? sides.get(element) : undefined
+            if (order) sides.delete(element)
+            const settle = () => {
+                if (order) inOrder(element, order)
+                placed(element)
+            }
+            settle()
             // a framework that writes the style after this is done by then
-            queueMicrotask(() => placed(element))
+            queueMicrotask(settle)
         }
-        this.#lifted = !context.present && context.popLayout
+        this.#lifted = lifts
         this.#started = phase
         if (this.#phaseClock)
             this.#phaseClock.current = this.groupClock ?? defaultClock
