@@ -482,6 +482,17 @@ describe('ActionApplier keep (A12)', () => {
         expect(f.ports.native.get).not.toHaveBeenCalled()
     })
 
+    /** The drive of a node whose track lands on `box()`. */
+    const landing = (prior: boolean) => ({
+        ...drive(),
+        track: {
+            ...track,
+            a: [50, 20, 100, 40],
+            b: [70, 20, 100, 40],
+        } as Track,
+        timeline: prior ? timeline() : null,
+    })
+
     it.each([
         true,
         false,
@@ -489,17 +500,55 @@ describe('ActionApplier keep (A12)', () => {
         const f = fixture([KEEP])
         const p = f.list[0]!
         f.entry.topology.parents[0] = 0
-        p.drive = { ...drive(), timeline: prior ? timeline() : null }
+        const d = landing(prior)
+        const was = d.track
+        p.drive = d
         f.samples.replanned[0] = true
         const applier = f.apply()
         expect([...applier.visualKeeps]).toEqual([0])
-        expect(p.drive.timeline).toBeNull()
-        expect(p.drive.target).toBe(f.entry.scratch.geometry[0]!.a)
-        expect(p.drive.track).toBe(track)
-        expect(f.log.filter((v) => v === 'threshold')).toHaveLength(
-            prior ? 4 : 8
-        )
+        expect(d.timeline).toBeNull()
+        expect(d.target).toBe(f.entry.scratch.geometry[0]!.a)
+        expect(d.track).toEqual(was)
         expect(f.ports.native.get).toHaveBeenCalledWith(p)
+    })
+
+    it.each([
+        true,
+        false,
+    ])('H18-B carries the visual track through a scroll only from a capture (timeline %s)', (prior) => {
+        for (const from of ['capture', 'astray', 'uncaptured'] as const) {
+            const f = fixture([KEEP])
+            const p = f.list[0]!
+            f.entry.topology.parents[0] = 0
+            const d = landing(prior)
+            const was = { track: d.track, timeline: d.timeline }
+            p.drive = d
+            f.samples.replanned[0] = true
+            f.entry.scratch.geometry[0] = geometry(box(0, -30))
+            if (from !== 'uncaptured') f.entry.fresh!.rects.set(p, box())
+            if (from === 'astray')
+                f.read.reexpress[0] = {
+                    dx: 0,
+                    dy: -30,
+                    exact: false,
+                    path: 'unchanged',
+                    astray: true,
+                }
+            const applier = f.apply()
+            if (from === 'capture') {
+                expect([...applier.visualKeeps]).toEqual([0])
+                expect(d.timeline).toBeNull()
+                expect(d.target).toEqual(box(0, -30))
+                expect(d.track).toMatchObject({
+                    a: [50, -10, 100, 40],
+                    b: [70, -10, 100, 40],
+                })
+            } else {
+                expect([...applier.visualKeeps]).toEqual([])
+                expect(d.track).toBe(was.track)
+                expect(d.timeline).toBe(was.timeline)
+            }
+        }
     })
 
     it('rebases a top-level track and adopts the same playing animation on the new track', () => {

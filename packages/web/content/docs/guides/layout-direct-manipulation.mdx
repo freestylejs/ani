@@ -87,7 +87,7 @@ In React the change is `void layout.update(() => setOrder(next))` with the `upda
 ### Rules
 
 -   **A place, not a size.** To resize under the finger, change the real CSS size, for example through a custom property. The hold follows.
--   **Who can be taken.** A connected participant of a group on the default engine that is not held and has no held element around or inside it. Otherwise `take` throws `ANI_INVALID_OPTIONS`. An element that lands can be taken again: it is caught where it is drawn.
+-   **Who can be taken.** A connected participant of a group on the default engine that is not held, and with nothing around or inside it that is held or still lands. Otherwise `take` throws `ANI_INVALID_OPTIONS`. An element that lands can be taken again: it is caught where it is drawn.
 -   **What is inside.** Participants inside the held element go along with it.
 -   **Reduced motion.** The element follows the finger as ever. The landing goes by the group's `reducedMotion`: by default it takes no time.
 -   **What ends a hold early.** The element leaves its group or page, `finish()`, `dispose()`, `layoutRuntime.setMode('snap')`, more than `maxNodes` moving elements, or a CSS transition or animation of `translate` or `scale` on it.

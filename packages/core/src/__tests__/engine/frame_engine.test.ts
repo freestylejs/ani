@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type ChannelMotion, channel, FrameEngine, JUMP } from '~/engine'
+import { type ChannelMotion, channel, FrameEngine } from '~/engine'
+import { JUMP } from '~/engine/channel'
 import { createManualClock } from '~/testing'
 
 /**

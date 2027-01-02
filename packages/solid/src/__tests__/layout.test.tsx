@@ -8,6 +8,7 @@ import type {
 } from '@freestylejs/ani-layout/adapter'
 import { createSignal } from 'solid-js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../core/src/testing/index'
 import {
     AnimatePresence,
@@ -196,11 +197,9 @@ describe('AnimatePresence', () => {
 
     it('`popLayout` lifts a row that leaves out of the flow, where it was', async () => {
         const { Page, turn } = list('popLayout')
-        const rect = vi
-            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-            .mockReturnValue(new DOMRect(10, 20, 30, 40))
         const view = await mount(Page, { items: ['a', 'b'] })
         const [a] = view.container.querySelectorAll('li')
+        standIn(a!, () => new DOMRect(10, 20, 30, 40))
         await view.rerender({ items: ['b'] })
         expect(a!.style.position).toBe('absolute')
         expect(a!.style.left).toBe('10px')
@@ -208,7 +207,6 @@ describe('AnimatePresence', () => {
         expect(a!.style.width).toBe('30px')
         await turn(11)
         expect(names(view)).toEqual(['b'])
-        rect.mockRestore()
         await view.unmount()
     })
 

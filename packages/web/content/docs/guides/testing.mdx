@@ -35,6 +35,8 @@ it("slides to 100 and leaves the clock", () => {
 | :--- | :--- |
 | `clock` | What you pass as `clock`. |
 | `frame(ms = 16)` | Moves time by `ms` and runs one frame. |
+
+`manual.frame(ms)` moves time **by** `ms`. A clock made with [`createClock({ frames: 'manual' })`](/en/docs/core-api/clock#frames-from-elsewhere) is for running an app, not a test: its `frame(timestamp)` goes **to** a time.
 | `frames(count, ms = 16)` | Runs `count` frames. |
 | `advance(ms)` | Moves time without a frame. |
 | `now` | The time in ms. It starts at 1000. |
@@ -130,7 +132,7 @@ A style is written rounded, and `value` is exact. `frameWritten(key, value)`, fr
 
 ### Reset the shared clock
 
-Code that names no clock runs on `defaultClock`, which is `ani.clock`. `resetDefaultClock` empties it between tests and sets its options back.
+Code that names no clock runs on `defaultClock`. `resetDefaultClock` empties it between tests and sets its options back.
 
 ```ts
 import { resetDefaultClock } from "@freestylejs/ani-core/testing";

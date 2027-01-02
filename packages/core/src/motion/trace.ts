@@ -11,6 +11,11 @@ import {
     BW,
     type DampingRegime,
     EXP_SPLIT,
+    QUERY,
+    QUERY_POSITION,
+    QUERY_SPEED,
+    QUERY_V0,
+    QUERY_X0,
     SERIES,
 } from '~/physics/regime'
 import { decimal } from '~/style/decimal'
@@ -37,6 +42,92 @@ const limitOf = (close: string, name: string): number =>
           : name === 'opacity'
             ? 0.001
             : 0.0001
+
+/**
+ * When an item shows nothing new any more, in seconds from now: after then
+ * each number it moves stays nearer its goal than its keyframes are held to
+ * (`limitOf`), and one drawn as an integer stays on its goal's, however long
+ * the spring takes to come to rest. Up to its end where that cannot be told:
+ * a number written as text, or one on no grid.
+ */
+export function shownLengthOf(item: Item): number {
+    const { lanes, shape } = item
+    const grids = gridsOf(shape)
+    if (bounds === null || bounds.shape !== shape) bounds = boundsOf(shape)
+    const { limits } = bounds
+    let longest = 0
+    for (let i = 0; i < lanes.length; i++) {
+        const lane = lanes[i]!
+        if (!lane.moving) continue
+        // walked to its last leg first: that is the one that comes to rest
+        const end = lane.end()
+        const left =
+            Math.min(end, shownOf(lane, grids[i]!, limits[i]!)) - timeOf(lane)
+        // a lane held still shows nothing new for as long as it is held
+        if (left > 0) longest = Math.max(longest, left / paceOf(lane))
+    }
+    return longest
+}
+
+/** The finest grid each lane is written on; 0 where one of its texts has none. */
+function gridsOf(shape: Shape): readonly number[] {
+    if (shape.grids !== null) return shape.grids
+    const grids = new Array<number>(shape.count).fill(-1)
+    for (const { parts, decode } of shape.declarations)
+        for (const { lane, steps } of parts) {
+            const grid = decode === null ? steps : 0
+            const was = grids[lane]!
+            grids[lane] =
+                was < 0
+                    ? grid
+                    : grid === 0 || was === 0
+                      ? 0
+                      : Math.max(was, grid)
+        }
+    for (let i = 0; i < grids.length; i++) if (grids[i]! < 0) grids[i] = 0
+    return (shape.grids = grids)
+}
+
+/**
+ * When a lane's last leg, a spring, stays within `limit` of its goal, in its
+ * own time: an integer, on its goal's. `Infinity` where that is not told.
+ */
+function shownOf(lane: Lane, grid: number, limit: number): number {
+    const { block, base, how } = lane
+    if (grid === 0 || how === null || how.spring === null)
+        return Number.POSITIVE_INFINITY
+    let margin = limit
+    if (grid === 1) {
+        const to = block[base + TO]!
+        const k = Math.round(to)
+        // how far the goal is from either edge of its integer
+        margin = Math.min(to - (k - 0.5), k + 0.5 - to)
+    }
+    // a little less: the reading at either side of it is rounded
+    margin *= 1 - 1e-6
+    if (!(margin > 0 && margin < Number.POSITIVE_INFINITY))
+        return Number.POSITIVE_INFINITY
+    QUERY[QUERY_X0] = block[base + X0]!
+    QUERY[QUERY_V0] = block[base + V0]!
+    QUERY[QUERY_POSITION] = margin
+    QUERY[QUERY_SPEED] = Number.MAX_VALUE
+    return block[base + AT]! + how.spring.settleTime() / block[base + RATE]!
+}
+
+/**
+ * The last keyframe of a movement cut where it shows nothing new: every
+ * number where it comes to rest, the same text as the keyframe at its end.
+ */
+export function landedFrame(item: Item): Keyframe {
+    const { lanes, shape } = item
+    if (bounds === null || bounds.shape !== shape) bounds = boundsOf(shape)
+    const values: number[] = []
+    for (const lane of lanes)
+        values.push(
+            lane.moving ? lane.value(lane.end()) : lane.value(timeOf(lane))
+        )
+    return frameOf(shape, 1, 'linear', values)
+}
 
 /** A lane that does not move stands at one time of its timeline. */
 export const timeOf = (lane: Lane): number => lane.run?.at ?? 0
@@ -104,6 +195,578 @@ export function framesOf(
     )
 }
 
+/* ───────────── a launch, as one curve of the browser's ───────────── */
+
+/**
+ * An item whose lanes were all let go at rest on one spring, drawn by the
+ * spring itself as a CSS `linear()` easing between two keyframes: from where
+ * it is to where it comes to rest. Each lane is at the same part of its way
+ * at any time, so one curve draws them all, each at its size, and the curve
+ * is worked out once for every launch of a page on that spring that is held
+ * to as near; the browser reads two keyframes an element, not a dozen.
+ *
+ * Every lane stays within the limit its keyframes are held to (`limitOf`)
+ * of the value, as the fitted curves do. A lane the value puts at rest while
+ * the curve may still be further from there than that (its tolerance of rest
+ * is half its limit or more) steps there at that very time, and so does every
+ * lane where the item shows nothing new before the curve ends. It is one
+ * animation, so the compositor takes it. Where the
+ * curve never comes back, its progress tells the time: the effect is eased by
+ * the curve, the same for every launch alike, and each step is a keyframe at
+ * the progress the curve has then, so an element's own keyframes are short.
+ * A curve that bounces is cut in time, each part of the way on its own piece,
+ * and ends where the item shows nothing new.
+ *
+ * `null` where it is not a launch, where a goal is one the browser would draw
+ * as another (an opacity past 1), or where the curve would take too many
+ * points: the fitted curves draw those.
+ */
+export function launchOf(item: Item, length: number): Launch | null {
+    const { shape, lanes } = item
+    if (bounds === null || bounds.shape !== shape) bounds = boundsOf(shape)
+    const { limits } = bounds
+    const grids = gridsOf(shape)
+    let one: Lane | null = null
+    let origin = 0
+    let pass = 1
+    let zero = 0
+    let speed = 1
+    const starts: number[] = []
+    const goals: number[] = []
+    // how far each goes, in limits of its own: the largest tells how near
+    let largest = 0
+    for (let i = 0; i < lanes.length; i++) {
+        const lane = lanes[i]!
+        const x = lane.value(timeOf(lane))
+        starts.push(x)
+        if (!lane.moving) {
+            goals.push(x)
+            continue
+        }
+        const { how, plan, run, block, base } = lane
+        if (plan !== null || how === null || how.spring === null) return null
+        if (grids[i] === 1 || block[base + V0] !== 0) return null
+        if (one === null) {
+            one = lane
+            origin = block[base + AT]!
+            pass = block[base + RATE]!
+            zero = run!.at
+            speed = run!.pace
+            if (!(speed > 0)) return null
+        } else if (
+            run !== one.run ||
+            how.spring !== one.how!.spring ||
+            block[base + AT] !== origin ||
+            block[base + RATE] !== pass
+        )
+            return null
+        const to = block[base + TO]!
+        // the browser draws its way, past where it takes a value, as the
+        // value is: but not from one or to one it takes as another
+        if (
+            !freeOf(bounds, i) &&
+            (outsideOf(bounds, x, i) || outsideOf(bounds, to, i))
+        )
+            return null
+        goals.push(to)
+        largest = Math.max(largest, Math.abs(block[base + X0]!) / limits[i]!)
+    }
+    if (one === null || !(largest > 0 && largest < 1e9)) return null
+    const spring = one.how!.spring!
+    const s0 = (zero - origin) * pass
+    const rate = speed * pass
+    const at = s0 > 0 ? spring.position(s0, 1, 0) : 1
+    // near a turn the way left is too short to be told as a part of it
+    if (!(Math.abs(at) > 0.05)) return null
+    // the part of the way left the largest may be off by
+    const curve = curveOf(spring, s0, rate, 1 / (largest * Math.abs(at)))
+    if (curve === null) return null
+    const until = Math.min(length, curve.until)
+    if (!(until > EPSILON)) return null
+    // where the value puts a lane at rest before the curve does
+    const cuts: number[] = []
+    const rests: number[] = []
+    for (let i = 0; i < lanes.length; i++) {
+        const lane = lanes[i]!
+        // at rest, the value is within its tolerance; the curve, within a third
+        // of the limit more: one nearer than half its limit needs no cut
+        if (!lane.moving || !(lane.rest.position > limits[i]! / 2)) {
+            rests.push(Number.POSITIVE_INFINITY)
+            continue
+        }
+        const rest = (lane.settles() - timeOf(lane)) / speed
+        rests.push(rest)
+        if (rest < until - EPSILON && rest > EPSILON) cuts.push(rest)
+    }
+    const landed = landedFrame(item)
+    // the browser's animation goes on to the curve's end, and is let go where
+    // the item shows nothing new sooner: one easing for every launch alike
+    const short = until < curve.until - EPSILON
+    if (cuts.length === 0 && !short)
+        return {
+            frames: [frameOf(shape, 0, curve.easing, starts), landed],
+            easing: null,
+            length: curve.until,
+            until,
+        }
+    cuts.sort((a, b) => a - b)
+    // lanes that settle at once (a fade and a scale of one distance) cut once
+    let kept = 0
+    for (let k = 1; k < cuts.length; k++)
+        if (cuts[k]! - cuts[kept]! > EPSILON) cuts[++kept] = cuts[k]!
+    cuts.length = Math.min(cuts.length, kept + 1)
+    /** Where each is at a progress `q` of the curve, those at rest by `t` at rest. */
+    const placed = (q: number, t: number): number[] => {
+        const out = starts.slice()
+        for (let i = 0; i < lanes.length; i++)
+            if (lanes[i]!.moving)
+                out[i] =
+                    rests[i]! <= t + EPSILON
+                        ? goals[i]!
+                        : starts[i]! + (goals[i]! - starts[i]!) * q
+        return out
+    }
+    if (curve.monotone) {
+        // a curve that never comes back: its progress tells the time, so the
+        // keyframes are put at progresses, and the effect eases them all by
+        // the one curve. A lane at rest goes there where the curve is then.
+        const frames = [frameOf(shape, 0, 'linear', starts)]
+        let before = -1
+        for (const cut of cuts) {
+            const q = curve.shown(cut)
+            put(frames, frameOf(shape, q, 'linear', placed(q, before)))
+            put(frames, frameOf(shape, q, 'linear', placed(q, cut)))
+            before = cut
+        }
+        if (short) {
+            const q = curve.shown(until)
+            put(frames, frameOf(shape, q, 'linear', placed(q, before)))
+            put(frames, { ...landed, offset: q })
+        }
+        put(frames, landed)
+        return { frames, easing: curve.easing, length: curve.until, until }
+    }
+    // one that bounces: cut in time, each part of the way on its own piece of
+    // the curve, ending where the item shows nothing new
+    cuts.push(until)
+    const whole = until === curve.until
+    const frames: Keyframe[] = []
+    let from = 0
+    let p = 0
+    // the first piece ends at a point of the curve, so that launches alike
+    // share its easing, and a line goes on from there to the first cut
+    /** The progresses between which every lane the browser takes only so far, still on its way at `t`, stays where it takes it. */
+    const inside = (t: number): readonly [number, number] => {
+        let least = Number.NEGATIVE_INFINITY
+        let most = Number.POSITIVE_INFINITY
+        for (let i = 0; i < lanes.length; i++) {
+            if (!lanes[i]!.moving || freeOf(bounds!, i)) continue
+            if (rests[i]! <= t + EPSILON) continue
+            const way = goals[i]! - starts[i]!
+            if (way === 0) continue
+            const a = (bounds!.least![i]! - starts[i]!) / way
+            const b = (bounds!.most[i]! - starts[i]!) / way
+            least = Math.max(least, Math.min(a, b))
+            most = Math.min(most, Math.max(a, b))
+        }
+        return [least, most]
+    }
+    const bridge = curve.before(cuts[0]!)
+    const [least, most] = inside(0)
+    const bridged =
+        bridge > EPSILON &&
+        bridge < cuts[0]! - EPSILON &&
+        // a line the browser takes as it is
+        [curve.shown(bridge), curve.at(cuts[0]!)].every(
+            (q) => q >= least && q <= most
+        )
+    if (bridged) cuts.unshift(bridge)
+    for (let k = 0; k < cuts.length; k++) {
+        const to = cuts[k]!
+        if (bridged && k === 1) {
+            // the line: each on the curve at both ends
+            const q = k === cuts.length - 1 && whole ? 1 : curve.at(to)
+            put(frames, frameOf(shape, from / until, 'linear', placed(p, from)))
+            put(frames, frameOf(shape, to / until, 'linear', placed(q, from)))
+            from = to
+            p = q
+            continue
+        }
+        const q =
+            k === cuts.length - 1 && whole
+                ? 1
+                : bridged && k === 0
+                  ? curve.shown(to)
+                  : curve.at(to)
+        // a piece is told between the least and the most of its progress, so
+        // a piece that comes back near where it was is not told larger
+        // a lane the browser takes only so far that the whole piece is past:
+        // it draws it at that end all the way, and it holds the piece to none
+        const [lowest, highest] = curve.extent(from, to, p, q)
+        const held = new Map<number, number>()
+        let least = Number.NEGATIVE_INFINITY
+        let most = Number.POSITIVE_INFINITY
+        for (let i = 0; i < lanes.length; i++) {
+            if (!lanes[i]!.moving || freeOf(bounds!, i)) continue
+            if (rests[i]! <= from + EPSILON) continue
+            const way = goals[i]! - starts[i]!
+            if (way === 0) continue
+            const a = (bounds!.least![i]! - starts[i]!) / way
+            const b = (bounds!.most[i]! - starts[i]!) / way
+            const low = Math.min(a, b)
+            const high = Math.max(a, b)
+            if (lowest >= high)
+                held.set(i, a > b ? bounds!.least![i]! : bounds!.most[i]!)
+            else if (highest <= low)
+                held.set(i, a < b ? bounds!.least![i]! : bounds!.most[i]!)
+            else {
+                least = Math.max(least, low)
+                most = Math.min(most, high)
+            }
+        }
+        const piece = curve.between(from, to, p, q, least, most)
+        if (piece === null) return null
+        const { easing, lo, hi } = piece
+        const first = placed(lo, from)
+        const end = placed(hi, from)
+        for (const [i, at] of held) first[i] = end[i] = at
+        // told from ends it does not reach: a style the browser takes only so
+        // far (an opacity) is drawn by the fitted curves
+        for (let i = 0; i < lanes.length; i++)
+            if (
+                !freeOf(bounds, i) &&
+                (outsideOf(bounds, first[i]!, i) ||
+                    outsideOf(bounds, end[i]!, i))
+            )
+                return null
+        put(frames, frameOf(shape, from / until, easing, first))
+        put(frames, frameOf(shape, to / until, 'linear', end))
+        from = to
+        p = q
+    }
+    put(frames, landed)
+    return { frames, easing: null, length: until, until }
+}
+
+/**
+ * Puts a keyframe after the others. One at the same offset as the last, with
+ * the same values, takes its place: that one would draw nothing.
+ */
+function put(frames: Keyframe[], frame: Keyframe): void {
+    const last = frames[frames.length - 1]
+    if (
+        last !== undefined &&
+        last.offset === frame.offset &&
+        sameValues(last, frame)
+    )
+        frames.pop()
+    frames.push(frame)
+}
+
+function sameValues(a: Keyframe, b: Keyframe): boolean {
+    for (const name in a)
+        if (name !== 'offset' && name !== 'easing' && a[name] !== b[name])
+            return false
+    for (const name in b)
+        if (name !== 'offset' && name !== 'easing' && !(name in a)) return false
+    return true
+}
+
+/**
+ * A launch: its keyframes, the easing of the whole effect where they are put
+ * at progresses of the curve (`null`: each keyframe eases its own way), and
+ * how long the effect is; it is let go at `until`, which may be sooner.
+ * Seconds from now.
+ */
+export interface Launch {
+    readonly frames: Keyframe[]
+    readonly easing: string | null
+    readonly length: number
+    readonly until: number
+}
+
+/** The curve of a launch: the easing of all of it, and its points, to be cut. */
+interface Curve {
+    readonly easing: string
+    /** When it shows nothing new, in seconds from its start. */
+    readonly until: number
+    /** Whether its progress never comes back: each progress is at one time. */
+    readonly monotone: boolean
+    /** Its progress at `t` seconds. */
+    at(t: number): number
+    /** Its progress at `t` seconds as the browser draws it: between its points. */
+    shown(t: number): number
+    /** The time of its last point at `t` or before. */
+    before(t: number): number
+    /** The least and the most progress it has from `from` to `to`, whose progresses are `p` and `q`. */
+    extent(
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): readonly [number, number]
+    /** The easing from `from` to `to`, whose progresses are `p` and `q`. */
+    between(
+        from: number,
+        to: number,
+        p: number,
+        q: number,
+        least: number,
+        most: number
+    ): {
+        readonly easing: string
+        readonly lo: number
+        readonly hi: number
+    } | null
+}
+
+/** The curves of launches asked for, by spring and how near: a page has few. */
+const curves = new WeakMap<DampingRegime, Map<string, Curve | null>>()
+/** How many are kept for one spring. */
+const CURVES = 16
+/** The most points a curve may have: past that the fitted curves are shorter. */
+const POINTS = 400
+/** How many easings of a curve's parts are kept. */
+const CUTS = 128
+/** How much larger than the way between its ends a piece may be told. */
+const WIDER = 4
+
+/**
+ * The curve of a launch from `s0` seconds into a spring's way, at `rate`
+ * seconds of it a second, held to `near` of the part of the way left. `near`
+ * is taken a little stricter, to a step of a fourth of a power of two, so
+ * that launches alike share one.
+ */
+function curveOf(
+    spring: DampingRegime,
+    s0: number,
+    rate: number,
+    near: number
+): Curve | null {
+    const step = Math.floor(Math.log2(near) * 4)
+    let kept = curves.get(spring)
+    if (kept === undefined) curves.set(spring, (kept = new Map()))
+    const key = `${s0},${rate},${step}`
+    let curve = kept.get(key)
+    if (curve !== undefined) return curve
+    curve = makeCurve(spring, s0, rate, 2 ** (step / 4))
+    if (kept.size >= CURVES) kept.clear()
+    kept.set(key, curve)
+    return curve
+}
+
+/** `10 ** places`, for `places` up to 9. */
+const SCALES = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]
+
+/** A number to `places` decimals as a page reads it: no exponent, no zeros at the end. */
+function plain(x: number, places: number): string {
+    const scale = SCALES[places]!
+    const n = Math.round(Math.abs(x) * scale)
+    // past that a fraction is not told exactly as an integer
+    if (!(n < 2 ** 53)) return x.toFixed(places).replace(/\.?0+$/, '')
+    const whole = Math.floor(n / scale)
+    let part = n - whole * scale
+    const sign = x < 0 && n > 0 ? '-' : ''
+    if (part === 0) return `${sign}${whole}`
+    let digits = places
+    while (part % 10 === 0) {
+        part /= 10
+        digits--
+    }
+    return `${sign}${whole}.${String(part).padStart(digits, '0')}`
+}
+
+function makeCurve(
+    spring: DampingRegime,
+    s0: number,
+    rate: number,
+    near: number
+): Curve | null {
+    const at = s0 > 0 ? spring.position(s0, 1, 0) : 1
+    const progress = (t: number): number => {
+        const s = s0 + t * rate
+        return 1 - (s > 0 ? spring.position(s, 1, 0) : 1) / at
+    }
+    // a line between two points, a line from a cut, and the rounding of a
+    // point each take a part of what it may be off by
+    const room = near / 3
+    // when the way left stays within that for good: from there a line to rest fits
+    QUERY[QUERY_X0] = 1
+    QUERY[QUERY_V0] = 0
+    QUERY[QUERY_POSITION] = room * Math.abs(at)
+    QUERY[QUERY_SPEED] = Number.MAX_VALUE
+    const end = spring.settleTime()
+    if (!(end < Number.POSITIVE_INFINITY)) return null
+    const until = (end - s0) / rate
+    if (!(until > EPSILON)) return null
+    const digits = Math.min(9, Math.max(2, Math.ceil(-Math.log10(room / 8))))
+    const round = (x: number): number => Number(x.toFixed(digits))
+    const { beta } = spring
+    // a swing is drawn by several lines at least
+    const widest =
+        beta > 0 ? Math.min(until, (2 * Math.PI) / beta / rate / 8) : until
+    const count = Math.ceil(until / widest)
+    // each time as it is written, so that the progress is told at it exactly
+    const written = (t: number): number =>
+        (Math.round((t / until) * 1e6) / 1e6) * until
+    const times = [0]
+    const values = [0]
+    let a = 0
+    let qa = 0
+    for (let k = 1; k <= count; k++) {
+        const aim = written((until * k) / count)
+        while (a < aim) {
+            let b = aim
+            for (;;) {
+                const qb = b >= until ? 1 : round(progress(b))
+                let fits = true
+                for (const f of [0.25, 0.5, 0.75]) {
+                    const t = a + (b - a) * f
+                    if (Math.abs(progress(t) - (qa + (qb - qa) * f)) > room) {
+                        fits = false
+                        break
+                    }
+                }
+                if (fits || b - a <= until * 1e-5) {
+                    times.push(b)
+                    values.push(qb)
+                    a = b
+                    qa = qb
+                    break
+                }
+                b = written((a + b) / 2)
+            }
+            if (times.length > POINTS) return null
+        }
+    }
+    const easingOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): string | null => {
+        const span = q - p
+        // a part that comes back where it was is told as no part of its way
+        if (span === 0) return null
+        const out = ['0']
+        for (let i = 0; i < times.length; i++) {
+            const t = times[i]!
+            if (t <= from || t >= to) continue
+            out.push(
+                `${plain((values[i]! - p) / span, digits)} ${plain(((t - from) / (to - from)) * 100, 4)}%`
+            )
+        }
+        out.push('1')
+        return `linear(${out.join(', ')})`
+    }
+    /** The progresses a piece from `from` to `to` is told between: its ends, or where it goes much further, the least and the most it has. */
+    const extentOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): readonly [number, number] => {
+        let lo = Math.min(p, q)
+        let hi = Math.max(p, q)
+        for (let i = 0; i < times.length; i++) {
+            const t = times[i]!
+            if (t <= from || t >= to) continue
+            lo = Math.min(lo, values[i]!)
+            hi = Math.max(hi, values[i]!)
+        }
+        return [lo, hi]
+    }
+    const windowOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number
+    ): readonly [number, number] => {
+        const [lo, hi] = extentOf(from, to, p, q)
+        return hi - lo <= WIDER * Math.abs(q - p) ? [p, q] : [lo, hi]
+    }
+    /**
+     * A piece told between `lo` and `hi`, starting and ending where it is, so
+     * that no rounding is made larger by a piece that comes back near where
+     * it was.
+     */
+    const pieceOf = (
+        from: number,
+        to: number,
+        p: number,
+        q: number,
+        lo: number,
+        hi: number
+    ): { easing: string; lo: number; hi: number } | null => {
+        const span = hi - lo
+        // a part that stands still is told as no part of its way
+        if (span === 0) return null
+        const out = [plain((p - lo) / span, digits)]
+        for (let i = 0; i < times.length; i++) {
+            const t = times[i]!
+            if (t <= from || t >= to) continue
+            out.push(
+                `${plain((values[i]! - lo) / span, digits)} ${plain(((t - from) / (to - from)) * 100, 4)}%`
+            )
+        }
+        out.push(plain((q - lo) / span, digits))
+        return { easing: `linear(${out.join(', ')})`, lo, hi }
+    }
+    // launches of a page often go as far as another: their cuts are alike
+    const cut = new Map<
+        string,
+        { easing: string; lo: number; hi: number } | null
+    >()
+    let monotone = true
+    for (let i = 1; i < values.length; i++)
+        // a flat would put a step where it starts, sooner than its time
+        if (values[i]! <= values[i - 1]!) monotone = false
+    return {
+        easing: easingOf(0, until, 0, 1)!,
+        until,
+        monotone,
+        at: progress,
+        extent: extentOf,
+        before(t) {
+            let at = 0
+            for (const time of times) if (time <= t) at = time
+            return at
+        },
+        shown(t) {
+            if (t <= 0) return 0
+            if (t >= until) return 1
+            let lo = 0
+            let hi = times.length - 1
+            while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1
+                if (times[mid]! <= t) lo = mid
+                else hi = mid
+            }
+            const a = times[lo]!
+            const b = hi < times.length ? times[hi]! : until
+            const qa = values[lo]!
+            const qb = times[hi] === undefined || b >= until ? 1 : values[hi]!
+            return b > a ? qa + ((qb - qa) * (t - a)) / (b - a) : qb
+        },
+        between(from, to, p, q, least, most) {
+            let [lo, hi] = windowOf(from, to, p, q)
+            // its keyframes stay where the browser takes them: past there
+            // only what it draws goes, as the value does
+            const wide = Math.abs(hi - lo)
+            lo = Math.min(most, Math.max(least, lo))
+            hi = Math.min(most, Math.max(least, hi))
+            if (!(Math.abs(hi - lo) * WIDER >= wide)) return null
+            const key = `${from},${to},${p},${q},${lo},${hi}`
+            let piece = cut.get(key)
+            if (piece !== undefined) return piece
+            piece = pieceOf(from, to, p, q, lo, hi)
+            if (cut.size >= CUTS) cut.clear()
+            cut.set(key, piece)
+            return piece
+        },
+    }
+}
+
 /**
  * The keyframes of an item whose lanes were all let go at rest on one spring:
  * a launch. They are at one part of their way at any time, each at its size,
@@ -146,6 +809,7 @@ function alikeOf(item: Item, from: number, until: number): Keyframe[] | null {
             continue
         }
         if (plan !== null || how === null || how.spring === null) return null
+        if (bounds.whole?.[i]) return null
         if (one === null) {
             const { alpha, beta, slowRate } = how.spring
             // one that creeps in is the sum of two
@@ -466,17 +1130,14 @@ function frameOf(
     values: readonly number[]
 ): Keyframe {
     const { declarations } = shape
-    const near = values.slice()
-    if (bounds!.least !== null)
-        for (let i = 0; i < near.length; i++)
-            near[i] = clampOf(bounds!, near[i]!, i)
     const frame: Keyframe = {
         offset: Math.min(1, Math.max(0, offset)),
         easing,
     }
-    const texts = textsOf(declarations, near, near)
+    const texts = textsOf(declarations, values)
+    // by the names Web Animations knows styles by
     for (let i = 0; i < texts.length; i++)
-        frame[declarations[i]!.name] = texts[i]!
+        frame[camel(declarations[i]!.name)] = texts[i]!
     return frame
 }
 
@@ -507,6 +1168,8 @@ class Trace {
     private readonly most: readonly number[]
     /** `null` where the browser takes every number. */
     private readonly least: readonly number[] | null
+    /** Which are written as integers; `null`: none. */
+    private readonly whole: readonly boolean[] | null
     /** The time of each lane at 0, and its seconds in a second of now. */
     private readonly starts: number[] = []
     private readonly paces: number[] = []
@@ -577,6 +1240,7 @@ class Trace {
         this.limits = bounds.limits
         this.most = bounds.most
         this.least = this.fitted ? bounds.least : null
+        this.whole = bounds.whole
         for (let i = 0; i < lanes.length; i++) {
             this.starts.push(timeOf(lanes[i]!))
             this.paces.push(paceOf(lanes[i]!))
@@ -608,6 +1272,12 @@ class Trace {
 
     private outside(x: number, i: number): boolean {
         return this.clamp(x, i) !== x
+    }
+
+    /** A number as a keyframe says it, which is where a curve starts and ends. */
+    private said(x: number, i: number): number {
+        const taken = this.clamp(x, i)
+        return this.whole?.[i] ? Math.round(taken) : taken
     }
 
     /** The values it arrives with at `t`, before a step that comes then. */
@@ -647,7 +1317,7 @@ class Trace {
         if (spring === null || spring.slowRate !== spring.alpha) return
         const origin = first.block[first.base + AT]!
         const pass = first.block[first.base + RATE]!
-        const { limits, least } = this
+        const { limits, least, whole } = this
         const { alpha, beta } = spring
         const free: boolean[] = []
         const sways: number[] = []
@@ -696,7 +1366,12 @@ class Trace {
                 foremost = i
             } else second = Math.max(second, size)
             // past that a rounding shows in what is told of a limit
-            if (v0 !== 0 || !(size + Math.abs(to) / limits[i]! < 1e6))
+            if (
+                v0 !== 0 ||
+                !(size + Math.abs(to) / limits[i]! < 1e6) ||
+                // it goes from one integer to another, not at its size
+                whole?.[i]
+            )
                 alike = false
         }
         this.spring = spring
@@ -756,13 +1431,9 @@ class Trace {
         }
         if (render === null) {
             const { declarations } = item.shape
-            const values = a.slice()
-            if (this.least !== null)
-                for (let i = 0; i < a.length; i++)
-                    values[i] = this.clamp(a[i]!, i)
-            const texts = textsOf(declarations, values, values)
+            const texts = textsOf(declarations, a)
             for (let i = 0; i < texts.length; i++)
-                frame[declarations[i]!.name] = texts[i]!
+                frame[camel(declarations[i]!.name)] = texts[i]!
         } else {
             const style = render(
                 item.record((slot) => a[slot]!),
@@ -832,15 +1503,15 @@ class Trace {
         since: number,
         sure: boolean
     ): string | null {
-        const { a, b, live, limits, starting, going } = this
+        const { a, b, live, limits, starting, going, whole } = this
         const span = next - t
         let lead = sure ? this.foremost : -1
         if (lead < 0) {
             let reach = 0
             for (let n = 0; n < live.length; n++) {
                 const i = live[n]!
-                starting[i] = this.clamp(a[i]!, i)
-                going[i] = this.clamp(b[i]!, i) - starting[i]!
+                starting[i] = this.said(a[i]!, i)
+                going[i] = this.said(b[i]!, i) - starting[i]!
                 const far = Math.abs(going[i]!) / limits[i]!
                 if (far > reach) {
                     reach = far
@@ -852,7 +1523,7 @@ class Trace {
         let y1 = 1 / 3
         let y2 = 2 / 3
         if (lead >= 0) {
-            const go = b[lead]! - a[lead]!
+            const go = whole?.[lead] ? going[lead]! : b[lead]! - a[lead]!
             y1 = (this.paceAt(lead, since) * span) / (3 * go)
             y2 = 1 - (this.paceAt(lead, next - BEFORE) * span) / (3 * go)
             // it turns around in between: a progress of a few times its way only
@@ -1041,10 +1712,11 @@ class Trace {
             const next = this.turnOf(t)
             const easing = this.ownOf(t, next)
             if (!fitted) this.samples(t, next, easing === '')
-            else if (easing !== null) {
+            else if (easing === null) this.curves(t, next)
+            else {
                 this.key(t, easing || 'linear')
                 this.ends(next, a)
-            } else this.curves(t, next)
+            }
             t = next
             if (turn && t >= until - EPSILON) break
             // a step at this very instant is drawn as the jump it is
@@ -1062,10 +1734,6 @@ class Trace {
     }
 }
 
-/** Lengths CSS takes from 0 on. */
-const UPWARD =
-    /^(?:min|max)?(?:width|height|inlineSize|blockSize)$|^padding|^(?:border|outline|columnRule).*Width$|Radius$|^(?:font|perspective$|flex|strokeWidth|lineHeight)|gap$|Basis$/i
-
 /**
  * What the browser and the eye take of each number of a shape: how far it may
  * be drawn from the real one, and up from where to where the browser takes it
@@ -1076,6 +1744,8 @@ interface Bounds {
     readonly limits: readonly number[]
     readonly most: readonly number[]
     readonly least: readonly number[] | null
+    /** Which are written as integers; `null`: none. */
+    readonly whole: readonly boolean[] | null
 }
 
 /** Those of the shape drawn last: the items of a page mostly share one. */
@@ -1083,20 +1753,28 @@ let bounds: Bounds | null = null
 
 function boundsOf(shape: Shape): Bounds {
     const { declarations, count } = shape
-    const limits = new Array<number>(count).fill(0.0001)
+    const limits = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     const most = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     let least: number[] | null = null
+    let whole: boolean[] | null = null
     for (const { name, parts } of declarations) {
-        // an integer is drawn as the nearest one
-        for (const { lane, close, steps } of parts)
-            limits[lane] = steps === 1 ? 0.5 : limitOf(close, name)
-        const opaque = name === 'opacity'
-        if (!opaque && !UPWARD.test(name)) continue
-        least ??= new Array<number>(count).fill(-Number.POSITIVE_INFINITY)
-        least[parts[0]!.lane] = 0
-        if (opaque) most[parts[0]!.lane] = 1
+        for (const part of parts) {
+            const { lane, close, steps } = part
+            // an integer is drawn as the nearest one: no more than the next
+            const limit = steps === 1 ? 0.75 : limitOf(close, name)
+            if (steps === 1) (whole ??= [])[lane] = true
+            // one shown in two places is held to the finer
+            limits[lane] = Math.min(limits[lane]!, limit)
+            if (part.least === Number.NEGATIVE_INFINITY) continue
+            least ??= new Array<number>(count).fill(Number.NEGATIVE_INFINITY)
+            least[lane] = part.least
+            most[lane] = part.most
+        }
     }
-    return { shape, limits, most, least }
+    // one nothing shows
+    for (let i = 0; i < count; i++)
+        if (limits[i] === Number.POSITIVE_INFINITY) limits[i] = 0.0001
+    return { shape, limits, most, least, whole }
 }
 
 /** How often a fitted curve is held against the movement: at least so many times, and so many seconds apart. */

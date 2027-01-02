@@ -136,13 +136,58 @@ export async function L_OPS_RELEASE_RESIDUAL(): Promise<string> {
     return 'zero and short parent landings preserve longer descendant motion on real DOM'
 }
 
+/**
+ * A browser without the API (Playwright's Firefox) has no native effects: the
+ * contract there is that every policy updates the DOM once, at once, names
+ * nothing, leaves nothing running and says `'unsupported'`.
+ */
+async function withoutViewTransitions(): Promise<string> {
+    const el = node(
+        document.body,
+        'left:10px;top:10px;width:40px;height:40px;background:rgb(20,80,160)'
+    )
+    const unshare = shareElement(el, 'contract')
+    try {
+        let updates = 0
+        for (const reducedMotion of [
+            'ignore',
+            'jump',
+            { maxDuration: 0.05 },
+            { maxDuration: 0 },
+        ] as const) {
+            const named: string[] = []
+            const result = await viewTransition(
+                () => {
+                    updates += 1
+                    el.style.left = `${100 * updates}px`
+                    named.push(
+                        el.style.getPropertyValue('view-transition-name')
+                    )
+                },
+                {
+                    share: ['contract'],
+                    clock: { reducedMotion: true },
+                    reducedMotion,
+                    transition: ani.curve({ duration: 0.4, ease: 'out' }),
+                }
+            )
+            expectEqual(result, 'unsupported', 'the result says so')
+            expectEqual(named.join(), '', 'no shared name written')
+            expectEqual(viewBox(el).x, 100 * updates, 'the update is drawn')
+            expectEqual(document.getAnimations().length, 0, 'no effect left')
+        }
+        expectEqual(updates, 4, 'every update executes exactly once')
+        return 'no native View Transition API here: every policy updates once, at once, with no name and no effect'
+    } finally {
+        unshare()
+        el.remove()
+    }
+}
+
 /** Inspect actual native effects, rather than replacing them with test stubs. */
 export async function L_OPS_VT_POLICY_NATIVE(): Promise<string> {
-    if (typeof document.startViewTransition !== 'function') {
-        throw new Error(
-            'native View Transition API unavailable: this proof cannot run'
-        )
-    }
+    if (typeof document.startViewTransition !== 'function')
+        return withoutViewTransitions()
     const descriptor = Object.getOwnPropertyDescriptor(
         document,
         'startViewTransition'

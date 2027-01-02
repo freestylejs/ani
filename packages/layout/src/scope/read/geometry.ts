@@ -107,6 +107,9 @@ export function resolveGeometry(
     }
 }
 
+/** The view space a frame was planned in is still the current one. */
+export const NO_CAMERA = { x: 0, y: 0 }
+
 /** A participant's computed style and values, read outside a flush (§4.3). */
 export function measureNow(
     stats: Pick<ReadCounts, 'styles'>,
@@ -128,12 +131,14 @@ export function measureNow(
 /**
  * A participant's geometry from one take read, through the same
  * `resolveGeometry` a flush uses (§5.10). A rest descendant has no
- * geometry of its own; the hold needs one to draw it at `A + h`.
+ * geometry of its own; the hold needs one to draw it at `A + h`. The frame it
+ * joins was planned in a view space the camera has moved by `camera` since.
  */
 export function measureGeometry(
     stats: Pick<ReadCounts, 'rects' | 'styles'>,
     p: Participant,
-    frameMaps?: ReadonlyMap<Participant, Map2>
+    frameMaps?: ReadonlyMap<Participant, Map2>,
+    camera: { readonly x: number; readonly y: number } = NO_CAMERA
 ): Geometry | null {
     if (p.geometry) return p.geometry
     const element = p.element
@@ -142,14 +147,15 @@ export function measureGeometry(
     let parentFull: Map2 = IDENTITY_MAP
     let parentRest: Map2 = IDENTITY_MAP
     if (parent) {
-        const pg = measureGeometry(stats, parent, frameMaps)
+        const pg = measureGeometry(stats, parent, frameMaps, camera)
         const current = frameMaps?.get(parent)
         if (pg) {
             parentFull = current ?? pg.rest
             parentRest = pg.rest
         }
     }
-    const rect = viewRect(element)
+    const seen = viewRect(element)
+    const rect = { ...seen, x: seen.x - camera.x, y: seen.y - camera.y }
     stats.rects += 1
     const { measured } = measureNow(stats, p)
     if (measured.unsupported || !(rect.w > 0) || !(rect.h > 0)) return null

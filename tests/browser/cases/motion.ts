@@ -3,8 +3,19 @@
 // picture is compared while its timelines are held, where a late frame changes
 // nothing; what goes on by itself is compared within what one late frame can
 // change.
-import { ani, type Engine, type Playback } from '@freestylejs/ani-core'
-import { createContainer, expectClose, expectEqual, frames } from './assert'
+import {
+    ani,
+    defaultClock,
+    type Engine,
+    type Playback,
+} from '@freestylejs/ani-core'
+import {
+    createContainer,
+    expectClose,
+    expectEqual,
+    frames,
+    waitFor,
+} from './assert'
 
 const ENGINES: [string, { engine?: Engine }][] = [
     ['frame', { engine: ani.frames }],
@@ -333,7 +344,7 @@ export async function M7(): Promise<string> {
         const line = value.to({ translateX: 240 }, long)
         await sleep(200)
         expectEqual(playing(element), 1, `${name}: the browser has it`)
-        expectEqual(ani.clock.size, 0, `${name}: no frame is asked for`)
+        expectEqual(defaultClock.size, 0, `${name}: no frame is asked for`)
         const before = seen(element).translateX
         const undo = ask(value, element)
         const after = seen(element).translateX
@@ -347,17 +358,21 @@ export async function M7(): Promise<string> {
         expectEqual(at > after + 5, true, `${name}: it goes on, ${at}`)
         undo?.()
         expectEqual(await line.finished, 'ended', name)
+        // what was asked for on the way began later, and ends later
+        await waitFor(() => value.status === 'IDLE', 2000, `${name}: at rest`)
         await frames(2)
-        same({ translateX: 240 }, element, `${name}: the end`)
+        const { translateX, opacity } = value.value
+        expectEqual(translateX, 240, `${name}: the end`)
+        same({ translateX, opacity }, element, `${name}: the end`)
         expectEqual(element.getAnimations().length, 0, `${name}: left behind`)
         value.dispose()
     }
     await handed('onUpdate', (value) => value.onUpdate(() => undefined))
     await handed('set', (value) => value.set({ opacity: 0.5 }))
     await handed('timeScale', () => {
-        ani.clock.timeScale = 2
+        defaultClock.timeScale = 2
         return () => {
-            ani.clock.timeScale = 1
+            defaultClock.timeScale = 1
         }
     })
     await handed('width', (value) => void value.to({ width: 90 }, long))
@@ -393,20 +408,23 @@ export async function M7(): Promise<string> {
     expectEqual(playing(chased), 1, 'and then the browser has it')
     follows.dispose()
 
-    // more than it starts in time, all of them by the clock
+    // more than it starts in time: 30 a frame, and the clock has the others until then
     const many = Array.from({ length: 140 }, () => {
         const element = box()
         const one = ani.value({ translateX: 0 })
         one.bind(element)
-        one.to({ translateX: 50 }, soft)
+        one.to({ translateX: 50 }, long)
         return { element, one }
     })
-    await frames(2)
-    expectEqual(
-        many.filter(({ element }) => playing(element) > 0).length,
-        0,
-        'a crowd stays together'
-    )
+    let given = 30
+    for (let i = 0; i < 10; i++) {
+        await frames(1)
+        const now = many.filter(({ element }) => playing(element) > 0).length
+        expectEqual(now <= given + 30, true, `${now} after ${given}`)
+        given = now
+    }
+    expectEqual(given, many.length, 'the browser has all of a crowd')
+    expectEqual(defaultClock.size, 0, 'a crowd asks for no frame any more')
     for (const { one } of many) one.dispose()
     return jumps.join(', ')
 }

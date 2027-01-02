@@ -3,7 +3,7 @@
 // the 120 ms block, validation and lifecycle. Its compositor trace is
 // `tests/browser/waapi_trace.mjs` (Chromium).
 
-import { ani, isAniError, type Transition } from '@freestylejs/ani-core'
+import { AniError, ani, type Transition } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import {
     createLayoutGroup,
@@ -40,6 +40,19 @@ function box(root: HTMLElement, css: string): HTMLElement {
     element.style.cssText = `position: absolute; width: 40px; height: 40px; ${css}`
     root.append(element)
     return element
+}
+
+/**
+ * A time in ms as the browser reads it back from an animation: exactly the
+ * time it was given, or rounded to the browser's timer precision (Firefox
+ * reads 16.66 for 16.6667). Exact in every browser, unlike a wider tolerance.
+ */
+function asRead(ms: number): number {
+    const probe = new Animation(new KeyframeEffect(null, null, 1000))
+    probe.currentTime = ms
+    const read = Number(probe.currentTime)
+    probe.cancel()
+    return read
 }
 
 /** A box relative to its stage. */
@@ -499,7 +512,7 @@ async function firstAfterBlock(motion: Way): Promise<string> {
         if (!(timestamp - afterFlush >= 1000 / 60))
             throw new Error('block did not separate command from first frame')
         const elapsed = Number(animation.currentTime) / 1000
-        if (Math.abs(elapsed - 1 / 60) > 1e-6)
+        if (Math.abs(elapsed - asRead(1000 / 60) / 1000) > 1e-6)
             throw new Error(
                 `first-frame hold ${elapsed} s is not the capped advance`
             )
@@ -593,7 +606,9 @@ async function firstOrigin(motion: Way): Promise<string> {
         // at the time since t₀, at most one frame
         if (origin === undefined)
             throw new Error('no origin read before native play')
-        const expected = Math.min(Math.max(0, timestamp - origin), oneFrame)
+        const expected = asRead(
+            Math.min(Math.max(0, timestamp - origin), oneFrame)
+        )
         if (Math.abs(expected - started) > 0.01) {
             throw new Error(
                 `first frame started at ${started.toFixed(3)} ms; expected ${expected.toFixed(3)} ms from origin ${origin} (ts ${timestamp.toFixed(3)})`
@@ -635,7 +650,7 @@ function code(fn: () => void): string {
     try {
         fn()
     } catch (error) {
-        return isAniError(error) ? error.code : String(error)
+        return error instanceof AniError ? error.code : String(error)
     }
     return 'no error'
 }

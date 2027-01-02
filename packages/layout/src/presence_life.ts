@@ -1,4 +1,4 @@
-import type { AnimationClockInterface, RunResult } from '@freestylejs/ani-core'
+import type { ClockLike, RunResult } from '@freestylejs/ani-core'
 import { ExitWatchdog } from './exit_watchdog'
 import { linkPresence } from './presence_link'
 import type { PresenceExitResult, PresenceHandle } from './types'
@@ -34,7 +34,7 @@ export class PresenceLife {
     constructor(
         element: HTMLElement,
         opacity: boolean,
-        clock: AnimationClockInterface,
+        clock: ClockLike,
         maxExit: number | undefined
     ) {
         this.#maxExit = maxExit

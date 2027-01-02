@@ -11,6 +11,7 @@ import * as names from '../../motion/namespace'
 import * as testing from '../../testing/index'
 import * as values from '../../values/index'
 import { typecheckFences } from './check'
+import { consumerOf } from './consumers'
 import {
     type ExtractedFence,
     extractDocsFences,
@@ -28,8 +29,8 @@ const FRAME_STEP_MS = 16.666
 describe('P3B: every docs code example is a test', () => {
     const repoRoot = resolve(__dirname, '../../../../..')
     const fences = extractDocsFences(repoRoot)
-    // a fence flagged `recipe` or `smoke` runs in its own suite, with the DOM and the driver it needs
-    const runnableFences = fences.filter((f) => f.isCoreOnly && !f.execution)
+    // a fence flagged `recipe` or `smoke`, or run by a test of its own, runs there, with what it needs
+    const runnableFences = fences.filter((f) => consumerOf(f) === 'core-run')
 
     it('enforces opt-out budget and reports all opt-outs', () => {
         const optOuts = fences.filter((f) => f.nocheck !== undefined)
@@ -137,6 +138,26 @@ describe('P3B: every docs code example is a test', () => {
             globalAny.box = document.createElement('div')
             for (const name of ['hero', 'list', 'swatch', 'card', 'sheet'])
                 globalAny[name] = document.createElement('div')
+            // what "Outside the page" takes from the application: a canvas, its contexts and a renderer
+            const nothing = (): undefined => undefined
+            const anyCall = new Proxy(
+                {},
+                {
+                    get: (_, key) =>
+                        typeof key === 'string' && /^[A-Z_]+$/.test(key)
+                            ? 0
+                            : nothing,
+                }
+            )
+            globalAny.canvas = document.createElement('canvas')
+            globalAny.ctx = anyCall
+            globalAny.gl = anyCall
+            globalAny.device = { write: nothing }
+            globalAny.draw = nothing
+            globalAny.encoder = { add: () => Promise.resolve() }
+            globalAny.session = { requestAnimationFrame: () => 0 }
+            globalAny.mesh = { position: { y: 0 } }
+            globalAny.log = { error: nothing }
         })
 
         afterEach(() => {
@@ -210,7 +231,7 @@ describe('P3B: every docs code example is a test', () => {
                     thrownError,
                     `Expected fence at ${fence.filePath}:${fence.codeLine} to throw AniError`
                 ).toBeDefined()
-                expect(core.isAniError(thrownError)).toBe(true)
+                expect(thrownError instanceof core.AniError).toBe(true)
             } else {
                 expect(
                     thrownError,

@@ -583,6 +583,9 @@ function pathVelocity(
     t: number
 ): number {
     if (t < 0 || (from === to && seed === 0)) return 0
+    // §4.5: a from-rest track that no frame has advanced is still at rest. The
+    // slope of its curve at the start was never presented
+    if (t === 0 && !track.moving) return 0
     const law = track.law
     if (law.kind === 'timing') {
         if (law.duration <= 0) return 0

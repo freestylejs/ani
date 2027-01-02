@@ -446,6 +446,8 @@ export interface KeepPathInput {
      * `B` the fresh capture's rect.
      */
     readonly jump: Edges
+    /** How much a kept track may change the drawn size at once, in px. */
+    readonly threshold: number
     /** Every participant ancestor, any order. */
     readonly ancestors: readonly KeepAncestor[]
     /** The jump in the participant parent's drawn frame (`frameJump`), if known. */
@@ -481,11 +483,17 @@ export function translationExact(ancestors: readonly KeepAncestor[]): boolean {
 /**
  * §5.7: the re-expression path of a kept track, judged by what the user
  * sees: 'unchanged' when the measured jump is below 0.01 px on every edge,
- * 'translate' when the translation is exact, else 'retarget'.
+ * 'translate' when the translation is exact and the size it is drawn at changes
+ * by less than `threshold`, else 'retarget'. A closing box is drawn many times
+ * its size, and so is what its size changes by.
  */
 export function keepPath(input: KeepPathInput): KeepPath {
-    if (jumpUnchanged(input.jump)) return 'unchanged'
-    if (translationExact(input.ancestors)) return 'translate'
+    const { jump, threshold } = input
+    if (jumpUnchanged(jump)) return 'unchanged'
+    if (translationExact(input.ancestors))
+        return Math.abs(jump.w) < threshold && Math.abs(jump.h) < threshold
+            ? 'translate'
+            : 'retarget'
     // a jump the parent's drawn frame explains is no jump of the node (R9)
     return input.inFrame && jumpUnchanged(input.inFrame)
         ? 'unchanged'

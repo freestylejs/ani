@@ -10,7 +10,7 @@
 Experimental: a value that names no engine is drawn by the browser where that is a gain.
 
 - A motion of `transform`, `opacity`, `filter` or `backdropFilter` on HTML elements goes to the browser by itself. It needs no frame of the page then, and goes on while the page is busy.
-- Whatever only frames can do keeps them: `onUpdate`, `scrub`, `render`, a clock of your own or with a `timeScale`, colors, sizes, custom properties, a value sent somewhere else many times a second, an element whose CSS has a `transition` of the same style, and more than 30 elements that start in one frame. Asked for on the way, the clock has the motion back from where it is, at the speed it has.
+- Whatever only frames can do keeps them: `onUpdate`, `scrub`, `render`, a clock of your own or with a `timeScale`, colors, sizes, custom properties, a value sent somewhere else many times a second, an element whose CSS has a `transition` of the same style, and a list of more than 30 elements. Of what starts in one frame the browser is given 30 elements, and the rest in the frames after, 30 a frame. Asked for on the way, the clock has the motion back from where it is, at the speed it has.
 - `engine: ani.frames` is new: every frame of the clock draws, whatever moves, to the bit as before. `engine: ani.browser` is what it was.
 - While the browser draws, `element.style` keeps what it had when the motion started, and a motion goes on in a page that is blocked or hidden.
 

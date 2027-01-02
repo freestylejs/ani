@@ -4,7 +4,7 @@ import { fail } from './fault'
 import type { Motion } from './grammar'
 import { DEFAULT } from './how'
 import { EPSILON } from './lane'
-import { type Drawing, type Render, textOf } from './look'
+import { type Drawing, type Render, textsOf } from './look'
 import { Node, SELF } from './node'
 import type { Drawable, OnlyStyles, Style } from './styles'
 import { color, length } from './text'
@@ -42,7 +42,8 @@ const textual = (value: unknown): unknown =>
             : color(value)
         : value
 
-interface Frames {
+/** What `ani.keyframes` gives: the keyframes of a motion, and how long it takes. */
+interface Keyframes {
     readonly duration: number
     readonly keyframes: readonly Drawing[]
 }
@@ -51,9 +52,11 @@ interface Frames {
 export function keyframes<V, S extends Style>(
     motion: Motion<V>,
     render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined
-): Frames
-export function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
-export function keyframes(motion: Motion<any>, render?: Render): Frames {
+): Keyframes
+export function keyframes<V>(
+    motion: Motion<V> & Drawable<V, unknown>
+): Keyframes
+export function keyframes(motion: Motion<any>, render?: Render): Keyframes {
     const start = opening(motion)
     if (start === null)
         fail(
@@ -86,8 +89,10 @@ export function keyframes(motion: Motion<any>, render?: Render): Frames {
             if (render !== undefined)
                 return sheetOf(render(core.value as never, 0))
             const style: Record<string, string | number> = {}
-            for (const d of item.shape.declarations)
-                style[d.name] = textOf(d, item.block)
+            const { declarations } = item.shape
+            textsOf(declarations, item.block, [], true).forEach((text, k) => {
+                style[declarations[k]!.name] = text
+            })
             return style
         }),
     }

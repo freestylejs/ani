@@ -54,7 +54,7 @@ export const WARNINGS = (
               ANI_DEV_LAYOUT_STALE: () =>
                   'A flush had no valid capture of what was presented, so participants that moved appear at their new layout without motion. In the task that changes the DOM, use update(), or call capture() right before the change.',
               ANI_DEV_LAYOUT_UNSUPPORTED: (why: string | null) =>
-                  `A participant cannot be animated exactly, so it jumps (${why ?? 'unsupported'}).`,
+                  `A participant cannot be animated exactly (${why ?? 'unsupported'}), so it jumps; inside a parent that changes its size it is stretched with the parent.`,
               ANI_DEV_LAYOUT_SPRING_TIMEOUT: (
                   spring?: Readonly<{ duration: number; bounce: number }>
               ) =>

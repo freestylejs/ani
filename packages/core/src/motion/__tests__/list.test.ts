@@ -222,6 +222,49 @@ describe('ani.list', () => {
         }
     })
 
+    it('a hand one twin lets go of leaves the speed another twin was given', () => {
+        const b = bench(),
+            l = ani.list({ x: 0, y: 0 }, { count: 5, clock: b.clock })
+        l.to({ y: 100 }, line(2))
+        b.run(0.05, 10)
+        for (const i of [1, 2, 3]) l.at(i).follow({ x: 10 }, ani.instant)
+        b.run(0.02, 10)
+        for (const i of [1, 2, 3]) l.at(i).follow({ x: 20 }, ani.instant)
+        b.run(0.1, 10)
+        is(l.at(3).velocity.x, 500)
+        l.at(2).to({ y: 0 })
+        is(l.at(3).velocity.x, 500)
+    })
+
+    it('an element bound past the end takes its style when its item comes', () => {
+        const b = bench(),
+            es = [box(), box(), box()],
+            l = ani.list({ x: 0 }, { count: 1, clock: b.clock })
+        const look = ani.style({ transform: ani.css`translateX(${'x'}px)` })
+        for (let i = 0; i < 3; i++) l.bindAt(i, es[i]!, look)
+        l.resize(3)
+        l.to({ x: 10 }, line(0.1))
+        b.run(0.2)
+        is(es[2]!.style.transform, 'translateX(10px)')
+    })
+
+    it('an element whose item comes back with other keys takes its style for them', () => {
+        const b = bench(),
+            es = [box(), box()]
+        let wide = false
+        const l = ani.list(() => (wide ? { y: 5, x: 0 } : { x: 0 }), {
+            count: 2,
+            clock: b.clock,
+        })
+        const look = ani.style({ transform: ani.css`translateX(${'x'}px)` })
+        l.bind(es, look)
+        l.resize(1)
+        wide = true
+        l.resize(2)
+        l.at(1).set({ x: 10 })
+        is(es[1]!.style.transform, 'translateX(10px)')
+    })
+
     it("one item moved from another value's onUpdate leaves the others alone", () => {
         const b = bench(),
             es = [box(), box(), box()],

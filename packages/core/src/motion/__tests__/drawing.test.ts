@@ -18,6 +18,89 @@ describe('drawing', () => {
         is([e.style.clipPath, e.style['--p']], ['inset(0 0% 0 0)', '1'])
     })
 
+    it('a color goes its way in any style, and counts as none of its lengths', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value(
+                { c: ani.color('#fff'), y: 0, b: 4 },
+                { clock: b.clock }
+            )
+        m.bind(
+            e,
+            ani.style({
+                color: ani.css`${'c'}`,
+                borderColor: ani.css`${'c'}`,
+                boxShadow: ani.css`${'c'} 0px ${'y'}px ${'b'}px`,
+            })
+        )
+        m.set({ c: '#00f', y: -3, b: -2 })
+        b.run(0.1)
+        // blue is below 0 on both of its axes
+        is(
+            [e.style.borderColor, e.style.boxShadow],
+            [e.style.color, `${e.style.color} 0px -3px 0px`]
+        )
+        is(/^oklab\(0\.45\d* -0\.03\d* -0\.31/.test(e.style.color!), true)
+    })
+
+    it('a color half transparent is the color still: CSS mixes them so', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value({ color: ani.color('red') }, { clock: b.clock })
+        m.bind(e)
+        m.to(
+            { color: 'transparent' },
+            ani.curve({ duration: 1, ease: 'linear' })
+        )
+        b.run(0.5)
+        is(
+            e.style.color,
+            ani.value({ color: ani.color('rgb(255 0 0 / 0.5)') }).value.color
+        )
+        b.run(0.6)
+        is(e.style.color, 'oklab(0 0 0 / 0)')
+    })
+
+    it('a number past what CSS takes is drawn as the nearest it does', () => {
+        const b = bench(),
+            plain = box(),
+            text = box(),
+            m = ani.value({ width: 300, b: 10 }, { clock: b.clock })
+        m.bind(
+            plain,
+            ani.style({
+                width: ani.css`${'width'}px`,
+                filter: ani.css`blur(${'b'}px)`,
+                opacity: ani.css`${'width'}%`,
+            })
+        )
+        m.bind(
+            text,
+            ani.style({
+                // the sum is what CSS has to take, and not its parts
+                width: ani.css`calc(400px - ${'b'}px)`,
+                translate: ani.css`-${'b'}px 0`,
+            })
+        )
+        const seen = () => [
+            plain.style.width,
+            plain.style.filter,
+            plain.style.opacity,
+            text.style.width,
+            text.style.translate,
+        ]
+        is(seen(), [
+            '300px',
+            'blur(10px)',
+            '100%',
+            'calc(400px - 10px)',
+            '-10px 0',
+        ])
+        m.set({ width: -20, b: -4 })
+        b.run(0.1)
+        is(seen(), ['0px', 'blur(0px)', '0%', 'calc(400px - -4px)', '4px 0'])
+    })
+
     it('onUpdate draws text, SVG or a canvas', () => {
         const b = bench(),
             m = ani.value({ n: 0 }, { clock: b.clock })
@@ -246,5 +329,27 @@ describe('what a number means', () => {
             seen.add(e.style.zIndex!)
         }
         is([...seen], ['0', '1', '2', '3', '4', '5'])
+    })
+
+    it('`columns` is a count by itself and a length before a unit', () => {
+        is(cssOf('columns', 2.4), 2)
+        const b = bench()
+        const e = box()
+        const m = ani.value({ n: 2.4, w: 100.5 }, { clock: b.clock })
+        m.bind(e, ani.style({ columns: ani.css`${'n'} ${'w'}px` }))
+        is(e.style.columns, '2 100.5px')
+    })
+
+    it('a keyframe has the name of a prefixed style the browser knows', () => {
+        for (const name of ['webkitLineClamp', '-webkit-line-clamp']) {
+            const page = host()
+            const e = box()
+            const m = ani.value({ [name]: 1 }, { engine: page.engine })
+            m.bind(e)
+            m.to({ [name]: 3 }, line(0.1))
+            page.pass(10)
+            const last = e.runs[0]!.frames.at(-1) as Record<string, unknown>
+            is([name, String(last.WebkitLineClamp)], [name, '3'])
+        }
     })
 })

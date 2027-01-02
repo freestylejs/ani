@@ -6,10 +6,44 @@ import {
     type Declaration,
     type Look,
     type Painter,
+    type Part,
     textsOf,
 } from './look'
+
+const NO_PARTS: readonly Part[] = []
+
+/** The parts that write a lane another part wrote already: each is given a seat of its own (`ani.style`). */
+function extrasOf(declarations: readonly Declaration[]): Part[] {
+    const out: Part[] = []
+    for (const { parts } of declarations)
+        for (const part of parts) if (part.at !== part.lane) out.push(part)
+    return out
+}
+
 import type { Plan, Step } from './read'
-import type { Run } from './run'
+
+/**
+ * Whether the browser draws every number between two keyframes as they move:
+ * one shown in two places is as far from its goal in both, so each place takes
+ * as much of it, and as an integer in both or in neither.
+ */
+function evenly(declarations: readonly Declaration[]): boolean {
+    const first: Part[] = []
+    for (const { parts, decode } of declarations)
+        for (const part of parts) {
+            const { lane, least, most, even, steps } = part
+            const other = (first[lane] ??= part)
+            if (
+                decode !== null ||
+                !even ||
+                other.least !== least ||
+                other.most !== most ||
+                (other.steps === 1) !== (steps === 1)
+            )
+                return false
+        }
+    return true
+}
 
 declare const __ANI_DEV__: boolean
 
@@ -65,17 +99,49 @@ export class Shape {
     readonly plain: boolean
     /** How it is written when nobody says: each key as the style of its name. */
     readonly declarations: readonly Declaration[]
-    /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, a custom property none. */
+    /** How many numbers an element that shows it keeps: one a part, where two styles write one lane. */
+    readonly seats: number
+    /** The parts that keep theirs past `count`. */
+    readonly extras: readonly Part[]
+    /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, as some numbers do (`Reach.even`), a custom property none. */
     readonly fitted: boolean
     /** A key no style is written from, unless a function says how. */
     readonly unstyled: Key | undefined
     /** For each of its numbers, whether it moves only what the browser has a thread for, once it was asked. */
     light: readonly boolean[] | null = null
+    /** The finest grid each number is written on (`trace.ts`), once asked. */
+    grids: readonly number[] | null = null
     private last: Look | null = null
+    /** Every key at 0, in order: a plain value's snapshot is a copy of it (one hidden class), then its numbers. */
+    readonly template: Record<string, number> | null
     /** The numbers of an item whose lanes rest, once there was one. */
     resting: readonly number[] | null = null
 
-    constructor(initial: { readonly [key: string]: unknown }) {
+    constructor(
+        initial: { readonly [key: string]: unknown } | null,
+        drawn?: {
+            readonly shape: Shape
+            readonly declarations: readonly Declaration[]
+        }
+    ) {
+        if (drawn !== undefined) {
+            // the fields in the same order as below: one hidden class for every shape a frame draws
+            const { shape, declarations } = drawn
+            this.keys = shape.keys
+            this.byName = shape.byName
+            this.count = shape.count
+            this.plain = shape.plain
+            this.template = shape.template
+            this.declarations = declarations
+            this.seats = shape.count + extrasOf(declarations).length
+            this.extras = extrasOf(declarations)
+            this.unstyled = undefined
+            this.fitted =
+                shape.keys.every(({ text }) => text === null) &&
+                evenly(declarations)
+            return
+        }
+        initial = initial!
         let count = 0
         let plain = true
         this.keys = Object.keys(initial).map((name) => {
@@ -104,13 +170,27 @@ export class Shape {
         this.byName = new Map(this.keys.map((key) => [key.name, key]))
         this.count = count
         this.plain = plain
+        let template: Record<string, number> | null = null
+        if (plain) {
+            template = {}
+            for (const key of this.keys) template[key.name] = 0
+        }
+        this.template = template
         this.declarations = compile(this.keys)
+        this.seats = count
+        this.extras = NO_PARTS
         this.unstyled = this.keys.find(
             (key) => !key.single && key.text === null
         )
-        this.fitted = this.keys.every(
-            ({ name, text }) => text === null && !name.startsWith('--')
-        )
+        this.fitted = evenly(this.declarations)
+    }
+
+    /**
+     * The same keys, written as `declarations` say (`ani.style`): a shape an
+     * element is drawn with, never one an item has.
+     */
+    drawnAs(declarations: readonly Declaration[]): Shape {
+        return new Shape(null, { shape: this, declarations })
     }
 
     /** What `values` look like. Most elements start alike, so the last look is kept. */
@@ -121,7 +201,7 @@ export class Shape {
             while (i < count && last.values[i] === values[i]) i++
             if (i === count) return last
         }
-        const near = values.slice(0, count)
+        const near = new Array<number>(this.seats).fill(0)
         const texts = textsOf(declarations, values, near)
         const style: Record<string, string | number> = {}
         for (let i = 0; i < declarations.length; i++)
@@ -189,7 +269,6 @@ export interface Drawn {
     cancel(): void
 }
 
-const NONE: readonly Painter[] = []
 const NO_LANES: readonly Lane[] = []
 
 /** An item at rest where `initial` says. */
@@ -222,18 +301,15 @@ export function itemOf(initial: Values): Item {
 
 /** One set of keys that move: a value has one, a list one an item. */
 export class Item {
-    readonly shape: Shape
+    shape: Shape
     /** None until something is to move (`wake`). */
     lanes: readonly Lane[] = NO_LANES
     /** The values first, always as they are now; then each lane's own numbers. */
     block: number[]
-    /** The elements that show it. */
-    painters: readonly Painter[] = NONE
+    /** The first element that shows it: each names the next (`Painter.next`). */
+    painter: Painter | null = null
     /** How many of its lanes move. */
     moving = 0
-    /** Until when nothing of it changes, on the time of `sleeper`: a frame passes it by. */
-    wakes = -Number.POSITIVE_INFINITY
-    sleeper: Run | null = null
     /** Whether it changed since the last paint. */
     dirty = false
     /**
@@ -241,14 +317,19 @@ export class Item {
      * 1 somewhere, 2 last to where a value was put in place.
      */
     changed: 0 | 1 | 2 = 0
-    /** What draws it, when an engine does. */
-    drawn: Drawn[] | null = null
     /** Its values as an object, until one changes. */
     snapshot: Values | null = null
     /** The items that move exactly like this one: they are drawn from it. */
     twins: Item[] | null = null
     /** The item this one is drawn from. */
     lead: Item | null = null
+    /**
+     * Whether its lanes and block may be another item's too: the twins of a
+     * lead keep one copy (`List.pair`), and items that were started alike go
+     * on keeping the one copy (`Core.enter`). It takes one of its own before
+     * they are written (`own`).
+     */
+    shared = false
 
     /** `block`: its numbers. Items that start alike share them until one is to move. */
     constructor(shape: Shape, block: number[]) {
@@ -289,11 +370,66 @@ export class Item {
         this.block = block
     }
 
+    /**
+     * Lanes and a block of its own, as they are: they are to be written, and
+     * no other item is to see it. One it shares keeps them.
+     */
+    own(): void {
+        if (!this.shared) return
+        this.shared = false
+        const block = this.block.slice()
+        const shared = this.lanes
+        const lanes = new Array<Lane>(shared.length)
+        for (let k = 0; k < shared.length; k++)
+            lanes[k] = shared[k]!.copy(block)
+        this.lanes = lanes
+        this.block = block
+    }
+
     /** Its values, as they are now. */
     get value(): Values {
         const from = this.lead ?? this
-        from.snapshot ??= from.record((slot) => from.block[slot]!)
-        return from.snapshot
+        let snapshot = from.snapshot
+        if (snapshot === null) {
+            snapshot =
+                from.shape.template === null
+                    ? from.record((slot) => from.block[slot]!)
+                    : from.plainValue(from.shape.template)
+            from.snapshot = snapshot
+        }
+        return snapshot
+    }
+
+    /**
+     * Its values for a render function to read: an object of the render's
+     * own, which nobody else reads and so need not be frozen (freezing one
+     * every frame costs).
+     */
+    get drawable(): Values {
+        const from = this.lead ?? this
+        const { template } = from.shape
+        return template === null
+            ? from.record((slot) => from.block[slot]!, false, false)
+            : from.plainValue(template, false)
+    }
+
+    /** `record` of its values for a shape whose every key is one number, without a function per slot. */
+    private plainValue(
+        template: Record<string, number>,
+        frozen = true
+    ): Values {
+        const out: Record<string, number> = { ...template }
+        const { keys } = this.shape
+        const { block } = this
+        const n = keys.length
+        // a store of its own for each of the first keys: each sees one name
+        if (n > 0) out[keys[0]!.name] = block[keys[0]!.first]!
+        if (n > 1) out[keys[1]!.name] = block[keys[1]!.first]!
+        for (let k = 2; k < n; k++) {
+            const key = keys[k]!
+            out[key.name] = block[key.first]!
+        }
+        return (frozen ? Object.freeze(out) : out) as unknown as Values
     }
 
     key(name: string, what: string): Key {
@@ -340,18 +476,40 @@ export class Item {
         )
     }
 
-    /** Finds until when it stands still. */
-    rest(): void {
-        let run: Run | null = null
-        let until = Number.POSITIVE_INFINITY
-        for (const lane of this.lanes) {
-            if (!lane.moving) continue
-            run ??= lane.run
-            until = lane.run === run ? Math.min(until, lane.waits()) : -until
-            if (until < 0) break
+    /** An element shows it from now on, after those that do. */
+    adopt(painter: Painter): void {
+        painter.next = null
+        let last = this.painter
+        if (last === null) {
+            this.painter = painter
+            return
         }
-        this.wakes = until
-        this.sleeper = run
+        while (last.next !== null) last = last.next
+        last.next = painter
+    }
+
+    /** Whether the element shows it. */
+    holds(painter: Painter): boolean {
+        for (let one = this.painter; one !== null; one = one.next)
+            if (one === painter) return true
+        return false
+    }
+
+    /**
+     * An element no longer shows it. The one let go still names the one
+     * after it: a loop over them that is at it goes on. Whether it did.
+     */
+    drop(painter: Painter): boolean {
+        if (this.painter === painter) {
+            this.painter = painter.next
+            return true
+        }
+        for (let one = this.painter; one !== null; one = one.next)
+            if (one.next === painter) {
+                one.next = painter.next
+                return true
+            }
+        return false
     }
 
     /** A plan as this key's numbers. */
@@ -370,7 +528,7 @@ export class Item {
     }
 
     /** Something of each lane, by key. `raw`: a text's numbers stay numbers. */
-    record(of: (slot: number) => number, raw = false): Values {
+    record(of: (slot: number) => number, raw = false, frozen = true): Values {
         const out: Record<string, unknown> = {}
         for (const { name, first, size, text, single } of this.shape.keys) {
             if (single) {
@@ -382,6 +540,6 @@ export class Item {
             )
             out[name] = text !== null && !raw ? text.decode(numbers) : numbers
         }
-        return Object.freeze(out)
+        return frozen ? Object.freeze(out) : out
     }
 }

@@ -45,10 +45,10 @@ A spring takes up the `duration` it says and settles a little later. `{ maxDurat
 
 ### Give it another motion
 
-Often the best answer is a motion without movement. `ani.clock.reducedMotion` says what the preference is now:
+Often the best answer is a motion without movement. `defaultClock.reducedMotion` says what the preference is now:
 
 ```ts
-import { ani } from "@freestylejs/ani-core";
+import { ani, defaultClock } from "@freestylejs/ani-core";
 
 const slide = ani.to({ opacity: 1, translateY: 0 }, ani.spring({ duration: 0.4 }));
 const fade = ani.sequence([
@@ -57,7 +57,7 @@ const fade = ani.sequence([
 ]);
 
 const card = ani.value({ opacity: 0, translateY: 24 }, { reducedMotion: "ignore" });
-card.to(ani.clock.reducedMotion ? fade : slide);
+card.to(defaultClock.reducedMotion ? fade : slide);
 ```
 
 ### When to use `'ignore'`

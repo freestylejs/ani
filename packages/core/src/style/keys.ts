@@ -1,3 +1,5 @@
+import { reachOf } from './reach'
+
 /**
  * Steps per unit of the grid a number is rounded to before it is compared and
  * written (ARCHITECTURE C-7.1). Each grid keeps the error a
@@ -36,7 +38,7 @@ const PLAIN =
     /^(?:-|animationIt|aspectR|borderIm|column(?:Coun|s$)|flex(?!B)|fontW|grid(?:Area|Row|Column)(?:Start|End)?$|line[CH]|order$|orphans|scale$|stroke|tabS|widows|z)|acity$|ineClamp$/
 
 /** Those of them CSS takes no fraction of: written as the nearest integer. */
-const WHOLE = /^(?:columnC|grid|order|orphans|widows|zI)|ineClamp$/
+const WHOLE = /^(?:column(?:C|s$)|grid|order|orphans|widows|zI)|ineClamp$/
 
 /**
  * What a transform function is written as. Null prototype: keys like
@@ -65,11 +67,16 @@ function transformKinds(): Record<string, TransformKind> {
 // style carries neither the table nor the code that fills it.
 const TRANSFORMS = /*@__PURE__*/ transformKinds()
 
-/** `border-radius` is `borderRadius`; a custom property has the name it has. */
+/**
+ * `border-radius` is `borderRadius`; a custom property has the name it has. A
+ * keyframe knows `-webkit-line-clamp` by `WebkitLineClamp` alone.
+ */
 export const camel = (name: string): string =>
-    !name.includes('-') || name.startsWith('--')
+    name.startsWith('--')
         ? name
-        : name.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())
+        : name.replace(/-(.)|^webkit(?=[A-Z])/g, (_, letter?: string) =>
+              letter ? letter.toUpperCase() : 'Webkit'
+          )
 
 /** The grid of a style by its camelCase name: `STEPS_PX` says it is a length. */
 function gridOf(name: string): number {
@@ -86,19 +93,34 @@ function gridOf(name: string): number {
 export const stepsOf = (key: string): number =>
     TRANSFORMS[key]?.steps ?? gridOf(camel(key))
 
-/** The grid of a style, by the name a render function gave it: asked for on every frame. */
-const GRIDS = /*@__PURE__*/ new Map<string, number>()
+interface Form {
+    readonly steps: number
+    /** What is below is refused by the browser. */
+    readonly least: number
+}
+
+/** The form of a style, by the name a render function gave it: asked for on every frame. */
+const FORMS = /*@__PURE__*/ new Map<string, Form>()
 
 /** What a render function gave, as CSS has it: the number of a length is in px. */
+// the last key asked and its form: a render gives the same few names every frame
+let lastKey = ''
+let lastForm: Form | undefined
+
 export function cssOf(key: string, value: string | number): string | number {
     if (typeof value !== 'number') return value
-    let steps = GRIDS.get(key)
-    if (steps === undefined) {
-        steps = gridOf(camel(key))
-        GRIDS.set(key, steps)
+    let form = key === lastKey ? lastForm : FORMS.get(key)
+    if (form === undefined) {
+        const name = camel(key)
+        form = { steps: gridOf(name), least: reachOf(name).least }
+        FORMS.set(key, form)
     }
-    if (steps === STEPS_PX) return `${value}px`
-    return steps === 1 ? Math.round(value) : value
+    lastKey = key
+    lastForm = form
+    const { steps, least } = form
+    const said = value < least ? least : value
+    if (steps === STEPS_PX) return `${said}px`
+    return steps === 1 ? Math.round(said) : said
 }
 
 /** A sheet a render function gave, as CSS has it. */

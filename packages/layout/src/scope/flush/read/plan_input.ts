@@ -1,6 +1,7 @@
-import { carriesDrawnVelocity } from '../../../drawn_velocity'
+import { carriesDrawnVelocity, isStill } from '../../../drawn_velocity'
 import { DEV } from '../../../env'
 import { supportsLinearEasing } from '../../../feature'
+import { scalable } from '../../../geometry'
 import type { IdHistory, PlanNode } from '../../../plan'
 import {
     exitingPresence,
@@ -8,7 +9,6 @@ import {
     presenceOf,
 } from '../../../presence_link'
 import type { BoxVelocity } from '../../../solve'
-import { MAX_SCALE, MIN_SCALE } from '../../constants'
 import type { ScopeConfig } from '../../ledger/config'
 import type { LeadHistory } from '../../ledger/leads'
 import type { Mutable, Participant } from '../../model'
@@ -182,22 +182,8 @@ export class PlanInput {
             }
             if (!unsupported && (a.w <= 0 || a.h <= 0))
                 unsupported = 'zero size'
-            if (!unsupported && before) {
-                const rx = before.w / a.w
-                const ry = before.h / a.h
-                if (
-                    before.w <= 0 ||
-                    before.h <= 0 ||
-                    rx < MIN_SCALE ||
-                    rx > MAX_SCALE ||
-                    ry < MIN_SCALE ||
-                    ry > MAX_SCALE
-                ) {
-                    unsupported = DEV
-                        ? 'a size change beyond 50×'
-                        : 'unsupported'
-                }
-            }
+            if (!unsupported && before && !scalable(before, a))
+                unsupported = DEV ? 'a size change beyond 50×' : 'unsupported'
             let underHold = p.hold !== null
             if (anyHold && !underHold) {
                 for (let a = p.parent; a && !underHold; a = a.parent) {
@@ -212,7 +198,7 @@ export class PlanInput {
             node.fx = g?.fx ?? 0.5
             node.fy = g?.fy ?? 0.5
             node.before = before
-            node.velocity = carriesDrawnVelocity({
+            const drawn = carriesDrawnVelocity({
                 waapi: waapi,
                 ownTrack: moving,
                 delayed: holding,
@@ -221,6 +207,8 @@ export class PlanInput {
             })
                 ? (velocity.get(p) ?? null)
                 : null
+            // §4.5: one that stands still starts from rest
+            node.velocity = drawn && !isStill(drawn) ? drawn : null
             node.moving = moving
             node.track = moving ? d!.track : null
             node.trackTarget = moving ? d!.target : null
@@ -232,12 +220,14 @@ export class PlanInput {
             node.path = moving
                 ? ((skipsKeeps ? null : reexpress[i]?.path) ?? 'retarget')
                 : null
+            node.astray = !skipsKeeps && reexpress[i]?.astray === true
             node.mode = options.layout ?? true
             node.anchor = options.layoutAnchor ?? null
             node.motion = config.motionOf(p, reduced)
             node.layoutId = p.keyChanged ? null : (options.layoutId ?? null)
             node.crossfade = options.layoutCrossfade ?? true
-            node.exiting = shared && this.exiting(p)
+            const exiting = shared && this.exiting(p)
+            node.exiting = exiting
             node.presenceOpacity =
                 (shared && presenceOf(p.element)?.opacity) ?? false
             node.focusInside = focusChain?.has(p.element) ?? false
@@ -246,6 +236,9 @@ export class PlanInput {
                 p.keyChanged ||
                 p.hold !== null ||
                 underHold ||
+                // a follower whose crossfade is over waits for its unmount where
+                // it was last drawn, hidden: its A is no place to go (§5.8, §9.4)
+                (d?.kind === 'held' && exiting) ||
                 ('layoutDependency' in options &&
                     p.dependency !== null &&
                     Object.is(p.dependency.value, options.layoutDependency))

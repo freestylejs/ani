@@ -21,15 +21,15 @@ photo.to({ clip: inset.encode("inset(20px 10% round 16px)") });
 
 A key may be an array of numbers, so what a codec gives is a key like any other. It needs a function that draws it.
 
-### `color` and `colorIn(space)`
+### `colorIn(space)`
 
-Four numbers: three of the color, and its opacity from 0 to 1. `color` is `colorIn("oklab")`. `colorIn("srgb")` mixes as `rgb()` does, and `colorIn("srgb-linear")` as light does.
+Four numbers: three of the color, and its opacity from 0 to 1. `colorIn("oklab")` mixes as the eye sees. `colorIn("srgb")` mixes as `rgb()` does, and `colorIn("srgb-linear")` as light does.
 
 It reads hex, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklab()`, `oklch()`, `transparent` and the 148 names of CSS. It writes `oklab(...)`, `rgb(...)` or `color(srgb-linear ...)`.
 
-### `length(unit)`
+### `lengthIn(unit)`
 
-One number, in `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. `length("rem").encode("12.5rem")` is `[12.5]`. `0` needs no unit. Another unit throws: nothing is converted.
+One number, in `px`, `rem`, `em`, `%`, `vw`, `vh` or `deg`. `lengthIn("rem").encode("12.5rem")` is `[12.5]`. `0` needs no unit. Another unit throws: nothing is converted.
 
 ### `template`
 
@@ -51,9 +51,9 @@ What stands between the slots must be the same. Only the amount of space may dif
 Several codecs as one. The numbers follow each other in the order of the keys. Every key is needed.
 
 ```ts
-import { color, length, record } from "@freestylejs/ani-core/values";
+import { colorIn, lengthIn, record } from "@freestylejs/ani-core/values";
 
-const style = record({ background: color, width: length("px") });
+const style = record({ background: colorIn("oklab"), width: lengthIn("px") });
 style.encode({ background: "#fff", width: "10px" }); // 5 numbers
 ```
 
@@ -67,6 +67,6 @@ A text it cannot read, a unit or a color space it does not know, and a wrong num
 | :--- | :--- |
 | `Codec<T>` | `{ size, encode(value), decode(numbers) }`. `size` is how many numbers a value takes. |
 | `CodecValue<C>` | What a codec reads and writes. |
-| `color`, `colorIn(space)`, `length(unit)`, `template`, `record(codecs)` | The codecs. |
+| `colorIn(space)`, `lengthIn(unit)`, `template`, `record(codecs)` | The codecs. |
 
 Decoded numbers have at most 4 decimals.

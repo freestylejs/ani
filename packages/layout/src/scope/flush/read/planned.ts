@@ -13,9 +13,11 @@ import {
     keepPath,
     translationExact,
 } from '../../../measure'
+import { trackOrigin, trackSize } from '../../../solve'
 import { IDENTITY_MATRIX, IDENTITY_POSE } from '../../constants'
 import type {
     Authored,
+    Drive,
     EngineState,
     FrameNode,
     Matrix,
@@ -151,7 +153,9 @@ export function plannedBoxes(
  * flush's rect, read before any write under the pose last written,
  * `B` the fresh capture's. Without a B there is no J and no path
  * (§4.4 decides). A track whose ancestors changed since it was
- * planned retargets.
+ * planned retargets. `astray` marks one whose B is not its own track's
+ * box carried to this flush's A: an ancestor re-planned here could not
+ * leave it on that track (H18-B).
  */
 export function reexpress(
     entry: Pick<FlushEntry, 'scratch' | 'topology' | 'fresh'>,
@@ -159,15 +163,24 @@ export function reexpress(
     engine: EngineState,
     frozen: ReadonlyMap<Participant, FrameNode>,
     frame: { readonly nodes: readonly FrameNode[] },
-    skipsKeeps: boolean
+    skipsKeeps: boolean,
+    threshold: number
 ): FlushReadState['reexpress'] {
     return frame.nodes.length > 0 && !skipsKeeps
-        ? reexpressed(entry, planned, engine, frozen, frame, skipsKeeps)
+        ? reexpressed(
+              entry,
+              planned,
+              engine,
+              frozen,
+              frame,
+              skipsKeeps,
+              threshold
+          )
         : []
 }
 
 function reexpressed(
-    ...[entry, planned, engine, frozen, frame, skipsKeeps]: Parameters<
+    ...[entry, planned, engine, frozen, frame, , threshold]: Parameters<
         typeof reexpress
     >
 ): ReturnType<typeof reexpress> {
@@ -221,6 +234,7 @@ function reexpressed(
                           w: raw.w - captured.w,
                           h: raw.h - captured.h,
                       },
+                      threshold,
                       ancestors,
                       // the parent's drawn frame at capture and now, from the
                       // rects already read (no read): its rest box onto its rect
@@ -238,6 +252,31 @@ function reexpressed(
                   })
                 : 'retarget'
         }
-        return { dx, dy, exact, path }
+        return captured && strays(d!, geometry[i]!.a, captured, threshold)
+            ? { dx, dy, exact, path, astray: true }
+            : { dx, dy, exact, path }
     })
+}
+
+/** Whether `b` is off `d`'s own track, carried to land at `a`. An anchored one rides its parent. */
+function strays(
+    { track, elapsed }: Drive,
+    a: Box,
+    b: Box,
+    threshold: number
+): boolean {
+    if (!track || track.anchor) return false
+    const { fx, fy } = track
+    const origin = trackOrigin(track, elapsed)
+    const size = trackSize(track, elapsed)
+    const x = origin.x + a.x + fx * a.w - track.a[0]
+    const y = origin.y + a.y + fy * a.h - track.a[1]
+    return (
+        Math.max(
+            Math.abs(x - (b.x + fx * b.w)),
+            Math.abs(y - (b.y + fy * b.h)),
+            Math.abs(size.w - b.w),
+            Math.abs(size.h - b.h)
+        ) >= threshold
+    )
 }

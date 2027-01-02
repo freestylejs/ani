@@ -1,5 +1,6 @@
 import { WARNINGS } from '../../dev/warnings'
 import { containsFlat } from '../../dom'
+import { isStill } from '../../drawn_velocity'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
@@ -20,8 +21,8 @@ import {
 import type { Participants } from '../ledger/participants'
 import type { RunLedger } from '../ledger/runs'
 import { leaveRun } from '../ledger/runs'
-import type { Geometry, Participant, ReducedMode } from '../model'
-import { rest } from '../track_math'
+import type { Geometry, Participant, ReducedMode, TrackTime } from '../model'
+import { rest, trackTime } from '../track_math'
 
 type ResidualConfig = ConfigView<'motionOf'>
 type ResidualDiagnostics = DetailedDiagnostics<'element' | 'reason'>
@@ -64,7 +65,7 @@ export class ResidualPlanner {
         anchorParent: Participant | null = null,
         parentVelocity: BoxVelocity | null = null,
         parentDrawn: { readonly w: number; readonly h: number } | null = null,
-        restOrigin: number | null | undefined = undefined
+        time: TrackTime | null = null
     ): void {
         const d = p.drive
         const g = p.geometry
@@ -88,19 +89,10 @@ export class ResidualPlanner {
         // moving one; a static residual is A, at rest) re-plans from rest and
         // keeps that origin: its analytic rate was never presented (5.A R12).
         // An undrawn moving residual keeps its start velocity below. A retake
-        // passes the state it took before the caught landing settled
-        const pendingRest =
-            restOrigin === undefined
-                ? d.track?.moving
-                    ? null
-                    : d.origin
-                : restOrigin
-        const moving =
-            pendingRest === null &&
-            (Math.abs(residual.x) > 1e-6 ||
-                Math.abs(residual.y) > 1e-6 ||
-                Math.abs(residual.w) > 1e-6 ||
-                Math.abs(residual.h) > 1e-6)
+        // passes the time it took before the caught landing settled: the
+        // drive of a settled rider is a new one
+        const { origin: began, resting } = time ?? trackTime(d)
+        const moving = !resting && !isStill(residual)
         const motion = this.#config.motionOf(p, reduced)
         // H13-08/P4-C10: preserve an anchored child's layoutAnchor in the
         // residual frame; the solve then rides the parent's drawn anchor
@@ -147,12 +139,12 @@ export class ResidualPlanner {
             d.mode = reduced
             return
         }
-        // §4.5: a moving residual continues its drive's time (the last painted
-        // frame, or the origin of a track no frame has drawn yet); one at
-        // rest starts from rest now
-        const origin: TimeOrigin = moving
-            ? d.origin
-            : (pendingRest ?? this.#config.clock.now())
+        // §4.5: a moving residual continues its track's time (the last painted
+        // frame, or the origin of a track no frame has drawn yet), one still
+        // at rest since it was planned keeps its origin, and one that came to
+        // rest starts now
+        const origin: TimeOrigin =
+            moving || resting ? began : this.#config.clock.now()
         leaveRun(this.#runs, p)
         d.kind = 'track'
         d.track = track

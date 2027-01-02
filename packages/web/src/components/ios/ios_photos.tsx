@@ -1,6 +1,6 @@
 'use client'
 
-import { ani } from '@freestylejs/ani-core'
+import { ani, defaultClock } from '@freestylejs/ani-core'
 import type { LayoutDriveHandle } from '@freestylejs/ani-layout'
 import { useAni } from '@freestylejs/ani-react'
 import { usePan, usePinch, useTap } from '@freestylejs/ani-react/gesture'
@@ -449,7 +449,7 @@ function Viewer({
             },
             zoomed: (on) => cropEl.current?.toggleAttribute('data-zoomed', on),
             get clock() {
-                return live.current.clock ?? ani.clock
+                return live.current.clock ?? defaultClock
             },
         })
         gesture.current = controller

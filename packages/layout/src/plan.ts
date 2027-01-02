@@ -2,7 +2,7 @@
  * Per flush: who animates, keep or retarget, `layoutId` handoff, crossfade
  * pairs and every snap reason. Pure: no DOM, no clock.
  */
-import type { Box } from './geometry'
+import { type Box, scalable } from './geometry'
 import type { KeepPath } from './measure'
 import type { LayoutAnchor, LayoutMode, Motion } from './motion'
 import {
@@ -107,6 +107,12 @@ export interface PlanNode {
     readonly parentPresented: Box | null
     /** The re-expression path of a running track (§5.7); `null` at rest. */
     readonly path: KeepPath | null
+    /**
+     * What is presented of it is not its own track's box carried to its A now
+     * (a scroll under a live ancestor scale, a pose timeline that outlived its
+     * parent's): the track cannot draw it on through another parent map.
+     */
+    readonly astray?: boolean
     readonly mode: LayoutMode
     readonly anchor: LayoutAnchor | null
     readonly motion: Motion
@@ -251,6 +257,18 @@ export interface Plan {
 /** Whether a node draws a movement of its own under this action (it counts against `maxNodes`). */
 export function moves({ kind }: Action): boolean {
     return kind === 'track' || kind === 'keep' || kind === 'follow'
+}
+
+/** Whether the movement of a node under this action changes its size. */
+function scales(action: Action, node: PlanNode | null | undefined): boolean {
+    if (action.kind === 'follow') return true
+    const track =
+        action.kind === 'track'
+            ? action.track
+            : action.kind === 'keep'
+              ? node?.track
+              : null
+    return !!track && (track.b[2] !== track.a[2] || track.b[3] !== track.a[3])
 }
 
 const NONE: Action = { kind: 'none' }
@@ -459,16 +477,24 @@ function targetMoved(node: PlanNode, parentAfter: Box | undefined): number {
  * matrices it was planned with: its new A equals its presented layout box
  * `L_k` (1), its size and offset targets are unchanged (2), and its options
  * are unchanged (3), each within `threshold`; and its re-expression is not a
- * retarget. Without a measurement of what was presented there is nothing to
- * retarget from, so the track is kept whatever moved (§4.4).
+ * retarget. One whose ancestor is re-planned goes on along its own track
+ * (H18-B), so that has to be what is presented. Without a measurement of what
+ * was presented there is nothing to retarget from, so the track is kept
+ * whatever moved (§4.4).
  */
 function keeps(
     node: PlanNode,
     parentAfter: Box | undefined,
-    threshold: number
+    threshold: number,
+    replannedAbove: boolean
 ): boolean {
     if (!node.measured || node.before === null) return true
-    if (node.optionsChanged || node.path === 'retarget' || !node.presented) {
+    if (
+        node.optionsChanged ||
+        node.path === 'retarget' ||
+        !node.presented ||
+        (replannedAbove && node.astray)
+    ) {
         return false
     }
     if (targetMoved(node, node.parentPlanned ?? parentAfter) >= threshold) {
@@ -704,6 +730,8 @@ export function plan(input: PlanInput): Plan {
             (node.lateRegistered && (node.parent < 0 || measured(node.parent)))
         if (
             lead.handoff === null ||
+            // one that was not displayed has no box to fly from
+            !scalable(lead.handoff, node.a) ||
             !eligible ||
             // out of an actively scrolling container: nothing is handed over
             node.scrollActive ||
@@ -752,6 +780,8 @@ export function plan(input: PlanInput): Plan {
     const unsupported: boolean[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
+    /** Drawn at another size than its own: by its track or, when nothing counters it, its parent's. */
+    const scaled: boolean[] = []
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
         const p = node ? node.parent : -1
@@ -765,6 +795,18 @@ export function plan(input: PlanInput): Plan {
             : NONE
         actions.push(action)
         animated.push(moves(action))
+        scaled.push(
+            unsupported[i]! ? p >= 0 && scaled[p]! : scales(action, node)
+        )
+    }
+
+    /** An ancestor of node `i` is re-planned in this flush. */
+    function replannedAbove(i: number): boolean {
+        for (let p = nodes[i]!.parent; p >= 0; p = nodes[p]?.parent ?? -1) {
+            const { kind } = actions[p]!
+            if (kind === 'track' || kind === 'follow') return true
+        }
+        return false
     }
 
     /** The action of node `i`; `rest` when it draws no movement of its own. */
@@ -796,7 +838,16 @@ export function plan(input: PlanInput): Plan {
         const movedFrom = (from: Box) =>
             moved(from, node.a, node, parentBefore, parentAfter)
         if (unsupported[i]) {
-            if (node.moving || (b && movedFrom(b) >= threshold)) {
+            // under a parent drawn scaled it is scaled with it: its map
+            // cannot be counter-projected (§5.5). One with no box shows nothing
+            if (
+                (parentIndex >= 0 &&
+                    scaled[parentIndex]! &&
+                    node.a.w > 0 &&
+                    node.a.h > 0) ||
+                node.moving ||
+                (b && movedFrom(b) >= threshold)
+            ) {
                 snapped.push({ index: i, reason: 'unsupported' })
             }
             return NONE
@@ -829,7 +880,7 @@ export function plan(input: PlanInput): Plan {
             node.moving &&
             node.track &&
             node.trackTarget &&
-            keeps(node, parentAfter, threshold)
+            keeps(node, parentAfter, threshold, replannedAbove(i))
         ) {
             own = KEEP
             // a kept track with no measured B cannot be shown to be outside

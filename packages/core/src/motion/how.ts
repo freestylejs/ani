@@ -1,8 +1,16 @@
 import type { DampingRegime } from '~/physics/regime'
-import { regimeOf } from '~/physics/regime'
+import {
+    QUERY,
+    QUERY_POSITION,
+    QUERY_SPEED,
+    QUERY_V0,
+    QUERY_X0,
+    regimeOf,
+} from '~/physics/regime'
 import { MAX_DURATION, MIN_DURATION } from '~/physics/spring'
 import { BezierTimingFunction } from '~/timing/bezier'
 import { DURATION, fail, report, shown } from './fault'
+import type { Tolerance } from './types'
 
 declare const __ANI_DEV__: boolean
 
@@ -26,7 +34,41 @@ export interface Transition {
     readonly type: 'spring' | 'curve'
     /** The seconds a step that moves this way takes up. */
     readonly duration: number
+    /**
+     * Where a motion this way from `from` to `to`, leaving at `velocity` a
+     * second (a spring's; a curve leaves at rest), is `t` seconds in: the
+     * same numbers a value computes, with nothing stored and nothing made.
+     * Past `endsAt`, a value reads `to`.
+     */
+    at(t: number, from: number, to: number, velocity?: number): number
+    /** Its speed a second at `t`. */
+    velocityAt(t: number, from: number, to: number, velocity?: number): number
+    /**
+     * When it ends: a curve after `duration`; a spring once it stays within
+     * `tolerance` (default 0.001 of place and of speed), as a value decides.
+     * `Infinity` for a spring that never does in 1e4 seconds.
+     */
+    endsAt(
+        from: number,
+        to: number,
+        velocity?: number,
+        tolerance?: Tolerance
+    ): number
 }
+
+/** A spring: `ani.spring`. `follow` takes one. */
+export interface SpringTransition extends Transition {
+    readonly type: 'spring'
+}
+
+declare const INSTANT_WAY: unique symbol
+/** `ani.instant`: no time at all. `follow` takes it to keep up with a hand. */
+export interface InstantTransition extends Transition {
+    readonly [INSTANT_WAY]: true
+}
+
+/** What `follow` moves by: a spring or `ani.instant`, never a curve. */
+export type FollowTransition = SpringTransition | InstantTransition
 
 /**
  * What a `Transition` is. Ways written alike are one object (`WAYS`), so
@@ -59,6 +101,49 @@ export class How {
         this.ease = ease
         this.css = css
         Object.freeze(this)
+    }
+
+    at(t: number, from: number, to: number, velocity = 0): number {
+        const { spring } = this
+        if (spring === null) {
+            if (t >= this.duration) return to
+            return (
+                from + (to - from) * this.ease!(t > 0 ? t / this.duration : 0)
+            )
+        }
+        if (t === Number.POSITIVE_INFINITY) return to
+        const x0 = from - to
+        return t > 0 ? to + spring.position(t, x0, velocity) : from
+    }
+
+    velocityAt(t: number, from: number, to: number, velocity = 0): number {
+        const { spring } = this
+        if (spring !== null)
+            return t > 0 ? spring.velocity(t, from - to, velocity) : velocity
+        const { duration } = this
+        if (t >= duration || duration === 0) return 0
+        // as a value measures a curve's speed
+        const a = Math.max(0, t - 1e-5)
+        const b = Math.min(duration, t + 1e-5)
+        const ease = this.ease!
+        return (
+            ((to - from) * (ease(b / duration) - ease(a / duration))) / (b - a)
+        )
+    }
+
+    endsAt(
+        from: number,
+        to: number,
+        velocity = 0,
+        tolerance?: Tolerance
+    ): number {
+        const { spring } = this
+        if (spring === null) return this.duration
+        QUERY[QUERY_X0] = from - to
+        QUERY[QUERY_V0] = velocity
+        QUERY[QUERY_POSITION] = tolerance?.position ?? 1e-3
+        QUERY[QUERY_SPEED] = tolerance?.speed ?? 1e-3
+        return spring.settleTime()
     }
 }
 
@@ -95,12 +180,12 @@ const DEFAULT_DURATION = 0.5
  */
 export function spring(
     options: { readonly duration?: number; readonly bounce?: number } = {}
-): Transition {
+): SpringTransition {
     const duration = options.duration ?? DEFAULT_DURATION
     const bounce = options.bounce ?? 0
     const key = `${duration},${bounce}`
     const known = WAYS.get(key)
-    if (known !== undefined) return known as unknown as Transition
+    if (known !== undefined) return known as unknown as SpringTransition
     if (!(bounce > -1 && bounce < 1))
         fail(
             'ANI_INVALID_NODE',
@@ -121,7 +206,7 @@ export function spring(
     return remember(
         key,
         new How(duration, regimeOf(duration, bounce), bounce, null, null)
-    ) as unknown as Transition
+    ) as unknown as SpringTransition
 }
 
 /**
@@ -225,6 +310,19 @@ export function curve(
 
 /** How a step moves when nothing says. */
 export const DEFAULT = /*@__PURE__*/ spring() as unknown as How
+/**
+ * No time at all: `follow` puts the value where it is told, as a hand moves
+ * it, and keeps the speed of the hand for what comes next.
+ */
+export const INSTANT = /*@__PURE__*/ new How(
+    0,
+    null,
+    'instant',
+    straight,
+    'linear'
+)
+/** `ani.instant`: the way `follow` keeps up with a hand exactly. */
+export const instant = INSTANT as unknown as InstantTransition
 /** Straight: how `scrub` follows a step that names no way of moving. */
 export const STRAIGHT = /*@__PURE__*/ new How(
     1,

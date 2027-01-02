@@ -7,8 +7,8 @@
 type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>
 type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never }[keyof T]
 type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never
-type StyleName = CssName | Prefixed<CssName>
-type CustomName = `--${string}`
+export type StyleName = CssName | Prefixed<CssName>
+export type CustomName = `--${string}`
 
 type Side = 'Top' | 'Right' | 'Bottom' | 'Left'
 type Flow = `${'Block' | 'Inline'}${'' | 'Start' | 'End'}`

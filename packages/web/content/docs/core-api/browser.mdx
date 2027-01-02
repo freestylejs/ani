@@ -23,7 +23,7 @@ A value that names no engine is given to the browser when a motion starts, where
 -   its clock runs on the page's own time: no `timeScale`, no `maxDeltaTime`, not paused, not turned by hand;
 -   the page's CSS has no `transition` of the same style on the element;
 -   it does not follow something: a value sent somewhere else again within 50 ms goes on by frames until it is left alone;
--   no more than 30 elements start in one frame. Starting an animation of the browser is work for the page, and more of them at once would hold up their own first frame, so all of them stay with the clock.
+-   the browser is given no more than 30 elements in one frame. Starting an animation of the browser is work for the page, and more of them at once would hold up their own first frame. Those that do not fit start with the clock and are given to the browser in the frames after, 30 a frame, from where they are. A list of more than 30 elements stays with the clock.
 
 Everything else is drawn by frames. The two hand over to each other from where the value is, at the speed it has: call `onUpdate`, `set`, `scrub` or slow the clock down on the way, and the clock has the motion from there.
 
@@ -74,6 +74,7 @@ Everything a [value](/en/docs/core-api/value) and a [timeline](/en/docs/core-api
 -   **It draws elements only.** `bind` throws for a target with no `animate`.
 -   **A clock of your own does not drive it.** The browser's time does, so a `timeScale` or a manual clock has no effect. The clock still says whether motion is reduced.
 -   **A `render` function is called ahead of time**, for the frames to come. Let it give the same styles for the same values. A style it gives only on the way, like a `clipPath`, starts from and ends at what your page's CSS gives the element.
+-   **A value that `follow` aims again and again is drawn frame by frame meanwhile**, as a hand that drags it with `set` is, since the browser cannot aim an animation that runs. It starts no animation a call: once the calls stop for 50 ms, the browser has what is left of the motion, from where it is, at the speed it has.
 -   **A value your code sets again and again is drawn frame by frame meanwhile.** That is a hand that drags it with `set`. What else moves of it goes on, and the browser has it all back as soon as the hand rests or lets go with `to`.
 
 When a motion ends, the last styles are written on the element and the animation is taken away. None stays behind.

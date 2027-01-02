@@ -1,9 +1,9 @@
 import { existingScopes, PresenceList } from '@freestylejs/ani-binding'
 import type { PresenceEntry } from '@freestylejs/ani-layout'
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { useIsoLayoutEffect } from '../../owned'
+import { useIsoInsertionEffect, useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
-import { childrenEntries } from './children'
+import { childrenEntries, keyGiven } from './children'
 import { PresenceValues } from './presence_values'
 
 export interface AnimatePresenceProps {
@@ -20,6 +20,25 @@ export interface AnimatePresenceProps {
 }
 
 /**
+ * Tells the list what the page is about to show. A component of its own, and
+ * the first child: its effect comes before those of the children, which report
+ * to the list, and only a commit runs it. An `AnimatePresence`'s own would
+ * come after theirs.
+ */
+function Shown({
+    list,
+    entries,
+}: {
+    list: PresenceList<ReactNode>
+    entries: readonly PresenceEntry<ReactNode>[]
+}): null {
+    useIsoInsertionEffect(() => {
+        list.entries = entries
+    }, [list, entries])
+    return null
+}
+
+/**
  * DOM-less presence boundary. It retains the last child for each key while it
  * exits; it never clones a child or creates a wrapper element.
  */
@@ -29,12 +48,14 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
         []
     )
     const onExitComplete = useRef(props.onExitComplete)
-    onExitComplete.current = props.onExitComplete
+    useIsoInsertionEffect(() => {
+        onExitComplete.current = props.onExitComplete
+    })
     const [list] = useState(
         () =>
-            new PresenceList<ReactNode>(setEntries, (key) =>
-                onExitComplete.current?.(String(key))
-            )
+            new PresenceList<ReactNode>(setEntries, (key, shown) => {
+                if (shown) onExitComplete.current?.(keyGiven(key))
+            })
     )
     const [values] = useState(() => new PresenceValues(list))
     // render: the before-boxes of the scopes its children live in (§4.1),
@@ -51,6 +72,7 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
         entries: nextEntries,
         visible,
         waiting,
+        enters,
     } = list.render(
         entries,
         childrenEntries(props.children),
@@ -73,12 +95,13 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
     const popLayout = props.mode === 'popLayout'
     return (
         <>
+            <Shown list={list} entries={nextEntries} />
             {visible.map((entry) => (
                 <PresenceContext.Provider
                     key={String(entry.key)}
                     value={values.take(
                         entry,
-                        list.enters(entry.key),
+                        enters.get(entry.key) ?? true,
                         popLayout,
                         props.custom
                     )}

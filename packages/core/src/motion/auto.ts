@@ -18,7 +18,10 @@ import type { Shape } from './shape'
  * The most elements the browser is given in one frame. An animation of the
  * browser costs the page some 0.17 ms to start, a tenth of that by the clock:
  * a hundred at once would take the whole frame they start in, and be seen
- * (`pnpm bench:engine`).
+ * (`pnpm bench:engine`). What does not fit starts with the clock, and is given
+ * to the browser in the frames after, as many a frame, from where it is: a
+ * motion the browser draws costs the page less in all, and a busy page does
+ * not hold it up.
  */
 export const CROWD = 30
 /** One sent again sooner than this after it was drawn, in ms, follows a hand: each of its ways lives a frame or two. */
@@ -36,27 +39,41 @@ type Lender = Clock & {
 /** What was given to the browser since the last frame, and how many elements that is. */
 const crowd = new Set<Core>()
 let crowded = 0
-/** It was too much: until the next frame the clock has everything. */
+/** It was too much: until the next frame what is sent starts with the clock. */
 let full = false
+/** What started with the clock for want of room, in the order it came: offered again at the next frame. */
+let later: Set<Core> | null = null
 
 function uncrowd(): void {
     crowd.clear()
     crowded = 0
     full = false
+    const waiting = later
+    later = null
+    // the first to wait are the first to go, as many as there is room for
+    if (waiting !== null) for (const core of waiting) core.offer()
 }
 
-/** Whether there is room for `count` more elements in this frame. When there is none, all of them stay together. */
+/** Whether there is room for `count` more elements in this frame. One with none waits for the next. */
 function joins(core: Core, count: number): boolean {
     if (crowd.has(core)) return true
-    if (crowd.size === 0) beforeFrame(uncrowd)
-    crowd.add(core)
-    crowded += count
-    if (crowded <= CROWD) return true
+    if (crowd.size === 0 && later === null) beforeFrame(uncrowd)
+    if (crowded + count <= CROWD) {
+        crowd.add(core)
+        crowded += count
+        return true
+    }
     full = true
-    const others = [...crowd]
-    crowd.clear()
-    for (const one of others) if (one !== core) one.reclaim()
+    wait(core)
     return false
+}
+
+function wait(core: Core): void {
+    if (later === null) {
+        later = new Set()
+        if (crowd.size === 0) beforeFrame(uncrowd)
+    }
+    later.add(core)
 }
 
 /** Whether the browser's time is there, and has what it takes to be given a motion. */
@@ -81,9 +98,13 @@ function isElement(target: unknown): boolean {
 function lightOf(shape: Shape): readonly boolean[] {
     if (shape.light !== null) return shape.light
     const light = new Array<boolean>(shape.count).fill(false)
-    for (const { name, parts } of shape.declarations)
-        if (ACCELERATED.test(name))
-            for (const { lane } of parts) light[lane] = true
+    const heavy = new Array<boolean>(shape.count).fill(false)
+    // one number written into two styles is the browser's only where both are
+    for (const { name, parts } of shape.declarations) {
+        const fast = ACCELERATED.test(name)
+        for (const { lane } of parts) (fast ? light : heavy)[lane] = true
+    }
+    for (let i = 0; i < light.length; i++) if (heavy[i]) light[i] = false
     return (shape.light = light)
 }
 
@@ -91,13 +112,17 @@ function lightOf(shape: Shape): readonly boolean[] {
 function elementsOf({ items }: Core): number {
     if (items.length > CROWD) return 0
     let count = 0
-    for (const { moving, painters, lanes, shape } of items) {
+    for (const { moving, painter: first, lanes, shape } of items) {
         if (moving === 0) continue
-        const light = lightOf(shape)
-        for (const lane of lanes) if (lane.moving && !light[lane.slot]) return 0
-        for (const { render, target } of painters)
+        for (let painter = first; painter !== null; painter = painter.next) {
+            const { render, target, look } = painter
             if (render !== null || !isElement(target)) return 0
-        count += painters.length
+            // a style written with ani.style is a definition: the browser takes it as it does a key's
+            const light = lightOf(look ?? shape)
+            for (const lane of lanes)
+                if (lane.moving && !light[lane.slot]) return 0
+            count++
+        }
     }
     return count <= CROWD ? count : 0
 }
@@ -113,6 +138,12 @@ function isCalm(core: Core): boolean {
 
 const NONE = /^(?:0s,\s*)*0s$/
 
+/** The styles a shape writes, as the page names them. */
+const namesOf = ({ declarations }: Shape): string[] =>
+    declarations.map(({ name }) =>
+        name === 'backdropFilter' ? 'backdrop-filter' : name
+    )
+
 /** Whether the page's own styles move one of `names` too: they would play again what the browser leaves behind. */
 function hasTransition(element: Element, names: readonly string[]): boolean {
     const { transitionDuration, transitionDelay, transitionProperty } =
@@ -127,20 +158,31 @@ function hasTransition(element: Element, names: readonly string[]): boolean {
 
 class AutoStage extends BrowserStage {
     protected override readonly worn = true
+    // one sent somewhere again and again goes to the clock (`isCalm`)
+    protected override readonly rushed = false
 
     /** Read before anything of this frame is written. */
     override fits(): boolean {
-        for (const { changed, moving, painters, shape } of this.core.items) {
+        for (const { changed, moving, painter: first, shape } of this.core
+            .items) {
             if (!changed || moving === 0) continue
-            const names = shape.declarations.map(({ name }) =>
-                name === 'backdropFilter' ? 'backdrop-filter' : name
-            )
-            for (const { target } of painters)
-                if (hasTransition(target as unknown as Element, names)) {
+            for (
+                let painter = first;
+                painter !== null;
+                painter = painter.next
+            ) {
+                const { target, look } = painter
+                if (
+                    hasTransition(
+                        target as unknown as Element,
+                        namesOf(look ?? shape)
+                    )
+                ) {
                     // it is not asked again: its page is written so
                     this.core.pinned = true
                     return false
                 }
+            }
         }
         return true
     }
@@ -152,22 +194,23 @@ class AutoStage extends BrowserStage {
 }
 
 const chooser: Chooser = {
-    takes(core, sent) {
-        if (
-            full ||
-            core.pinned ||
-            core.listeners.length > 0 ||
-            core.read !== undefined
-        )
+    takes(core, sent, again = false, still = false) {
+        if (full && (sent || again)) {
+            if (elementsOf(core) > 0) wait(core)
+            return false
+        }
+        if (core.pinned || core.listeners.length > 0 || core.read !== undefined)
             return false
         const clock = core.clock as Partial<Lender>
         if (clock.onDocumentTimeline !== true || clock.lend === undefined)
             return false
-        // one that follows a hand is asked again and again: this first
-        if (sent && !isCalm(core)) return false
+        // after the clock: on a clock the browser cannot take, this walk is never paid
+        if (core.chasing) return false
+        // one that follows a hand is asked again and again: this first. One held and let go goes nowhere new
+        if (sent && !still && !isCalm(core)) return false
         if (!hasBrowser()) return false
         const count = elementsOf(core)
-        return count > 0 && (!sent || joins(core, count))
+        return count > 0 && ((!sent && !again) || joins(core, count))
     },
     stage(core): Stage {
         return new AutoStage(core)

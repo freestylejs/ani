@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { AniError } from '../error'
-import { color, colorIn, length, record, template } from './index'
+import { colorIn, lengthIn, record, template } from './index'
+
+const color = colorIn('oklab')
 
 function mismatchCode(run: () => unknown): string | undefined {
     try {
@@ -34,7 +36,7 @@ describe('values codecs', () => {
     })
 
     it('rejects a wrong-sized vector', () => {
-        expect(mismatchCode(() => length('px').decode([1, 2]))).toBe(
+        expect(mismatchCode(() => lengthIn('px').decode([1, 2]))).toBe(
             'ANI_CODEC_MISMATCH'
         )
         expect(mismatchCode(() => template`a(${'px'})`.decode([1, 2]))).toBe(
@@ -62,7 +64,7 @@ describe('values codecs', () => {
         expect(matrix.encode('scale(1.5, 2)')).toEqual([1.5, 2])
         expect(matrix.decode([1.5, 2])).toBe('scale(1.5, 2)')
 
-        const style = record({ w: length('px'), t: matrix })
+        const style = record({ w: lengthIn('px'), t: matrix })
         expect(style.size).toBe(3)
         expect(style.decode([4, 1, 2])).toEqual({
             w: '4px',

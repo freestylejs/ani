@@ -1,4 +1,4 @@
-import { originVelocity } from '../../../drawn_velocity'
+import { isStill, originVelocity } from '../../../drawn_velocity'
 import type { Box } from '../../../geometry'
 import { HOLD_SIZE_TOL, type TimeOrigin } from '../../../held_size'
 import type { PlanNode } from '../../../plan'
@@ -46,8 +46,14 @@ export function refreshHolds(
         readonly topology: Pick<FlushEntry['topology'], 'list' | 'index'>
         readonly scratch: Pick<FlushEntry['scratch'], 'geometry'>
     },
-    read: Pick<FlushReadState, 'anyHold' | 'unowned' | 'velocity'> & {
-        readonly nodes: readonly (Pick<PlanNode, 'optionsChanged'> | null)[]
+    read: Pick<
+        FlushReadState,
+        'anyHold' | 'unowned' | 'velocity' | 'frozen'
+    > & {
+        readonly nodes: readonly (Pick<
+            PlanNode,
+            'presented' | 'optionsChanged'
+        > | null)[]
     },
     decision: Pick<FlushDecision, 'snapped'>,
     ports: RefreshHoldsPorts
@@ -80,17 +86,35 @@ function refreshLive(
         for (const p of list) {
             const { hold } = p
             if (!isLiveHold(hold)) continue
-            hold.shiftX = 0
-            hold.shiftY = 0
+            const i = index.get(p)!
+            const g = geometry[i]
             // H18-C/F: the flush's A read is the support proof and the
             // current layout offset. The next held read must not treat
             // this already-adopted move as a new layout move (which would
             // re-apply its delta and read an offset pair + style again).
-            rebaseLayout(hold, heldReads.readLayoutOffset(p.element))
+            const relaid = rebaseLayout(
+                hold,
+                heldReads.readLayoutOffset(p.element)
+            )
+            const camera = cameraSince(
+                hold,
+                read.frozen.get(p)?.geometry ?? null,
+                read.nodes[i]?.presented ?? null,
+                g ?? null,
+                entry.fresh?.rects.get(p) ?? null,
+                relaid
+            )
+            hold.shiftX = 0
+            hold.shiftY = 0
+            const { paintedBox: painted } = hold
+            if (painted)
+                hold.paintedBox = {
+                    ...painted,
+                    x: painted.x + camera.x,
+                    y: painted.y + camera.y,
+                }
             const riders = [...hold.rides]
             hold.rides.clear()
-            const i = index.get(p)!
-            const g = geometry[i]
             if (!g || read.unowned[i] || g.unsupported) {
                 // the node follows the failed support check's rule; its
                 // diagnostic comes from the plan's snapped list, once
@@ -133,6 +157,7 @@ function refreshLive(
                 hold,
                 g,
                 planNode,
+                camera,
                 entry,
                 read,
                 reducedNow,
@@ -142,6 +167,55 @@ function refreshLive(
                 diagnostics
             )
         }
+}
+
+/** The corner of a box's own layout box: a size change in place leaves it. */
+const cornerOf = (b: Box, { fx, fy, authored }: Geometry) => ({
+    x: b.x + fx * b.w - (fx * b.w) / authored.sx,
+    y: b.y + fy * b.h - (fy * b.h) / authored.sy,
+})
+
+const originIn = (b: Box, { fx, fy }: Geometry) => ({
+    x: b.x + fx * b.w,
+    y: b.y + fy * b.h,
+})
+
+/**
+ * How far the view space the frame was planned in had moved when the capture
+ * was read: what the element's rect moved by under the pose the frame wrote, or
+ * A there (`was`) to the box presented at capture where its size changed too.
+ * An offset change that the commit did not make is a re-layout no capture saw,
+ * and not camera motion: then, and without a capture, the last held read
+ * stands. So it does for a held node: its point is fixed on the screen, and the
+ * camera carries no box of it.
+ */
+function cameraSince(
+    hold: DriveHold,
+    was: Geometry | null,
+    presented: Box | null,
+    now: Geometry | null,
+    captured: Box | null,
+    [dx, dy]: readonly [number, number]
+): { readonly x: number; readonly y: number } {
+    const { lastDrawn: last } = hold
+    if (hold.state !== 'held' && was && presented && now) {
+        const at = cornerOf(presented, now)
+        const to = cornerOf(now.a, now)
+        if (
+            (dx === 0 && dy === 0) ||
+            (Math.abs(to.x - at.x - dx) <= 1 && Math.abs(to.y - at.y - dy) <= 1)
+        ) {
+            const seen =
+                captured &&
+                last &&
+                Math.abs(captured.w - last.w) <= HOLD_SIZE_TOL &&
+                Math.abs(captured.h - last.h) <= HOLD_SIZE_TOL
+            const from = seen ? originIn(last, now) : cornerOf(was.a, was)
+            const moved = seen ? originIn(captured, now) : at
+            return { x: moved.x - from.x, y: moved.y - from.y }
+        }
+    }
+    return { x: hold.shiftX, y: hold.shiftY }
 }
 
 function adoptSize(
@@ -228,11 +302,12 @@ function retargetLanding(
     p: Participant,
     hold: DriveHold,
     g: Geometry,
-    planNode: Pick<PlanNode, 'optionsChanged'>,
+    planNode: Pick<PlanNode, 'presented' | 'optionsChanged'>,
+    camera: { readonly x: number; readonly y: number },
     entry: Pick<FlushEntry, 'fresh'>,
     read: Pick<FlushReadState, 'velocity'>,
     reducedNow: HoldConfig['reducedMode'],
-    config: Pick<HoldConfig, 'motionOf'>,
+    config: Pick<HoldConfig, 'clock' | 'motionOf'>,
     riders: readonly Participant[],
     stepper: RefreshHoldsPorts['stepper'],
     diagnostics: HoldDiagnostics
@@ -240,14 +315,56 @@ function retargetLanding(
     const { a, fx, fy } = g
     const { releaseTrack: old, releaseTarget: target, size } = hold
     if (hold.state === 'held' || !old) return
-    const moved =
-        !target ||
+    /** How far A's origin is from a box's. */
+    const from = (box: Box) => ({
+        x: a.x + fx * a.w - (box.x + fx * box.w),
+        y: a.y + fy * a.h - (box.y + fy * box.h),
+    })
+    // §5.7: the landing's home moved when A left the box last presented, not
+    // when a scroll carried both. A landing no frame has drawn has presented
+    // nothing: its home is the one it was planned for, moved by the camera
+    // its release had read (`camera`)
+    const home = hold.releaseDrawn
+        ? (planNode.presented ?? target)
+        : target && {
+              ...target,
+              x: target.x + camera.x,
+              y: target.y + camera.y,
+          }
+    const step = home && from(home)
+    const carry = target ? from(target) : { x: 0, y: 0 }
+    // ...and its path is kept only where the camera alone carried A since, and
+    // where the user saw what the path drew: an uncaptured change of an
+    // ancestor moves both elsewhere, and the landing goes on from there
+    const seen = hold.releaseDrawn ? entry.fresh?.rects.get(p) : null
+    const { paintedBox: painted } = hold
+    const astray =
+        !!seen &&
+        !!painted &&
         Math.max(
-            Math.abs(a.x + fx * a.w - (target.x + fx * target.w)),
-            Math.abs(a.y + fy * a.h - (target.y + fy * target.h))
-        ) >= HOLD_ORIGIN_TOL
-    if (!moved && !planNode.optionsChanged && hold.releaseMode === reducedNow)
+            Math.abs(seen.x + fx * seen.w - painted.x - fx * painted.w),
+            Math.abs(seen.y + fy * seen.h - painted.y - fy * painted.h)
+        ) > HOLD_SIZE_TOL
+    if (
+        step &&
+        Math.max(Math.abs(step.x), Math.abs(step.y)) < HOLD_ORIGIN_TOL &&
+        Math.max(Math.abs(carry.x - camera.x), Math.abs(carry.y - camera.y)) <
+            HOLD_ORIGIN_TOL &&
+        !astray &&
+        !planNode.optionsChanged &&
+        hold.releaseMode === reducedNow
+    ) {
+        // the same landing, in this flush's view space
+        if (Math.max(Math.abs(carry.x), Math.abs(carry.y)) >= HOLD_ORIGIN_TOL) {
+            hold.releaseTrack = translated(old, carry.x, carry.y)
+            hold.releaseTarget = a
+            if (p.drive) {
+                p.drive.track = hold.releaseTrack
+                p.drive.target = a
+            }
+        }
         return
+    }
     // §5.10: a later flush retargeted the landing
     hold.outcome.settle('interrupted')
     // a landing no frame has drawn re-plans from its own start box and
@@ -256,8 +373,8 @@ function retargetLanding(
     const start = hold.releaseDrawn ? null : trackOrigin(old, 0)
     const b: Box | null | undefined = start
         ? {
-              x: start.x - old.fx * size.w,
-              y: start.y - old.fy * size.h,
+              x: start.x + camera.x - old.fx * size.w,
+              y: start.y + camera.y - old.fy * size.h,
               w: size.w,
               h: size.h,
           }
@@ -273,16 +390,22 @@ function retargetLanding(
     const d = p.drive
     let track: Track
     if (b && v) {
+        // §4.5: a landing that stands still (its origin is at A while its
+        // descendants still move) starts from rest now, as its size does
+        const ov = originVelocity(v, fx, fy)
+        const rests = start ? !old.moving : isStill({ ...ov, w: 0, h: 0 })
         const motion = config.motionOf(p, reducedNow)
         const refusal: TrackRefusalDetail = { settle: null }
         const next = createTrack(
             b,
             a,
-            v,
+            rests ? null : v,
             fx,
             fy,
             true,
-            Math.hypot(v.x, v.y) > 1e-9 ? { ...motion, delay: 0 } : motion,
+            !rests && Math.hypot(v.x, v.y) > 1e-9
+                ? { ...motion, delay: 0 }
+                : motion,
             null,
             refusal
         )
@@ -297,14 +420,15 @@ function retargetLanding(
             return
         }
         track = next
-        // the landing keeps its time origin (§4.5)
+        // a moving landing, or one no frame has drawn, keeps its time origin
+        if (rests && !start) hold.releaseOrigin = config.clock.now()
         hold.releaseElapsed = 0
         if (d) {
             d.elapsed = 0
             d.origin = hold.releaseOrigin
         }
     } else {
-        track = translated(old, a.x - (target ?? a).x, a.y - (target ?? a).y)
+        track = translated(old, carry.x, carry.y)
     }
     hold.releaseTrack = track
     hold.releaseTarget = a
@@ -322,6 +446,12 @@ export interface HoldDisplacement {
         readonly y: number
     }
     readonly dh: { readonly x: number; readonly y: number }
+    /**
+     * Whether the held node's own A origin moved in this flush (its size or
+     * place did): `h` is measured from it, so a residual kept as it was would
+     * carry its rider by that much.
+     */
+    readonly shifted: boolean
 }
 
 export function sampleDisplacements(
@@ -369,7 +499,15 @@ function displacementsOf(
             hold.state === 'held'
                 ? { x: hold.hx - originX, y: hold.hy - originY }
                 : measured
-        holdDisplacements.set(hold, { presented: measured, dh })
+        holdDisplacements.set(hold, {
+            presented: measured,
+            dh,
+            shifted:
+                Math.max(
+                    Math.abs(measured.x - hold.lastHX),
+                    Math.abs(measured.y - hold.lastHY)
+                ) >= HOLD_ORIGIN_TOL,
+        })
         hold.lastHX = display.x
         hold.lastHY = display.y
     }

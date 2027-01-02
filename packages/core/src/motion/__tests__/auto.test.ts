@@ -1,6 +1,7 @@
 /** Who draws a value that names no engine: the browser what it moves by itself, the clock everything else. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createClock, resetDefaultClock } from '~/loop'
+import { defaultClock } from '../../loop'
 import { ani } from '..'
 import { CROWD } from '../auto'
 import {
@@ -49,7 +50,7 @@ function page() {
 }
 
 /** Whether the clock draws anything. */
-const clocked = () => ani.clock.size > 0
+const clocked = () => defaultClock.size > 0
 
 const soft = springOf({ duration: 0.4, bounce: 0.2 })
 const x = (element: Box) => drawn(element, 'transform')[0]!
@@ -173,7 +174,7 @@ describe('a value that names no engine', () => {
             return part()
         })
         drawnByClock('a clock that is slowed', () => {
-            ani.clock.timeScale = 0.5
+            defaultClock.timeScale = 0.5
             const e = part()
             const value = ani.value({ translateX: 0 })
             value.bind(e)
@@ -242,8 +243,8 @@ describe('a value that names no engine', () => {
         const h = page()
         const cases: [string, (value: any, element: Box) => void][] = [
             ['onUpdate', (value) => value.onUpdate(() => undefined)],
-            ['timeScale', () => (ani.clock.timeScale = 2)],
-            ['maxDeltaTime', () => ani.clock.configure({ maxDeltaTime: 1 })],
+            ['timeScale', () => (defaultClock.timeScale = 2)],
+            ['maxDeltaTime', () => defaultClock.configure({ maxDeltaTime: 1 })],
             ['set', (value) => value.set({ opacity: 0.5 })],
             ['bind', (value) => value.bind(part({ animate: undefined }))],
             ['scrub', (value) => value.scrub({ opacity: 0 }, () => 0.5)],
@@ -257,7 +258,7 @@ describe('a value that names no engine', () => {
         ]
         for (const [name, ask] of cases) {
             resetDefaultClock()
-            ani.clock.configure({ maxDeltaTime: Infinity })
+            defaultClock.configure({ maxDeltaTime: Infinity })
             const element = part()
             const value = ani.value({ translateX: 0, opacity: 1 })
             value.bind(element)
@@ -286,12 +287,12 @@ describe('a value that names no engine', () => {
         value.bind(element)
         const run = value.to({ translateX: 100 }, line(1))
         h.run(300)
-        ani.clock.pause()
+        defaultClock.pause()
         const held = x(element)
         near(held, 30, 1.5)
         h.run(300)
         is([x(element), run.status], [held, 'PLAYING'])
-        ani.clock.resume()
+        defaultClock.resume()
         h.run(300)
         near(x(element), held + 30, 2)
         // let go of, like all it runs
@@ -300,7 +301,7 @@ describe('a value that names no engine', () => {
         second.bind(other)
         second.to({ translateX: 100 }, line(1))
         h.run(300)
-        ani.clock.dispose()
+        defaultClock.dispose()
         const left = x(other)
         h.run(300)
         is([live(other), x(other)], [0, left])
@@ -361,6 +362,48 @@ describe('a value that names no engine', () => {
         is([x(element), element.runs.length], [0, made])
     })
 
+    it('stays with the browser however soon it is played after it was held', () => {
+        const h = page()
+        const element = part()
+        const value = ani.value({ translateX: 0, opacity: 0 })
+        value.bind(element)
+        const loop = value.to(
+            ani.loop(
+                ani.sequence([
+                    ani.to({ translateX: 60 }, line(0.2)),
+                    ani.to({ translateX: 0 }, line(0.2)),
+                ])
+            )
+        )
+        h.run(100)
+        // another motion goes on while this one is held
+        value.to({ opacity: 1 }, line(1))
+        for (let i = 0; i < 4; i++) {
+            h.run(70)
+            loop.pause()
+            is([live(element), clocked()], [1, false])
+            h.run(20)
+            loop.play()
+            // one for each of the two
+            is([live(element), clocked()], [2, false])
+        }
+        // nothing else moves: it is the browser's again too
+        h.run(1000)
+        loop.pause()
+        is([live(element), clocked()], [0, false])
+        h.run(10)
+        loop.play()
+        expect(live(element)).toBeGreaterThan(0)
+        is(clocked(), false)
+        // a time it is put at again and again is one that follows a hand
+        for (let i = 0; i < 5; i++) {
+            h.run(10)
+            loop.seek(0.3 - i * 0.02)
+        }
+        is([live(element), clocked()], [0, true])
+        value.dispose()
+    })
+
     it('has a loop go on with no frame of the clock', () => {
         const h = page()
         const element = part()
@@ -381,7 +424,7 @@ describe('a value that names no engine', () => {
         is([live(element), clocked()], [0, false])
     })
 
-    it('gives the browser no more than it starts in time, and keeps together what starts together', () => {
+    it('gives the browser no more than it starts in time, and the rest in the frames after', () => {
         const h = page()
         const start = (count: number) =>
             Array.from({ length: count }, () => {
@@ -396,12 +439,20 @@ describe('a value that names no engine', () => {
         is(clocked(), false)
         h.run(10)
         const many = start(CROWD + 50)
-        expect(many.every((element) => live(element) === 0)).toBe(true)
-        is(ani.clock.size, CROWD + 50)
+        // the first that fit are the browser's, the others start with the clock
+        is(defaultClock.size, 50)
+        const asked = () => many.filter((element) => element.runs.length > 0)
+        h.frame()
+        expect(asked().length).toBeLessThanOrEqual(2 * CROWD)
+        // and are given to it in the frames after, as many a frame, from where they are
+        h.run(20)
+        is(many.filter((element) => live(element) === 1).length, CROWD + 50)
+        is(clocked(), false)
         h.run(100)
-        near(x(many[0]!), 10, 1)
-        near(x(many[CROWD + 49]!), x(many[0]!), 1e-9)
-        // the next frame has room again
+        near(x(many[0]!), 12, 1.5)
+        near(x(many[CROWD + 49]!), x(many[0]!), 1.5)
+        // a frame with room takes one at once
+        h.run(20)
         const next = start(1)
         is(live(next[0]!), 1)
 

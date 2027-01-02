@@ -1,4 +1,4 @@
-import type { Animatable, AnimationClockInterface } from '@freestylejs/ani-core'
+import type { Animatable, ClockLike } from '@freestylejs/ani-core'
 import { DEV } from './env'
 import { invalidOptions } from './motion'
 
@@ -29,12 +29,12 @@ export function resolveMaxExit(
  * clock's lag rule), and is driven by a manual clock's frames. No wall timer.
  */
 export class ExitWatchdog implements Animatable {
-    readonly #clock: AnimationClockInterface
+    readonly #clock: ClockLike
     #elapsed = 0
     #limit = Infinity
     #onExpire: (() => void) | null = null
 
-    constructor(clock: AnimationClockInterface) {
+    constructor(clock: ClockLike) {
         this.#clock = clock
     }
 

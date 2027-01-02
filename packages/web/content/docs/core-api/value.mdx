@@ -143,7 +143,7 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 | `engine` | `Engine` | chosen for each motion | `ani.browser` lets [the browser draw](/en/docs/core-api/browser), `ani.frames` every frame of the clock. |
 | `reducedMotion` | `'jump' \| 'ignore' \| { maxDuration }` | `'jump'` | What a motion does while the user [prefers reduced motion](/en/docs/guides/reduced-motion). |
 | `tolerance` | `{ position?, speed? }`, or one a key | `0.001` each | When a spring counts as settled, in the key's units. |
-| `clock` | `Clock` | `ani.clock` | What moves time on. See [clock](/en/docs/core-api/clock). |
+| `clock` | `Clock` | `defaultClock` | What moves time on. See [clock](/en/docs/core-api/clock). |
 
 `initial` fixes the keys. Each is a number, an array of numbers (which needs a function to draw it), `ani.color(...)` or `ani.length(...)`.
 
@@ -151,18 +151,40 @@ A frame draws after everything on the [clock](/en/docs/core-api/clock) is worked
 
 | Member | Description |
 | :--- | :--- |
-| `to(goal, how?)` | Goes there. The same as `timeline(goal, how).play()`. |
+| `to(goal, how?)` | Goes there, as `timeline(goal, how).play()` does, except that the same goal again while it goes there gives the timeline that already plays it. |
 | `timeline(motion, how?)` | The same motion as a [timeline](/en/docs/core-api/timeline) that does not play yet. |
 | `scrub(motion, progress)` | [Follows an input](/en/docs/core-api/timeline#follow-an-input) from 0 to 1 in place of the clock. Not there with `ani.browser`. |
 | `set(values)` | Is there, at once and at rest. |
+| `follow(goal, how?)` | [Goes after a goal](/en/docs/core-api/follow) that is told again and again, aimed anew in place. Makes no timeline. `how` is a spring or `ani.instant`. |
 | `stop()` | Everything stays where it is. |
 | `value`, `velocity` | The numbers now, and their speeds per second. |
 | `target` | Where each key ends up. |
+| `get(key)` | One key that is one number, now. Makes no object. |
+| `readInto(buffer, offset?, 'value' \| 'velocity'?)`, `layout` | Every number into a typed array or an array, as `layout` says, colors in sRGB 0..1. Returns the offset after. See [Outside the page](/en/docs/core-api/engine). |
 | `status` | `'PLAYING'` while anything moves, otherwise `'IDLE'`. |
-| `bind(element, render?)` | Draws an element. Returns what undoes it. `render` is needed where a key is no style. |
+| `settled()` | A promise that resolves once nothing moves the value, at once when nothing does. Until then every call gives the same promise. See [Waiting for rest](#waiting-for-rest). |
+| `bind(element, render?)` | Draws an element. Returns what undoes it. `render` is a function, or [`ani.style`](/en/docs/core-api/style), and is needed where a key is no style. |
 | `redraw()` | Draws once more. |
-| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. |
+| `onUpdate(listener)` | Calls it with `{ value, status }` on every frame that moves, and at once on `to`, `set` and `stop`. Returns what undoes it. `value` is made when it is read: read it during the call. The frame is not a plain object: a spread, `structuredClone` or `postMessage` of it is empty, so copy or send `frame.value`. `JSON.stringify(frame)` works. |
 | `dispose()`, `disposed` | Stops for good and lets go of elements and listeners. |
+
+### Waiting for rest
+
+`settled()` resolves once nothing moves the value any more: no timeline, no `follow`, no spring still on its way. It resolves at once when the value is at rest. It never rejects. A value that is sent somewhere again before it rests is waited for until that motion ends too.
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const sheet = ani.value({ translateY: 400 });
+sheet.to({ translateY: 0 });
+
+// the same promise, however many times it is asked for
+await sheet.settled();
+console.log(sheet.value.translateY); // 0
+sheet.dispose();
+```
+
+`await value.to(goal).finished` waits for one timeline, and tells how it ended. `settled()` waits for the value, whatever moves it.
 
 ### Errors and lifetime
 

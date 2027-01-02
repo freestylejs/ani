@@ -31,7 +31,7 @@ interface ReleasePorts {
         | 'readLayoutOffset'
         | 'heldRectSupported'
         | 'adoptPresented'
-        | 'heldCameraShift'
+        | 'readCamera'
     >
     readonly capture: { readonly current: object | null }
     readonly runs: Pick<
@@ -65,7 +65,7 @@ export class DriveRelease {
         velocity: LayoutDriveVector,
         reason: 'released' | 'cancelled'
     ): void {
-        const { heldReads, config, diagnostics, stepper } = this.#ports
+        const { heldReads, config, diagnostics } = this.#ports
         const p = hold.owner
         const d = p.drive
         let g = p.geometry
@@ -77,12 +77,14 @@ export class DriveRelease {
         // current A and a final support check (outside a frame, so no write
         // precedes it)
         let presented: Box | null = null
-        const was = { fx: g.fx, fy: g.fy }
         if (p.element.isConnected) {
             const rect = viewRect(p.element)
             this.#ports.stats.rects += 1
             presented = rect
             const last = hold.lastDrawn
+            // a key restore since the last frame is not camera motion (§4.7)
+            const rebase = hold.keyRebase
+            hold.keyRebase = false
             // the element's own re-layout (its integer offset, its size) is
             // not camera motion, so the offsets are read when the rect moved
             let dx = 0
@@ -108,11 +110,11 @@ export class DriveRelease {
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
             )
-            if (
+            const adopts =
                 sizeMoved ||
                 layoutMoved ||
                 (!hold.size.track && layoutDelta > 0.01)
-            ) {
+            if (adopts) {
                 const measured = heldReads.heldRectSupported(p, rect)
                 if (measured === null) {
                     dropHold(hold, 'unsupported')
@@ -126,26 +128,15 @@ export class DriveRelease {
                         element: p.element,
                         reason: 'unsupported',
                     })
-                    stepper.finishHold(hold, 'invalidated')
+                    this.#finish(hold, 'invalidated')
                     return
                 }
                 // H13-02R: release/landing target from the take read
-                g = heldReads.adoptPresented(p, hold, rect, measured)
-            }
-            if (last) {
-                // camera motion since the last write
-                const shift = heldReads.heldCameraShift(
-                    p,
-                    rect,
-                    last,
+                g = heldReads.adoptPresented(p, hold, rect, measured, rebase, [
                     dx,
                     dy,
-                    was,
-                    g
-                )
-                hold.shiftX = shift.x
-                hold.shiftY = shift.y
-            }
+                ])
+            } else heldReads.readCamera(p, hold, rect, rebase, dx, dy, g, g)
         }
         hold.state = reason
         const reduced = config.reducedMode
@@ -155,23 +146,25 @@ export class DriveRelease {
         // continuation starts in step with it.
         const origin: TimeOrigin = hold.painted ? null : config.clock.now()
         // H18-E, §4.5: the release starts at the presented origin of the last
-        // painted frame, moved by the camera since, not at the last finger
-        // target H and not at a pose written since without a frame (a flush,
-        // a resize in place in this task): neither was ever on screen. `H` is
-        // only the fallback when the element could not be read.
+        // painted frame, not at the last finger target H and not at a pose
+        // written since without a frame (a flush, a resize in place in this
+        // task): neither was ever on screen. Its box and A are in the view
+        // space the frame was planned in, so the camera since carries the
+        // whole landing and enters none of its boxes. `H` is a point of the
+        // screen, and only the fallback when the element could not be read.
         const painted = presented ? hold.paintedBox : null
         const originX = painted
-            ? painted.x + g.fx * painted.w + hold.shiftX
+            ? painted.x + g.fx * painted.w
             : hold.hx - hold.shiftX
         const originY = painted
-            ? painted.y + g.fy * painted.h + hold.shiftY
+            ? painted.y + g.fy * painted.h
             : hold.hy - hold.shiftY
         /** Lands at A with no motion; the size snaps too. */
         const land = () => {
             hold.size.settleAt(target.w, target.h)
             hold.releaseTrack = null
             hold.releaseTarget = target
-            stepper.finishHold(hold, 'ended')
+            this.#finish(hold, 'ended')
         }
         if (reduced === 'jump') {
             land()
@@ -267,33 +260,48 @@ export class DriveRelease {
         this.#startLanding(track)
     }
 
-    #startLanding(track: Track): void {
-        if (
-            trackEnded(track, 0) &&
-            !this.#ports.runs.deferring &&
-            !this.#ports.config.clock.inFrame
-        ) {
-            // An explicit jump needs no clock time. Re-solve the scene so
-            // live ancestors and descendant residuals keep their projection;
-            // finishing the entire hold here would incorrectly erase them.
-            this.#ports.runs.defer()
-            try {
-                const running = this.#ports.transaction.frameBoundary(
-                    () => {
-                        const active = this.#ports.stepper.step(null)
-                        this.#ports.writes.commit()
-                        return active
-                    },
-                    false,
-                    null
-                )
-                if (running) this.#ports.realizer.start()
-                else this.#ports.realizer.stop()
-            } finally {
-                if (this.#ports.runs.undefer()) this.#ports.runs.flushDeferred()
-            }
-        } else {
-            this.#ports.realizer.start()
+    /**
+     * Ends a hold in this task. Under an ancestor that still animates its
+     * nodes go on in the frame, at rest: they are drawn there now, and not
+     * where a flush drew the pointer. A take in this task would read that.
+     */
+    #finish(hold: DriveHold, result: 'ended' | 'invalidated'): void {
+        this.#ports.stepper.finishHold(hold, result)
+        if (hold.owner.drive && this.#outside) this.#drawNow()
+    }
+
+    /** Whether no flush or frame is on its way, which would draw it itself. */
+    get #outside(): boolean {
+        const { runs, config } = this.#ports
+        return !runs.deferring && !config.clock.inFrame
+    }
+
+    /** Solves the scene as it stands in this task, and writes it. */
+    #drawNow(): void {
+        const { runs, transaction, stepper, writes, realizer } = this.#ports
+        runs.defer()
+        try {
+            const running = transaction.frameBoundary(
+                () => {
+                    const active = stepper.step(null)
+                    writes.commit()
+                    return active
+                },
+                false,
+                null
+            )
+            if (running) realizer.start()
+            else realizer.stop()
+        } finally {
+            if (runs.undefer()) runs.flushDeferred()
         }
+    }
+
+    #startLanding(track: Track): void {
+        // An explicit jump needs no clock time. Re-solve the scene so
+        // live ancestors and descendant residuals keep their projection;
+        // finishing the entire hold here would incorrectly erase them.
+        if (trackEnded(track, 0) && this.#outside) this.#drawNow()
+        else this.#ports.realizer.start()
     }
 }

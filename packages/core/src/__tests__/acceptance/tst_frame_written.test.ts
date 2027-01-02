@@ -67,12 +67,19 @@ describe('TST: frameWritten', () => {
         expect(frameWritten('width', v)).toBe(1.235)
         expect(frameWritten('rotate', v)).toBe(1.23457)
         expect(frameWritten('scale', v)).toBe(1.234568)
-        expect(frameWritten('opacity', v)).toBe(1.2346)
+        expect(frameWritten('opacity', v - 1)).toBe(0.2346)
         expect(frameWritten('--progress', v)).toBe(1.234568)
         expect(frameWritten('lineHeight', v)).toBe(1.234568)
         expect(frameWritten('gap', v)).toBe(1.235)
         // CSS takes no fraction of it
         expect(frameWritten('zIndex', v)).toBe(1)
+    })
+
+    it('keeps to what CSS takes', () => {
+        expect(frameWritten('opacity', 1.2)).toBe(1)
+        expect(frameWritten('opacity', -0.2)).toBe(0)
+        expect(frameWritten('width', -3)).toBe(0)
+        expect(frameWritten('marginLeft', -3)).toBe(-3)
     })
 
     it('passes values that carry no fraction as they are', () => {

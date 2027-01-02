@@ -54,7 +54,12 @@ export interface PanOptions extends RecognizerOptions<GestureEvent> {
     maxPointers?: number
 }
 
-export interface TapOptions extends RecognizerOptions<GestureEvent> {
+/** A tap is discrete: it recognizes, or fails, and never begins, changes, ends or is cancelled. */
+export interface TapOptions
+    extends Omit<
+        RecognizerOptions<GestureEvent>,
+        'onBegin' | 'onChange' | 'onEnd' | 'onCancel'
+    > {
     taps?: number
     slop?: number
     /** Seconds per press (G-1.5); `Infinity` disables the limit. Default 0.5. */

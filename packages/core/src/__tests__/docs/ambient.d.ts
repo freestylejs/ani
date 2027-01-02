@@ -24,3 +24,14 @@ declare function zoomAbout(focal: { x: number; y: number }, scale: number): void
 declare function turnTo(angle: number): void
 declare function openMenu(): void
 declare const source: string
+
+// What the page "Outside the page" (core-api/engine.mdx) takes from the application around it
+declare const canvas: HTMLCanvasElement
+declare const ctx: CanvasRenderingContext2D
+declare const gl: WebGL2RenderingContext
+declare const device: { write(level: number): void }
+declare function draw(y: number, opacity: number): void
+declare const encoder: { add(frame: HTMLCanvasElement): Promise<void> }
+declare const session: { requestAnimationFrame(fn: (time: number) => void): number }
+declare const mesh: { position: { y: number } }
+declare const log: { error(error: unknown): void }

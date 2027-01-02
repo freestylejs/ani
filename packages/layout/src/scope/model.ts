@@ -204,7 +204,13 @@ interface DriveHold {
     readonly takeY: number
     /** The drawn origin velocity at take (px/s), also `handle.velocity`. */
     readonly velocity: LayoutDriveVector
-    /** The last measured screen shift (scroll, sticky, toolbars) for the held read. */
+    /**
+     * How far the screen has shifted (scroll, sticky, toolbars) since the frame
+     * was planned, as the last held read measured it. Every box of the hold
+     * (A, `lastDrawn`, `paintedBox`, the release path) is in the view space the
+     * frame was planned in, as its other nodes' are; only `H` and the take
+     * point are where the screen is now.
+     */
     shiftX: number
     shiftY: number
     /** The last solved drawn box, view space (the frame the shift is measured against). */
@@ -268,13 +274,22 @@ interface RetakeState {
     readonly painted: boolean
     readonly drawn: ReadonlyMap<Participant, Box>
     readonly rates: ReadonlyMap<Participant, BoxVelocity>
-    readonly tracked: ReadonlySet<Participant>
     /**
-     * The pending time origin of each tracked residual no frame has drawn
-     * since it was planned from rest, taken before the landing settles
-     * (§4.5 l.491; 5.A R12).
+     * The time of each residual that runs, taken before the landing settles
+     * (that drops its drive): what the finger caught goes on from there
+     * (§4.5).
      */
-    readonly restOrigins: ReadonlyMap<Participant, number>
+    readonly times: ReadonlyMap<Participant, TrackTime>
+}
+
+/** How far a track's time has come (§4.5). */
+interface TrackTime {
+    readonly origin: TimeOrigin
+    /**
+     * No frame has drawn it since it was planned from rest: it is still at
+     * rest whatever its analytic rate says.
+     */
+    readonly resting: boolean
 }
 
 interface Run {
@@ -302,7 +317,7 @@ interface EngineState {
     readonly rates: Map<Participant, BoxVelocity>
     /** Per frame node, the time derivative of the pose it last wrote. */
     readonly poseRates: Map<Participant, Pose>
-    /** Nodes whose own track is moving (running, past its delay). */
+    /** Nodes whose own track moves them (running, past its delay, not still). */
     readonly moving: Set<Participant>
 }
 
@@ -438,5 +453,6 @@ export type {
     Run,
     StyleReader,
     Timeline,
+    TrackTime,
     Write,
 }

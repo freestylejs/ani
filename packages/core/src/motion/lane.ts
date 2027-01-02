@@ -65,11 +65,11 @@ interface Course {
 }
 
 export class Lane {
-    /** The item's block: its values, then its lanes' numbers. */
-    readonly block: number[]
+    /** The item's block: its values, then its lanes' numbers. A value that takes more keys gives it a wider one (`Core.extend`). */
+    block: number[]
     /** Where the lane's value is in the block, and where its numbers begin. */
     readonly slot: number
-    readonly base: number
+    base: number
     readonly rest: Rest
     /** How its leg moves; `null` at rest. */
     how: How | null = null
@@ -166,6 +166,19 @@ export class Lane {
         this.leg(to, how, 0, x, speed)
     }
 
+    /** Aimed anew while its timeline plays: a leg from `x` at `at`, leaving with `speed`, and no plan. */
+    aim(to: number, how: How, at: number, x: number, speed: number): void {
+        this.plan = null
+        this.course = null
+        this.block[this.base + DUE] = Number.POSITIVE_INFINITY
+        this.leg(to, how, at, x, how.spring === null ? 0 : speed)
+    }
+
+    /** At rest, and the speed a hand gave it is gone. */
+    calm(): void {
+        this.block[this.base + V0] = 0
+    }
+
     /** Goes to `to` from `x` at `at`, leaving with `speed`. */
     private leg(
         to: number,
@@ -207,6 +220,29 @@ export class Lane {
         block[base + RATE] = block[base + RATE]! / ratio
         // a speed it waits with is one of the timeline's seconds
         if (this.how === null) block[base + V0] = block[base + V0]! / ratio
+    }
+
+    /** The same lane, on `block`: a copy of this one's, at the same places. */
+    copy(block: number[]): Lane {
+        const lane = new Lane(block, this.slot, this.base, this.rest)
+        const { plan, course } = this
+        lane.how = this.how
+        lane.plan = plan
+        // only a plan walks its course: without one it is read by nobody
+        lane.course =
+            plan === null || course === null
+                ? course
+                : {
+                      first: course.first,
+                      how: course.how,
+                      part: course.part,
+                      wait: course.wait,
+                      next: course.next,
+                      turn: course.turn,
+                  }
+        lane.run = this.run
+        lane.moving = this.moving
+        return lane
     }
 
     /** The same lane beside itself: what would come of a motion is tried on it. */
@@ -288,9 +324,10 @@ export class Lane {
             course.turn = 0
             this.look()
         }
-        const { steps, cycle } = plan
-        const n = steps.length
+        // most frames pass no step: the plan is not read then
         while (t >= block[base + DUE]! - EPSILON) {
+            const { steps, cycle } = plan
+            const n = steps.length
             const at = block[base + DUE]!
             const step =
                 course.next < n
@@ -418,7 +455,9 @@ export class Lane {
 /** The speed a lane has, in seconds of the clock. */
 export function speedOf(lane: Lane): number {
     const { run } = lane
-    if (run === null || !lane.moving) return 0
+    // a hand put it in place, and it keeps the speed the hand had
+    if (run === null) return lane.moving ? 0 : lane.block[lane.base + V0]!
+    if (!lane.moving) return 0
     const { drive } = run
     if (drive === null) return lane.velocity(run.at) * run.pace
     // moved by an input: how far it went in the last frame

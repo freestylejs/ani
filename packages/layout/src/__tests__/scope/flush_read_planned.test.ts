@@ -126,7 +126,7 @@ function planned(f: Running) {
 }
 
 function paths(f: Running, skips = false) {
-    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips)
+    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips, 1)
 }
 
 describe('scope/flush/plannedBoxes', () => {
@@ -289,7 +289,7 @@ describe('scope/flush/reexpress', () => {
         f.list[0]!.drive!.track = { ...track, fx: 0.25, fy: 0.75 }
         f.entry.scratch.geometry[0] = { ...geometry(), box: box(12, 4, 80, 40) }
         expect(paths(f)).toEqual([
-            { dx: 4, dy: 24, exact: true, path: 'translate' },
+            { dx: 4, dy: 24, exact: true, path: 'translate', astray: true },
         ])
     })
 
@@ -313,8 +313,40 @@ describe('scope/flush/reexpress', () => {
             null,
             null,
             null,
-            { dx: -8, dy: 0, exact: true, path: 'translate' },
+            { dx: -8, dy: 0, exact: true, path: 'translate', astray: true },
         ])
+    })
+
+    it('marks a track astray whose B is not its box carried to this A', () => {
+        const f = running()
+        const p = f.list[0]!
+        // the track draws its origin at 20 on the way to 28; A is now at 0
+        const on = box(-8)
+        for (const [b, astray] of [
+            [on, false],
+            [{ ...on, x: -7.01 }, false],
+            [{ ...on, x: -7 }, true],
+            [{ ...on, y: 1 }, true],
+            [{ ...on, x: -8.5, w: 41 }, true],
+            [{ ...on, y: -0.5, h: 21 }, true],
+        ] as const) {
+            f.capture.rects.set(p, b)
+            f.entry.scratch.rects[0] = b
+            expect(paths(f)[0]?.astray).toBe(astray ? true : undefined)
+        }
+        // an anchored track is drawn from its parent, not on its own
+        const anchor = {
+            u: 0.5,
+            v: 0.5,
+            fromX: 0,
+            fromY: 0,
+            toX: 0,
+            toY: 0,
+            seedX: 0,
+            seedY: 0,
+        }
+        p.drive!.track = { ...track, anchor }
+        expect(paths(f)[0]?.astray).toBeUndefined()
     })
 
     it('returns delta and exactness without a B, but no path', () => {
@@ -328,11 +360,14 @@ describe('scope/flush/reexpress', () => {
     it.each([
         { raw: box(0.005, -0.005, 40.005, 19.995), path: 'unchanged' },
         { raw: box(0.01), path: 'translate' },
-        { raw: box(0, 0, 41), path: 'translate' },
+        { raw: box(0, 0, 40.9), path: 'translate' },
+        { raw: box(0, 0, 41), path: 'retarget' },
     ])('chooses the measured jump path: $path', ({ raw, path }) => {
         const f = running()
         f.entry.scratch.rects[0] = raw
-        expect(paths(f)).toEqual([{ dx: -8, dy: 0, exact: true, path }])
+        expect(paths(f)).toEqual([
+            { dx: -8, dy: 0, exact: true, path, astray: true },
+        ])
     })
 
     it('allows ancestor translations but rejects pose and inner scale changes', () => {
@@ -346,6 +381,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: true,
             path: 'translate',
+            astray: true,
         })
         f.engine.poses.set(p, { tx: 30, ty: -5, sx: 1, sy: 2 })
         expect(paths(f)[1]).toEqual({
@@ -353,6 +389,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
         f.engine.poses.delete(p)
         f.entry.scratch.geometry[0] = {
@@ -364,6 +401,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
         f.entry.scratch.rects[1] = box()
         expect(paths(f)[1]).toEqual({
@@ -371,6 +409,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'unchanged',
+            astray: true,
         })
     })
 
@@ -385,6 +424,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: true,
             path: 'translate',
+            astray: true,
         })
     })
 
@@ -401,6 +441,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
         f.frame.nodes = [a!, b!, c!]
         a!.parent = -1
@@ -411,6 +452,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
         f.entry.topology.parents[2] = 1
         f.frozen.delete(b!.p)
@@ -419,6 +461,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
         f.frozen.set(b!.p, b!)
         f.entry.scratch.geometry[1] = null
@@ -427,6 +470,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'retarget',
+            astray: true,
         })
     })
 
@@ -444,6 +488,7 @@ describe('scope/flush/reexpress', () => {
             dy: 0,
             exact: false,
             path: 'unchanged',
+            astray: true,
         })
         f.entry.scratch.rects[1] = box(31, 10, 40, 20)
         expect(paths(f)[1]?.path).toBe('retarget')

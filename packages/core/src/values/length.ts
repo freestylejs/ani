@@ -16,15 +16,15 @@ export type LengthUnit = 'px' | 'rem' | 'em' | '%' | 'vw' | 'vh' | 'deg'
 
 /**
  * Codec for a length string with a fixed unit:
- * `length('rem').encode('12.5rem')` is `[12.5]` and
- * `length('rem').decode([12.5])` is `'12.5rem'`.
+ * `lengthIn('rem').encode('12.5rem')` is `[12.5]` and
+ * `lengthIn('rem').decode([12.5])` is `'12.5rem'`.
  *
  * Accepts signed decimals and exponents, ignores surrounding whitespace and
  * accepts the unitless `0` for every unit. A different unit, a missing unit
  * (other than `0`) or trailing text throws `AniError` with code
  * `ANI_CODEC_MISMATCH`.
  */
-export function length(unit: LengthUnit): Codec<string> {
+export function lengthIn(unit: LengthUnit): Codec<string> {
     const withUnit = new RegExp(`^(${NUMBER_SOURCE})${unit}$`)
     const unitless = new RegExp(`^(${NUMBER_SOURCE})$`)
     return {

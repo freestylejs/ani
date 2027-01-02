@@ -76,14 +76,24 @@ export const isFields = (
     !(value instanceof Node) &&
     !(value instanceof How)
 
-function assertLeaf(value: unknown, what: string): void {
-    for (const n of Array.isArray(value) ? value : [value])
-        if (typeof n !== 'string' && !Number.isFinite(n))
-            fail(
-                'ANI_INVALID_NODE',
-                __ANI_DEV__ ? `${what} must be finite.` : '',
-                RangeError
-            )
+const isLeafNumber = (n: unknown): boolean =>
+    typeof n === 'string' || Number.isFinite(n)
+
+/** `key`: the field of `what` it is, named in the message only when it fails. */
+function assertLeaf(value: unknown, what: string, key?: string): void {
+    if (Array.isArray(value)) {
+        for (const n of value) if (!isLeafNumber(n)) notFinite(what, key)
+    } else if (!isLeafNumber(value)) notFinite(what, key)
+}
+
+function notFinite(what: string, key: string | undefined): never {
+    return fail(
+        'ANI_INVALID_NODE',
+        __ANI_DEV__
+            ? `${key === undefined ? what : `${what}.${key}`} must be finite.`
+            : '',
+        RangeError
+    )
 }
 
 /** The values of a definition, checked and copied: a later change of the object given changes nothing. */
@@ -95,7 +105,7 @@ export function owned(value: unknown, what: string): unknown {
     for (const key in value) {
         const field = value[key]
         if (field !== undefined && !(field instanceof Node))
-            assertLeaf(field, `${what}.${key}`)
+            assertLeaf(field, what, key)
     }
     return copied(value)
 }
@@ -218,7 +228,7 @@ export function same(a: unknown, b: unknown): boolean {
     const two = b as { readonly [key: string]: unknown }
     let more = 0
     for (const name in one) {
-        if (!same(one[name], two[name])) return false
+        if (!(name in two) || !same(one[name], two[name])) return false
         more++
     }
     for (const _ in two) more--

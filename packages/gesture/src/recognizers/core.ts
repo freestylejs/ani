@@ -8,7 +8,7 @@
 import { type ArenaMember, GestureArena } from '../arena/arena'
 import { Dispatch } from '../dispatch'
 import { invalidOptions, relationCycle } from '../errors'
-import { type PointerSample, SampleRing } from '../kinematics/velocity'
+import { NEXT, type PointerSample, SampleRing } from '../kinematics/velocity'
 import { type LeaseMember, TouchActionLease } from '../lease/lease'
 import { PressPromotion } from '../lease/promotion'
 import type { TouchActionNeed } from '../lease/touch_action'
@@ -167,10 +167,10 @@ export abstract class RecognizerCore<
         return false
     }
     /**
-     * A centroid sample was recorded at `time` (a pointer joined, moved or
+     * A centroid sample was recorded at `lastTime` (a pointer joined, moved or
      * lifted): two-pointer recognizers derive their scalar values here.
      */
-    protected recorded(_time: number): void {
+    protected recorded(): void {
         // a hook: no default behaviour
     }
     /** The recognizer is about to report `began` (its start values are taken here). */
@@ -536,7 +536,8 @@ export abstract class RecognizerCore<
         const at = this.indexOf(pointer)
         this.pointers[at < 0 ? this.pointers.length : at] = { pointer, x, y }
         this.reanchor()
-        this.record(time)
+        this.lastTime = time
+        this.record()
     }
 
     /** A pointer leaves: re-anchor so the content never moves (G-2.5). */
@@ -562,7 +563,8 @@ export abstract class RecognizerCore<
         state.x = sample.x
         state.y = sample.y
         this.measure()
-        this.record(sample.time)
+        this.lastTime = sample.time
+        this.record()
     }
 
     private measure(): void {
@@ -577,11 +579,13 @@ export abstract class RecognizerCore<
         this.lastY = y / pointers.length
     }
 
-    /** Records the measured centroid at `time`; per sample, so it allocates nothing (G-11.2). */
-    private record(time: number): void {
-        this.history.record(this.lastX, this.lastY, time)
-        this.lastTime = time
-        this.recorded(time)
+    /** Records the measured centroid at `lastTime`; per sample, so it allocates nothing (G-11.2). */
+    private record(): void {
+        NEXT[0] = this.lastX
+        NEXT[1] = this.lastY
+        NEXT[2] = this.lastTime
+        this.history.take()
+        this.recorded()
     }
 
     /** The latest dispatched position (G-1.4). */

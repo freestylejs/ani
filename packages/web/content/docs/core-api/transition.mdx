@@ -92,6 +92,23 @@ Send the value to the pointer on every move. Each call only says where to go now
 | `[x1, y1, x2, y2]` | A `cubic-bezier` of your own. |
 | `(progress) => number` | [A function of your own](/en/docs/core-api/advanced/custom-curves). |
 
+### Its own numbers
+
+A transition computes a motion by itself, with nothing stored: the numbers a value would show.
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const way = ani.spring({ duration: 0.4, bounce: 0.2 });
+
+way.at(0.1, 0, 100); // where a move from 0 to 100 is after 0.1 s
+way.velocityAt(0.1, 0, 100); // its speed a second then
+way.endsAt(0, 100); // when it settles, in seconds
+way.at(0.1, 0, 100, 400); // leaving at 400 a second (a spring's speed)
+```
+
+`endsAt` takes a `tolerance` `{ position?, speed? }` (0.001 each), as a value's option. Past `endsAt`, a value shows its goal. For particles by the ten thousand, keep where each starts, goes and began in your own typed arrays and call `at`. See [Outside the page](/en/docs/core-api/engine).
+
 ### Related
 
 -   [`motion`](/en/docs/core-api/motion) - Where a transition is written.

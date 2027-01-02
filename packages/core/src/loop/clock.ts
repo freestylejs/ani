@@ -1,3 +1,4 @@
+import { devWarn } from '../dev'
 import { createAniError } from '../error/ani_error'
 import { numericError } from '../error/numeric'
 import { rethrow } from '../error/rethrow'
@@ -6,19 +7,24 @@ declare const __ANI_DEV__: boolean
 
 import {
     cancelFrame as cancelSourceFrame,
+    type FrameCancel,
+    type FrameRequest,
     type FrameSource,
     frameNow,
     isFrameStale,
     requestFrame as requestSourceFrame,
     resolveFrameSource,
+    sourceOf,
 } from './frame_source'
 import { TimeBase } from './time_base'
 import type {
     Animatable,
-    AnimationClockInterface,
     Clock,
+    ClockLike,
     ClockTimingOptions,
     CreateClockOptions,
+    DrivenClock,
+    Frames,
     Guest,
     ReducedMotionSource,
     TimedClock,
@@ -27,10 +33,12 @@ import { VisibilityWatch } from './visibility_watch'
 
 export type {
     Animatable,
-    AnimationClockInterface,
     Clock,
+    ClockLike,
     ClockTimingOptions,
     CreateClockOptions,
+    DrivenClock,
+    Frames,
     Guest,
     ReducedMotionSource,
     TimedClock,
@@ -38,9 +46,7 @@ export type {
 } from './types'
 
 /** Whether `clock` measures time (see {@link TimedClock}). */
-export function isTimedClock(
-    clock: AnimationClockInterface
-): clock is TimedClock {
+export function isTimedClock(clock: ClockLike): clock is TimedClock {
     const timed = clock as Partial<TimedClock>
     return (
         typeof timed.now === 'function' &&
@@ -53,6 +59,83 @@ export function isTimedClock(
  */
 const QUARANTINE_AFTER = 3
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+const DEFAULT_FPS = 60
+
+/** A worker: it has no page to draw, but it lives on, and a timer can tick it. */
+function isWorker(): boolean {
+    return (
+        typeof (globalThis as { importScripts?: unknown }).importScripts ===
+        'function'
+    )
+}
+
+/** The key of the one warning that a clock has no frames here. */
+const NO_FRAMES = {}
+/** The key of the one warning that a given frame went back in time. */
+const FRAME_BACK = {}
+
+/** Frames on a timer, corrected for drift: one every `1000 / fps` ms on average. */
+class TimerFrames {
+    readonly #interval: number
+    readonly #now: (() => number) | undefined
+    #due = 0
+
+    constructor(fps: number, now: (() => number) | undefined) {
+        this.#interval = 1000 / fps
+        this.#now = now
+    }
+
+    request(callback: (timestamp: number) => void): number {
+        const now = frameNow(this.#now)
+        // the first frame, or one long after the last: from now
+        if (this.#due < now - this.#interval) this.#due = now
+        const delay = this.#due - now
+        this.#due += this.#interval
+        // not unref'd: whoever awaits `finished` keeps the process alive
+        return setTimeout(
+            () => callback(frameNow(this.#now)),
+            delay > 0 ? delay : 0
+        ) as unknown as number
+    }
+
+    cancel(id: number): void {
+        clearTimeout(id as unknown as ReturnType<typeof setTimeout>)
+    }
+}
+
+/** Frames the application gives with `frame(timestamp)`. */
+class GivenFrames {
+    #callback: ((timestamp: number) => void) | null = null
+    #id = 0
+
+    request(callback: (timestamp: number) => void): number {
+        this.#callback = callback
+        return ++this.#id
+    }
+
+    cancel(id: number): void {
+        if (id === this.#id) this.#callback = null
+    }
+
+    /** The frame asked for, if any; asked for once. */
+    take(): ((timestamp: number) => void) | null {
+        const callback = this.#callback
+        this.#callback = null
+        return callback
+    }
+}
+
+function assertFps(fps: number): number {
+    if (!(fps > 0 && fps < Number.POSITIVE_INFINITY))
+        throw numericError(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? `[Clock] fps must be a finite number > 0, received ${String(fps)}.`
+                : '',
+            fps
+        )
+    return fps
+}
 
 /**
  * Single-loop animation clock.
@@ -108,16 +191,56 @@ class AnimationClock implements Clock {
     #armedSource: FrameSource | null = null
     #armedAt = 0
 
+    readonly #frames: Frames
+    /** Its own frames: a timer, or the application's; `null`: the page's. */
+    #driver: TimerFrames | GivenFrames | null = null
+    /** The time of the last frame the application gave; `null` before the first. */
+    #given: number | null = null
+    /** What runs after every frame (`onFrame`). */
+    #after: Set<() => void> | null = null
+    #afterRunning: (() => void)[] = []
+    /** Frames in a row an `onFrame` hook threw; touched only on errors. */
+    #afterStrikes: Map<() => void, number> | null = null
+    /** A frame was asked for a change between frames (once until it runs). */
+    #asked = false
+    /** The `onFrame` hooks are running: a change now asks for the next frame. */
+    #drawing = false
+    #again = false
+
     public constructor(options: CreateClockOptions = {}) {
+        const frames = options.frames ?? 'auto'
+        if (frames !== 'auto' && frames !== 'timer' && frames !== 'manual')
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[Clock] frames is 'auto', 'timer' or 'manual', received ${String(frames)}.`
+                    : ''
+            )
+        if (frames !== 'auto' && options.requestFrame !== undefined)
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[Clock] give frames or requestFrame, not both: frames '${frames}' brings its own.`
+                    : ''
+            )
+        const fps = assertFps(options.fps ?? DEFAULT_FPS)
+        this.#frames = frames
+        if (frames === 'timer') this.#driver = new TimerFrames(fps, options.now)
+        else if (frames === 'manual') this.#driver = new GivenFrames()
         this.#options = options
         this.#visibility = new VisibilityWatch(
-            options.visibility ?? true,
+            options.visibility ?? frames !== 'manual',
             (error) => this.#report(error)
         )
         this.#time = new TimeBase(() => this.now())
         if (options.timeScale !== undefined) {
             this.#time.scale = options.timeScale
         }
+        // frames it is given are as far apart as the application says
+        if (frames === 'manual' && options.lagThreshold === undefined)
+            this.#time.configure({ lagThreshold: Infinity })
         this.configure(options)
     }
 
@@ -172,8 +295,11 @@ class AnimationClock implements Clock {
 
     public get onDocumentTimeline(): boolean {
         return (
+            this.#frames === 'auto' &&
+            this.#driver === null &&
             this.#options.requestFrame === undefined &&
             this.#options.now === undefined &&
+            (this.#after === null || this.#after.size === 0) &&
             this.#time.scale === 1 &&
             this.#time.maxDeltaTime === Infinity &&
             !this.#isPaused
@@ -306,10 +432,14 @@ class AnimationClock implements Clock {
         this.#joinedAt.clear()
         this.#strikes.clear()
         this.#isPaused = false
+        this.#after = null
+        this.#afterStrikes = null
         // in place: a tick that disposes the clock is running through one
         this.#readQueue.fill(undefined)
         this.#readRunning.fill(undefined)
         this.#readCount = 0
+        this.#asked = false
+        this.#again = false
         this.#cancelPending()
         this.#armed = false
         this.#visibility.detach()
@@ -319,6 +449,34 @@ class AnimationClock implements Clock {
     /** Tells one that the clock let go of it. */
     #drop(subscriber: Animatable): void {
         this.#run(() => subscriber.dropped?.())
+    }
+
+    /** Runs an `onFrame` hook; three frames in a row that throw take it off, as a subscriber. */
+    #draw(after: Set<() => void>, fn: () => void): void {
+        try {
+            fn()
+            if (this.#afterStrikes?.size) this.#afterStrikes.delete(fn)
+        } catch (error) {
+            this.#report(error)
+            this.#afterStrikes ??= new Map()
+            const failed = (this.#afterStrikes.get(fn) ?? 0) + 1
+            if (failed < QUARANTINE_AFTER) {
+                this.#afterStrikes.set(fn, failed)
+                return
+            }
+            this.#afterStrikes.delete(fn)
+            after.delete(fn)
+            const quarantined = createAniError(
+                Error,
+                'ANI_SUBSCRIBER_QUARANTINED',
+                __ANI_DEV__
+                    ? `An onFrame hook threw in ${QUARANTINE_AFTER} consecutive frames and was removed.`
+                    : '',
+                { cause: error }
+            )
+            quarantined.name = 'AniError'
+            this.#report(quarantined)
+        }
     }
 
     /** Runs `fn`, and reports what it throws. */
@@ -340,7 +498,83 @@ class AnimationClock implements Clock {
     }
 
     public now(): number {
+        if (this.#frames === 'manual' && this.#options.now === undefined)
+            return this.#given ?? 0
         return frameNow(this.#options.now)
+    }
+
+    public onFrame(fn: () => void): () => void {
+        if (typeof fn !== 'function')
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__ ? '[Clock] onFrame(fn) takes a function.' : ''
+            )
+        // a registration of its own: the same function may be given twice
+        const own = (): void => fn()
+        this.#after ??= new Set()
+        this.#after.add(own)
+        // a clock someone draws from keeps its values: the browser would move them unseen
+        this.#reclaim()
+        return () => {
+            this.#after?.delete(own)
+            this.#afterStrikes?.delete(own)
+        }
+    }
+
+    /** @private Internal: something changed between frames; one is asked for, where someone draws after frames. */
+    changed(): void {
+        if (this.#after === null || this.#after.size === 0) return
+        // in a frame, the hooks see it, unless they are the ones changing it
+        if (this.#ticking) {
+            if (this.#drawing) this.#again = true
+            return
+        }
+        if (this.#asked) return
+        const source = this.#source()
+        if (source === null) return
+        this.#asked = true
+        this.#readQueue[this.#readCount++] = undefined
+        this.#ensureArmed(source)
+    }
+
+    /** One frame the application gives (`frames: 'manual'`). */
+    public frame(timestamp: number): boolean {
+        const driver = this.#driver
+        if (!(driver instanceof GivenFrames))
+            throw createAniError(
+                TypeError,
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? "[Clock] frame(timestamp) is for a clock made with frames: 'manual'."
+                    : ''
+            )
+        if (!Number.isFinite(timestamp))
+            throw numericError(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `[Clock] frame(timestamp) takes a finite time in ms, received ${String(timestamp)}.`
+                    : '',
+                timestamp
+            )
+        if (this.#ticking) return false
+        const last = this.#given ?? 0
+        if (timestamp < last) {
+            if (__ANI_DEV__)
+                devWarn(
+                    'ANI_DEV_FRAME_BACK',
+                    `clock.frame(${timestamp}) is earlier than the last frame (${last}): time does not go back, so it counts as ${last}. To show an earlier time, seek a timeline.`,
+                    FRAME_BACK
+                )
+            timestamp = last
+        }
+        // its time starts at 0, as now() said before the first frame: a first
+        // frame at 2000 is 2 s in (a live loop passes lagThreshold to shorten it)
+        this.#given = timestamp
+        const callback = driver.take()
+        if (callback === null) return false
+        callback(timestamp)
+        return true
     }
 
     public startDelta(origin: number): number {
@@ -357,11 +591,35 @@ class AnimationClock implements Clock {
     }
 
     #source(): FrameSource | null {
-        return resolveFrameSource(
+        const driver = this.#driver
+        if (driver !== null)
+            return sourceOf(
+                this.#armedSource,
+                driver,
+                driver.request as FrameRequest,
+                driver.cancel as FrameCancel
+            )
+        const source = resolveFrameSource(
             this.#options.requestFrame,
             this.#options.cancelFrame,
             this.#armedSource
         )
+        if (source !== null || this.#options.requestFrame !== undefined)
+            return source
+        if (isWorker()) {
+            this.#driver = new TimerFrames(
+                this.#options.fps ?? DEFAULT_FPS,
+                this.#options.now
+            )
+            return this.#source()
+        }
+        if (__ANI_DEV__)
+            devWarn(
+                'ANI_DEV_NO_FRAMES',
+                "This clock has no frames here: there is no requestAnimationFrame and this is not a worker, so nothing moves (a server render). To run here, make a clock with createClock({ frames: 'timer' }), or give it frames with createClock({ frames: 'manual' }).",
+                NO_FRAMES
+            )
+        return null
     }
 
     #arm(source: FrameSource, restartTime: boolean): void {
@@ -473,6 +731,7 @@ class AnimationClock implements Clock {
         this.#readQueue = this.#readRunning
         this.#readRunning = reads
         this.#readCount = 0
+        this.#asked = false
 
         try {
             for (let i = 0; i < readCount; i++) {
@@ -538,6 +797,23 @@ class AnimationClock implements Clock {
             if (failures.size > 0 || this.#strikes.size > 0) {
                 this.#settleStrikes(count)
             }
+
+            // one draw of the whole scene, after everyone moved
+            const after = this.#after
+            if (after !== null && after.size > 0) {
+                const running = this.#afterRunning
+                let n = 0
+                for (const fn of after) running[n++] = fn
+                this.#drawing = true
+                for (let i = 0; i < n; i++) {
+                    const fn = running[i]!
+                    running[i] = undefined as unknown as () => void
+                    // one removed by an earlier hook, or by dispose(), draws no more
+                    if (this.#after === after && after.has(fn))
+                        this.#draw(after, fn)
+                }
+                this.#drawing = false
+            }
         } finally {
             // Clear the slots (no retention) but keep the capacity:
             // `length = 0` drops the backing store, re-allocated every frame.
@@ -546,6 +822,12 @@ class AnimationClock implements Clock {
             if (readCount > 0) reads.fill(undefined)
             this.#ticking = false
             this.#armed = false
+            this.#drawing = false
+            if (this.#again) {
+                this.#again = false
+                this.#asked = true
+                this.#readQueue[this.#readCount++] = undefined
+            }
 
             if (
                 !this.#isPaused &&
@@ -566,6 +848,10 @@ class AnimationClock implements Clock {
  * animations manually in tests (custom `requestFrame`) or use pure
  * wall-clock semantics (`lagThreshold: Infinity`).
  */
+export function createClock(
+    options: CreateClockOptions & { frames: 'manual' }
+): DrivenClock
+export function createClock(options?: CreateClockOptions): Clock
 export function createClock(options?: CreateClockOptions): Clock {
     return new AnimationClock(options)
 }

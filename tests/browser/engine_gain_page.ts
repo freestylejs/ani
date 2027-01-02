@@ -3,8 +3,110 @@
 // no engine is given.
 
 import { ani, type Engine } from '@freestylejs/ani-core'
+// Motion, as a page of the site has it, for the same motions side by side
+import {
+    animate as motionAnimate,
+    stagger as motionStagger,
+    motionValue,
+    springValue,
+    styleEffect,
+} from '../../packages/web/node_modules/motion'
 
-export type EngineName = 'frames' | 'auto' | 'browser'
+export type EngineName = 'frames' | 'auto' | 'browser' | 'motion'
+
+/**
+ * Motion's spring of about the same length. Not the same feel: a `visualDuration` of
+ * 0.5 s has a period of 0.6 s, where ani's `duration` of 0.5 s has one of 0.5 s.
+ */
+const MOTION_SPRING = {
+    type: 'spring',
+    visualDuration: 0.5,
+    bounce: 0.2,
+} as const
+
+/** Motion's names of the same keys. */
+const motionGoal = (goal: {
+    readonly translateX?: number
+    readonly translateY?: number
+    readonly scale?: number
+    readonly opacity?: number
+    readonly rotate?: number
+}): Record<string, number> => {
+    const out: Record<string, number> = {}
+    if (goal.translateX !== undefined) out.x = goal.translateX
+    if (goal.translateY !== undefined) out.y = goal.translateY
+    if (goal.scale !== undefined) out.scale = goal.scale
+    if (goal.opacity !== undefined) out.opacity = goal.opacity
+    if (goal.rotate !== undefined) out.rotate = goal.rotate
+    return out
+}
+
+/** How many Motion animations of a scene are still on their way. */
+function motionScene(boxes: readonly HTMLElement[]) {
+    let left = 0
+    let stops: (() => void)[] = []
+    /** Motion's own way to follow: a spring value per key that chases its source, drawn by `styleEffect`. */
+    let followers:
+        | Record<string, ReturnType<typeof motionValue<number>>>[]
+        | null = null
+    const scene = {
+        /** Makes what `follow` needs before anything is measured, as ani's values are. */
+        ready() {
+            if (followers !== null) return
+            followers = boxes.map((box) => {
+                const sources = {
+                    x: motionValue(0),
+                    y: motionValue(0),
+                    scale: motionValue(1),
+                    opacity: motionValue(0),
+                }
+                const springs = Object.fromEntries(
+                    Object.entries(sources).map(([key, source]) => [
+                        key,
+                        springValue(source, MOTION_SPRING),
+                    ])
+                )
+                stops.push(styleEffect(box, springs))
+                return sources
+            })
+        },
+        follow(goalOf: (i: number) => Parameters<typeof motionGoal>[0]) {
+            scene.ready()
+            const all = followers!
+            for (let i = 0; i < boxes.length; i++) {
+                const goal = motionGoal(goalOf(i))
+                const sources = all[i]!
+                for (const key in goal) sources[key]!.set(goal[key]!)
+            }
+        },
+        go(
+            goalOf: (i: number) => Parameters<typeof motionGoal>[0],
+            options: object
+        ) {
+            for (let i = 0; i < boxes.length; i++) {
+                left++
+                const controls = motionAnimate(
+                    boxes[i]!,
+                    motionGoal(goalOf(i)),
+                    options
+                )
+                stops.push(() => controls.stop())
+                void controls.finished.then(
+                    () => left--,
+                    () => left--
+                )
+            }
+        },
+        get over() {
+            return left === 0
+        },
+        end() {
+            for (const stop of stops) stop()
+            stops = []
+        },
+    }
+    return scene
+}
 
 const engineOf = (name: EngineName): { engine?: Engine } =>
     name === 'auto'
@@ -44,6 +146,10 @@ const frameWork = () =>
 
 interface Scene {
     go(turn: number): void
+    /** Goes there by `follow`, aimed again in place (Motion: a `springValue` per key); rows have none. */
+    follow?(turn: number): void
+    /** Makes what `follow` needs, before the measure starts. */
+    ready?(): void
     readonly over: boolean
     end(): void
 }
@@ -57,8 +163,35 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
         return box
     })
     document.body.append(root)
+    if (name === 'motion') {
+        for (const box of boxes) box.style.opacity = '0'
+        const motion = motionScene(boxes)
+        await nextFrame()
+        await nextFrame()
+        return {
+            go(turn) {
+                motion.go((i) => goalOf(i, turn), MOTION_SPRING)
+            },
+            follow(turn) {
+                motion.follow((i) => goalOf(i, turn))
+            },
+            ready() {
+                motion.ready()
+            },
+            get over() {
+                return motion.over
+            },
+            end() {
+                motion.end()
+                root.remove()
+            },
+        }
+    }
     const values = boxes.map((box) => {
-        const value = ani.value(FROM, engineOf(name))
+        const value = ani.value(
+            FROM,
+            engineOf(name as Exclude<EngineName, 'motion'>)
+        )
         value.bind(box)
         return value
     })
@@ -67,6 +200,10 @@ async function scene(name: EngineName, n: number): Promise<Scene> {
     return {
         go(turn) {
             for (let i = 0; i < n; i++) values[i]!.to(goalOf(i, turn), spring)
+        },
+        follow(turn) {
+            for (let i = 0; i < n; i++)
+                values[i]!.follow(goalOf(i, turn), spring)
         },
         get over() {
             return values.every(({ status }) => status === 'IDLE')
@@ -88,6 +225,33 @@ async function rows(name: EngineName, n: number): Promise<Scene> {
         return box
     })
     document.body.append(root)
+    if (name === 'motion') {
+        for (const box of boxes) {
+            box.style.opacity = '0'
+            box.style.transform = 'translateY(24px)'
+        }
+        let left = 0
+        await nextFrame()
+        await nextFrame()
+        return {
+            go() {
+                left = 1
+                void motionAnimate(
+                    boxes,
+                    { opacity: 1, y: 0 },
+                    { ...MOTION_SPRING, delay: motionStagger(0.005) }
+                ).finished.then(() => {
+                    left = 0
+                })
+            },
+            get over() {
+                return left === 0
+            },
+            end() {
+                root.remove()
+            },
+        }
+    }
     const list = ani.list({ opacity: 0, translateY: 24 }, engineOf(name))
     list.bind(boxes)
     await nextFrame()
@@ -143,6 +307,33 @@ async function whole(name: EngineName, n: number): Promise<void> {
 /** A loader that turns for two seconds. */
 async function loop(name: EngineName, n: number): Promise<void> {
     const page = document.createElement('div')
+    if (name === 'motion') {
+        const controls = Array.from({ length: n }, () => {
+            const box = document.createElement('div')
+            box.style.cssText = 'width:24px;height:24px;background:#36f'
+            page.append(box)
+            return box
+        })
+        document.body.append(page)
+        const playing = controls.map((box) =>
+            motionAnimate(
+                box,
+                { rotate: [0, 360] },
+                {
+                    duration: 1,
+                    ease: 'linear',
+                    repeat: Number.POSITIVE_INFINITY,
+                }
+            )
+        )
+        await sleep(200)
+        performance.mark('gain-start')
+        await sleep(2000)
+        performance.mark('gain-end')
+        for (const one of playing) one.stop()
+        page.remove()
+        return
+    }
     const values = Array.from({ length: n }, () => {
         const box = document.createElement('div')
         box.style.cssText = 'width:24px;height:24px;background:#36f'
@@ -170,14 +361,20 @@ async function loop(name: EngineName, n: number): Promise<void> {
     page.remove()
 }
 
-/** Goes somewhere else with every frame for a second, as under a pointer. */
-async function chase(name: EngineName, n: number): Promise<void> {
+/** Goes somewhere else with every frame for a second, as under a pointer: by `to`, or by `follow`. */
+async function chase(
+    name: EngineName,
+    n: number,
+    by: 'to' | 'follow' = 'to'
+): Promise<void> {
     const page = await scene(name, n)
+    if (by === 'follow') page.ready?.()
     await sleep(100)
     performance.mark('gain-start')
     const until = performance.now() + 1000
     for (let turn = 0; performance.now() < until; turn++) {
-        page.go(turn)
+        if (by === 'to') page.go(turn)
+        else page.follow!(turn)
         await nextFrame()
     }
     performance.mark('gain-end')
@@ -193,14 +390,23 @@ async function busy(name: EngineName, n: number, task: number): Promise<void> {
         document.body.append(box)
         return box
     })
-    const values = boxes.map((box) => {
-        const value = ani.value({ translateX: 0 }, engineOf(name))
-        value.bind(box)
-        return value
-    })
+    const motion = name === 'motion' ? motionScene(boxes) : null
+    const values =
+        motion === null
+            ? boxes.map((box) => {
+                  const value = ani.value({ translateX: 0 }, engineOf(name))
+                  value.bind(box)
+                  return value
+              })
+            : []
     await nextFrame()
     await nextFrame()
     const line = ani.curve({ duration: 1.5, ease: 'linear' })
+    if (motion !== null)
+        motion.go((i) => ({ translateX: 400 + i }), {
+            duration: 1.5,
+            ease: 'linear',
+        })
     values.forEach((value, i) => {
         value.to({ translateX: 400 + i }, line)
     })
@@ -216,6 +422,7 @@ async function busy(name: EngineName, n: number, task: number): Promise<void> {
         await sleep(0)
     }
     performance.mark('gain-end')
+    motion?.end()
     for (const value of values) value.dispose()
     for (const box of boxes) box.remove()
     root.end()

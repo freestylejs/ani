@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type ChannelMotion, channel, JUMP } from '~/engine'
+import { type ChannelMotion, channel } from '~/engine'
+import { JUMP } from '~/engine/channel'
 import { physics } from '~/physics'
 
 /**

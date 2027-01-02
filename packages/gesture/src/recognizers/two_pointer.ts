@@ -6,7 +6,7 @@
  * `began` fails with `'pointers'`; after `began`, ends.
  */
 import { assertAtLeast } from '../errors'
-import { SampleRing } from '../kinematics/velocity'
+import { NEXT, SampleRing } from '../kinematics/velocity'
 import type { TouchActionNeed } from '../lease/touch_action'
 import type { TrackedPointer } from '../tracker/pointer'
 import type { GestureEvent } from '../types'
@@ -59,12 +59,15 @@ export abstract class TwoPointerCore<
         return this.pointers.length < 2
     }
 
-    protected override recorded(time: number): void {
+    protected override recorded(): void {
         const a = this.pointers[0]
         const b = this.pointers[1]
         if (!a || !b) return
-        const distance = Math.hypot(b.x - a.x, b.y - a.y)
-        const angle = Math.atan2(b.y - a.y, b.x - a.x)
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        // not `Math.hypot`: what it returns is boxed, every move (G-11.2)
+        const distance = Math.sqrt(dx * dx + dy * dy)
+        const angle = Math.atan2(dy, dx)
         if (this.baseDistance === 0) {
             // the second pointer's join: the origin of scale and rotation;
             // coincident fingers have no direction yet, so wait for a distance
@@ -74,8 +77,12 @@ export abstract class TwoPointerCore<
         this.rawAngle = angle
         this.distance = distance
         this.scale = distance / this.baseDistance
-        this.scales.record(this.scale, 0, time)
-        this.rotations.record(this.rotation, 0, time)
+        // the time is the centroid's, which was recorded just now
+        NEXT[0] = this.scale
+        NEXT[1] = 0
+        this.scales.take()
+        NEXT[0] = this.rotation
+        this.rotations.take()
     }
 
     protected override beginning(): void {

@@ -2,9 +2,16 @@
 
 import { ani, type Clock, defaultClock } from '@freestylejs/ani-core'
 import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
-import { type CSSProperties, StrictMode } from 'react'
+import {
+    type CSSProperties,
+    StrictMode,
+    Suspense,
+    startTransition,
+    useState,
+} from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standIn } from '../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../core/src/testing/index'
 import { act, mount } from '../../__tests__/helpers'
 import {
@@ -43,8 +50,10 @@ function rect(left: number, top: number, width: number, height: number) {
 /** A popLayout child inside `block`, exited after its geometry is stubbed. */
 async function popInside(
     blockStyle: CSSProperties,
-    stub: (row: HTMLElement, block: HTMLElement) => void,
-    rowStyle: CSSProperties = { height: 20 }
+    drawn: () => DOMRect,
+    rowStyle: CSSProperties = { height: 20 },
+    /** The browser's part: how it scales what is set in the block, and from where. */
+    [scale, left0, top0]: readonly [number, number, number] = [1, 0, 0]
 ): Promise<Record<'left' | 'top' | 'width' | 'height', string>> {
     const clock = createManualClock()
     function Row() {
@@ -69,10 +78,8 @@ async function popInside(
         )
     }
     const view = await mount(<App show={true} />)
-    stub(
-        view.container.querySelector('[data-id="row"]') as HTMLElement,
-        view.container.querySelector('[data-block]') as HTMLElement
-    )
+    const row = view.container.querySelector('[data-id="row"]') as HTMLElement
+    standIn(row, drawn, [scale, scale, left0, top0])
     await view.rerender(<App show={false} />)
     const exiting = view.container.querySelector(
         '[data-id="row"]'
@@ -852,18 +859,7 @@ describe('react presence', () => {
             const row = view.container.querySelector(
                 '[data-id="row"]'
             ) as HTMLElement
-            row.getBoundingClientRect = () =>
-                ({
-                    left: 80,
-                    top: 10,
-                    x: 80,
-                    y: 10,
-                    right: 120,
-                    bottom: 30,
-                    width: 40,
-                    height: 20,
-                    toJSON: () => ({}),
-                }) as DOMRect
+            standIn(row, rect(80, 10, 40, 20))
             await view.rerender(<App show={true} width={40} />)
             await view.rerender(<App show={false} width={40} />)
             const exiting = view.container.querySelector(
@@ -1000,14 +996,11 @@ describe('react presence', () => {
                 borderLeft: '10px solid',
                 borderTop: '2px solid',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(30, 10, 40, 20)
-                block.getBoundingClientRect = rect(0, 0, 200, 100)
-                Object.defineProperty(block, 'scrollLeft', { value: 5 })
-                Object.defineProperty(block, 'scrollTop', { value: 3 })
-            }
+            rect(30, 10, 40, 20),
+            undefined,
+            // the border, less what is scrolled: 5 and 3
+            [1, 5, -1]
         )
-        // 30 - 10 (border) + 5 (scroll), 10 - 2 + 3
         expect(style.left).toBe('25px')
         expect(style.top).toBe('11px')
         expect(style.width).toBe('40px')
@@ -1022,12 +1015,10 @@ describe('react presence', () => {
                 height: 100,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(30, 10, 40, 20)
-                block.getBoundingClientRect = rect(0, 0, 400, 200)
-            },
+            rect(30, 10, 40, 20),
             // drawn 20 px tall at scale 2
-            { height: 10 }
+            { height: 10 },
+            [2, 0, 0]
         )
         expect(style.left).toBe('15px')
         expect(style.top).toBe('5px')
@@ -1036,9 +1027,7 @@ describe('react presence', () => {
     })
 
     it('uses page coordinates without a containing block', async () => {
-        const style = await popInside({}, (row) => {
-            row.getBoundingClientRect = rect(30, 10, 40, 20)
-        })
+        const style = await popInside({}, rect(30, 10, 40, 20))
         expect(style.left).toBe(`${30 + window.scrollX}px`)
         expect(style.top).toBe(`${10 + window.scrollY}px`)
     })
@@ -1053,10 +1042,7 @@ describe('react presence', () => {
                 height: 300,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(50, 94, 80, 40)
-                block.getBoundingClientRect = rect(0, 0, 400, 300)
-            },
+            rect(50, 94, 80, 40),
             {
                 width: 100,
                 height: 50,
@@ -1082,16 +1068,14 @@ describe('react presence', () => {
                 height: 100,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(50, 50, 60, 60)
-                block.getBoundingClientRect = rect(0, 0, 400, 200)
-            },
+            rect(50, 50, 60, 60),
             {
                 width: 60,
                 height: 30,
                 transform: 'matrix(0.5, 0, 0, 1, 0, 5)',
                 transformOrigin: '30px 15px',
-            }
+            },
+            [2, 0, 0]
         )
         expect(style).toEqual({
             left: '10px',
@@ -1250,5 +1234,163 @@ describe('react presence', () => {
         } finally {
             await view.unmount()
         }
+    })
+
+    describe('while a transition waits for data', () => {
+        const never = new Promise<never>(() => undefined)
+        const motion = {
+            initial: { opacity: 0 },
+            enter: ani.to(
+                { opacity: 1 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
+            exit: fadeOut.exit,
+        }
+
+        /** `A` and `B`, of which `B` leaves; then a transition to `next`, whose `D` never comes. */
+        async function leaveThen(next: string[]) {
+            const clock = createManualClock()
+            const exits: string[] = []
+            let set: (ids: string[]) => void = () => undefined
+            function Row({ id }: { id: string }) {
+                const presence = usePresence(motion, { clock: clock.clock })
+                if (id === 'D') throw never
+                return (
+                    <i
+                        ref={presence.ref}
+                        data-id={id}
+                        data-present={presence.isPresent}
+                        style={presence.style}
+                    />
+                )
+            }
+            function App() {
+                const [ids, setIds] = useState(['A', 'B'])
+                set = setIds
+                return (
+                    <Suspense fallback="waits">
+                        <AnimatePresence
+                            initial={false}
+                            onExitComplete={(key) => exits.push(key)}
+                        >
+                            {ids.map((id) => (
+                                <Row key={id} id={id} />
+                            ))}
+                        </AnimatePresence>
+                    </Suspense>
+                )
+            }
+            const view = await mount(<App />)
+            const frames = (count: number) =>
+                act(async () => {
+                    clock.frames(count)
+                })
+            await act(async () => set(['A']))
+            await frames(4)
+            await act(async () => startTransition(() => set(next)))
+            return {
+                view,
+                exits,
+                frames,
+                set: (ids: string[]) => act(async () => set(ids)),
+                look: () =>
+                    [...view.container.querySelectorAll<HTMLElement>('i')].map(
+                        ({ dataset, style }) =>
+                            `${dataset.id} ${dataset.present} ${Number(style.opacity || 1).toFixed(1)}`
+                    ),
+            }
+        }
+
+        it.each([
+            ['adds another', ['A', 'D']],
+            ['takes the rest', ['D']],
+            ['brings it back', ['A', 'B', 'D']],
+        ])('ends an exit of the page: one that %s', async (_, next) => {
+            const { view, exits, frames, look } = await leaveThen(next)
+            expect(look()[0]).toBe('A true 1.0')
+            expect(look()[1]).toMatch(/^B false 0\.[1-9]$/)
+            await frames(30)
+            expect(look()).toEqual(['A true 1.0'])
+            expect(exits).toEqual(['B'])
+            await view.unmount()
+        })
+
+        it('leaves no trace of a render that is given up', async () => {
+            const { view, exits, frames, set, look } = await leaveThen([
+                'B',
+                'D',
+            ])
+            // the page goes on from what it shows
+            await set(['A', 'C'])
+            expect(look().map((row) => row.slice(0, 7).trim())).toEqual([
+                'A true',
+                'B false',
+                'C true',
+            ])
+            await frames(30)
+            expect(look()).toEqual(['A true 1.0', 'C true 1.0'])
+            expect(exits).toEqual(['B'])
+            await view.unmount()
+        })
+    })
+
+    it('keeps children of two lists apart, and one without a key as another leaves', async () => {
+        const clock = createManualClock()
+        const exits: string[] = []
+        const mounts: string[] = []
+        function Row({ id }: { id: string }) {
+            const presence = usePresence(fadeOut, { clock: clock.clock })
+            useState(() => mounts.push(id))
+            return (
+                <i
+                    ref={presence.ref}
+                    data-id={id}
+                    data-present={presence.isPresent}
+                />
+            )
+        }
+        function App({ cards, first }: { cards: number[]; first: boolean }) {
+            return (
+                <AnimatePresence onExitComplete={(key) => exits.push(key)}>
+                    {cards.map((n) => (
+                        <Row key={n} id={`card${n}`} />
+                    ))}
+                    {[1, 2].map((n) => (
+                        <Row key={n} id={`toast${n}`} />
+                    ))}
+                    {first && <Row id="first" />}
+                    <Row id="second" />
+                </AnimatePresence>
+            )
+        }
+        const view = await mount(<App cards={[1, 2]} first={true} />)
+        const look = () =>
+            [...view.container.querySelectorAll<HTMLElement>('i')].map(
+                ({ dataset }) =>
+                    `${dataset.id}${dataset.present === 'true' ? '' : '-'}`
+            )
+        const all = ['card1', 'card2', 'toast1', 'toast2', 'first', 'second']
+        expect(look()).toEqual(all)
+        await view.rerender(<App cards={[1]} first={false} />)
+        expect(look()).toEqual([
+            'card1',
+            'card2-',
+            'toast1',
+            'toast2',
+            'first-',
+            'second',
+        ])
+        await act(async () => {
+            clock.frames(30)
+        })
+        expect(look()).toEqual(['card1', 'toast1', 'toast2', 'second'])
+        expect(exits[0]).toBe('2')
+        expect(exits).toHaveLength(2)
+        // none was made again
+        expect(new Set(mounts)).toEqual(new Set(all))
+        expect(mounts.filter((id) => id === 'second').length).toBe(
+            mounts.filter((id) => id === 'card1').length
+        )
+        await view.unmount()
     })
 })

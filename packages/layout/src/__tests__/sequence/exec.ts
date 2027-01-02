@@ -78,6 +78,17 @@ export interface RunOptions {
 }
 
 const TOL = 0.5
+/** The ops that change a box at once when no capture waits. */
+const MOVES_BOX = new Set<string>(['c.centred', 'c.class', 'c.style', 'c.move'])
+/** The ops after which a held size may be at home at once. */
+const SNAPS = new Set<string>([
+    'c.resize',
+    'c.bare',
+    'key',
+    'reduced',
+    'mode',
+    'hide',
+])
 /** A landing's target origin moved by less is the same target (§5.7 on the origin track). */
 const LANDING_ORIGIN_TOL = 0.01
 /** Measurement switch: every drawn velocity from the painted-frame finite difference. */
@@ -154,14 +165,24 @@ interface Drive {
     releasedMoving: boolean
     /**
      * The completion resolved `'ended'` in the release's own task: there was
-     * nothing to land, and the node is at rest from that task on (§5.10).
+     * nothing to land, and the node is at rest from that task on (§5.10). Or it
+     * ended since, and a later flush moved it again.
      */
-    landedAtOnce: boolean
+    landed: boolean
+    /** Taken from a landing that a frame drew: it may have run until then. */
+    caughtLanding: boolean
 }
 
 interface Check {
     readonly name: string
-    readonly seg: Segment
+    seg: Segment
+    /**
+     * What is right as well: a commit that moves a parent and leaves its
+     * child's A where it was keeps the child's track, or, where the parent is
+     * drawn scaled, plans it again from what is drawn (§5.7 path 3, J-032).
+     * The first frame after the page hid is another such case.
+     */
+    or?: Segment | undefined
     readonly from: number
     frames: number
     readonly label: string
@@ -212,6 +233,8 @@ const r6 = (v: number) => Math.round(v * 1e6) / 1e6
 const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
 /** The scope's default `threshold` (§5.1; the scenes set none). */
 const THRESHOLD = 1
+/** Up to this rate, px/s, a drawn box is at rest (§4.5). */
+const STILL = 1e-3
 /** §5.7's `moved` distance at a centred origin: its origin and size channels. */
 const channelDistance = (a: Box, b: Box) =>
     Math.max(
@@ -280,6 +303,20 @@ export async function runSequence(
     let at = -1
     let lastFrame = mc.now
     let ordinaryMs = 1000 / 60
+    /** The latest gap, whole or not: what the frame after a suspension is worth. */
+    let latestMs = 1000 / 60
+    /** The most the frame being observed gives a track that starts. */
+    let frameMs = 1000 / 60
+    /** How far the last frame took each size. */
+    const sizeStep = new Map<string, { w: number; h: number }>()
+    /** An op since that frame gave something a size at once. */
+    let sizeSnaps = false
+    /** A capture waits for its flush: a change now is one to play. */
+    let captured = false
+    /** Clock ms of the last frame. */
+    let paintedAt = mc.now
+    /** Whether that frame is the first after a suspension. */
+    let late = false
     let whole = false
     let resumed = false
     let frames = 0
@@ -607,6 +644,58 @@ export async function runSequence(
                 )
         }
 
+        // I8: nor does its size jump home, held or landing: one that is far
+        // from its own goes on at the rate it had
+        for (const [name, box] of painted) {
+            const was = lastPainted.get(name)
+            if (!was) continue
+            const step = { w: box.w - was.w, h: box.h - was.h }
+            const before = sizeStep.get(name)
+            sizeStep.set(name, step)
+            const hold = world.ps.get(name)!.hold
+            const { layout } = items.get(name)!
+            if (
+                !animate ||
+                !(
+                    hold === 'held' ||
+                    (hold === 'landing' && landingLive(name))
+                ) ||
+                now - paintedAt > 17 ||
+                sizeSnaps
+            )
+                continue
+            for (const side of ['w', 'h'] as const) {
+                const far = Math.abs(was[side] - layout[side])
+                const moved = Math.abs(step[side])
+                // one that is home already stays there in the hand, but for
+                // what the speed it came with takes it past
+                if (
+                    hold === 'held' &&
+                    far <= TOL &&
+                    Math.abs(box[side] - layout[side]) > TOL &&
+                    moved > 3 * Math.abs(before?.[side] ?? 0)
+                )
+                    fail(
+                        'I8',
+                        name,
+                        `held ${side} left home ${layout[side]} for ${box[side].toFixed(2)}`
+                    )
+                if (
+                    far > 5 &&
+                    // a duration that is nearly over, or one that starts
+                    // from rest, may take more of the way than this
+                    moved > far * (before ? 0.4 : 0.7) &&
+                    moved > 3 * Math.abs(before?.[side] ?? 0)
+                )
+                    fail(
+                        'I8',
+                        name,
+                        `held ${side} jumped from ${was[side].toFixed(2)} to ${box[side].toFixed(2)}, home at ${layout[side]}`
+                    )
+            }
+        }
+        sizeSnaps = false
+
         // I8 / I2 (§5.10): every rider of a held or landing parent paints at
         // its residual plus the parent's common displacement h, every frame
         for (const [name, rider] of [...riders]) {
@@ -627,7 +716,7 @@ export async function runSequence(
                 riders.delete(name)
                 continue
             }
-            if (rider.seg) firstFrame(rider.seg, now, ordinaryMs)
+            if (rider.seg) firstFrame(rider.seg, now, frameMs, late)
             // a contract miss (c.bare) leaves its track aimed at the old A
             // until the next flush: no geometry is owed for it until then
             if (bareStale.has(name)) continue
@@ -663,8 +752,19 @@ export async function runSequence(
         }
 
         // I2: the first frames after a re-plan follow the oracle
-        for (const seg of segments.values()) firstFrame(seg, now, ordinaryMs)
-        for (const check of checks) firstFrame(check.seg, now, ordinaryMs)
+        // (a clock that idled and started again inside an op has forgotten
+        // that the page hid: either is right)
+        if (late)
+            for (const check of checks)
+                if (!check.seg.started && !check.or) {
+                    check.or = { ...check.seg }
+                    firstFrame(check.or, now, ordinaryMs)
+                }
+        for (const seg of segments.values()) firstFrame(seg, now, frameMs, late)
+        for (const check of checks) {
+            firstFrame(check.seg, now, frameMs, late)
+            if (check.or) firstFrame(check.or, now, frameMs, late)
+        }
         // the oracle keeps a segment only while it matches the drawn boxes:
         // its velocity seeds a later re-plan only when it is still true
         for (const [name, seg] of [...segments]) {
@@ -689,13 +789,24 @@ export async function runSequence(
                 checks.splice(i, 1)
                 continue
             }
+            const off = (want: Box) =>
+                check.originOnly
+                    ? Math.max(
+                          Math.abs(centre(box).x - centre(want).x),
+                          Math.abs(centre(box).y - centre(want).y)
+                      )
+                    : diff(box, want)
+            if (check.or) {
+                const other = off(predict(check.or, now))
+                if (off(predict(check.seg, now)) > TOL) {
+                    // it was the other one
+                    check.seg = check.or
+                    segments.set(check.name, check.or)
+                    check.or = undefined
+                } else if (other > TOL) check.or = undefined
+            }
             const want = predict(check.seg, now)
-            const e = check.originOnly
-                ? Math.max(
-                      Math.abs(centre(box).x - centre(want).x),
-                      Math.abs(centre(box).y - centre(want).y)
-                  )
-                : diff(box, want)
+            const e = off(want)
             if (!(e <= TOL))
                 fail(
                     'I2',
@@ -771,7 +882,14 @@ export async function runSequence(
                         drive.name,
                         'handle still held after its terminal op'
                     )
-                if (now <= drive.deadline) bound += 1
+                // a landing outlives its own way home while a child's
+                // residual still rides it (§5.10)
+                const ridden = [...items.values()].some(
+                    (it) =>
+                        it.spec.parent === drive.name &&
+                        now <= (busyUntil.get(it.name) ?? 0)
+                )
+                if (now <= drive.deadline || ridden) bound += 1
             }
         }
         if (group.stats.holds > bound)
@@ -781,6 +899,7 @@ export async function runSequence(
                 `stats.holds ${group.stats.holds} > live and landing holds ${bound}`
             )
         for (const [name, box] of painted) lastPainted.set(name, box)
+        paintedAt = now
         framePrev = frameNow
         framePrevAt = frameNowAt
         frameNow = painted
@@ -833,6 +952,16 @@ export async function runSequence(
                 if (!hv) return null
                 return { x: r.x + hv.x, y: r.y + hv.y, w: r.w, h: r.h }
             }
+            // a participant under a held or landing parent with no rider record
+            // moves with h, by a residual the oracle did not plan
+            const above = items.get(name)?.spec.parent
+            if (
+                above &&
+                (world.ps.get(above)?.hold === 'held' ||
+                    (world.ps.get(above)?.hold === 'landing' &&
+                        landingLive(above)))
+            )
+                return null
             const seg = segments.get(name)
             if (seg)
                 return seg.started
@@ -854,6 +983,13 @@ export async function runSequence(
         return known
     }
 
+    /** Whether a track or residual the oracle planned for `name` still runs. */
+    function ownRuns(name: string): boolean {
+        const rider = riders.get(name)
+        const seg = rider ? rider.seg : segments.get(name)
+        return seg != null && (!seg.started || running(seg, lastFrame))
+    }
+
     function drawnOriginVelocity(
         name: string
     ): { x: number; y: number } | null {
@@ -868,7 +1004,7 @@ export async function runSequence(
      */
     function landingLive(name: string): boolean {
         const d = drives.get(name)
-        if (!d || d.expect !== 'terminal' || d.landedAtOnce) return false
+        if (!d || d.expect !== 'terminal' || d.landed) return false
         const seg = segments.get(name)
         if (seg) return !seg.started || running(seg, lastFrame)
         const it = items.get(name)
@@ -886,8 +1022,10 @@ export async function runSequence(
      * Plans `rider`'s residual under its held or landing `parent` (§5.10): from
      * `(drawn − h(t_k), v − ḣ(t_k))` toward its A, h and ḣ from the parent's
      * painted origin and its painted-frame velocity (its rest origin is fixed
-     * between flushes). At a take, a rider with no track (at rest at its A) gets
-     * none: its residual is A. A moving rider continues the last painted
+     * between flushes). At a take, a rider with no track gets one only when the
+     * take would displace it by `threshold` or more (a counter-projected child
+     * of a flying parent, drawn at its A and not at A + h); else its residual is
+     * A. A moving rider continues the last painted
      * frame's time (§4.5); one at rest starts at the flush.
      */
     function planResidual(
@@ -899,11 +1037,14 @@ export async function runSequence(
         // the drawn velocities just before the event (a take forgets the
         // subtree's segments, so it measures them first)
         v: Box | null = drawnVelocity(rider.name),
-        hv: { x: number; y: number } | null = drawnOriginVelocity(parent.name)
+        hv: { x: number; y: number } | null = drawnOriginVelocity(parent.name),
+        // a take: whether the rider's own track or residual runs
+        tracked = false
     ): void {
         // a rider or parent whose motion the oracle does not know: no residual
         if (!v || !hv) {
             riders.delete(rider.name)
+            busyUntil.set(rider.name, mc.now + 2000)
             return
         }
         const hx = centre(parentDrawn).x - centre(parent.layout).x
@@ -918,8 +1059,6 @@ export async function runSequence(
         segments.delete(rider.name)
         for (let i = checks.length - 1; i >= 0; i--)
             if (checks[i]!.name === rider.name) checks.splice(i, 1)
-        // at rest at its A: the painted box agrees to the jsdom model's float
-        // noise (1e-4 px) and nothing moves it
         const prior = riders.get(rider.name)?.seg
         if (at === 'flush' && prior && !prior.started) {
             // no frame has drawn the residual: the re-plan keeps its start
@@ -939,8 +1078,11 @@ export async function runSequence(
             })
             return
         }
-        const atRest = diff(drawn, rider.layout) < 1e-4 && speed(v) < 1e-3
-        if (at === 'take' && atRest) {
+        if (
+            at === 'take' &&
+            !tracked &&
+            channelDistance(start, rider.layout) < THRESHOLD
+        ) {
             riders.set(rider.name, {
                 parent: parent.name,
                 seg: null,
@@ -949,7 +1091,7 @@ export async function runSequence(
             })
             return
         }
-        const moving = speed(rv) > 1e-6
+        const moving = speed(rv) > STILL
         // §5.7 on the residual: at a flush a rider with no running residual
         // re-plans only when its (B − h) is at least `threshold` from its A;
         // below it, it rides h at A (the engine's sub-threshold rule; real
@@ -997,13 +1139,17 @@ export async function runSequence(
     let capturePainted: Map<string, Box> | null = null
     /** Clock ms until which a participant's own track may run (I8 riders). */
     const busyUntil = new Map<string, number>()
+    /** The frame count at the flush that last wrote a held participant's pose. */
+    const flushedAt = new Map<string, number>()
+    /** Until when size channels that were planned on a landing may run. */
+    const sizing = new Map<string, number>()
 
     function landingDeadline(
         name: string,
         v: { x: number; y: number }
     ): number {
         const it = items.get(name)!
-        const from = lastPainted.get(name) ?? it.layout
+        const from = lastPainted.get(name) ?? heldResized.get(name) ?? it.layout
         const dist = Math.max(
             Math.abs(centre(from).x - centre(it.layout).x),
             Math.abs(centre(from).y - centre(it.layout).y),
@@ -1075,6 +1221,11 @@ export async function runSequence(
     const bareWarned = new Set<string>()
     /** Moving participants changed by c.bare since the last flush (I8 waived). */
     const bareStale = new Set<string>()
+    /** The origin last painted of a hold whose release adopted a resize in place. */
+    const adoptedShown = new Map<
+        string,
+        { readonly frames: number; readonly origin: { x: number; y: number } }
+    >()
     /** Frames drawn since each take (a painted hold, §4.5). */
     const takenAt = new Map<string, number>()
 
@@ -1115,9 +1266,11 @@ export async function runSequence(
                 scaled !== snap &&
                 !world.reduced &&
                 !world.hidden
-            const possible =
-                !keyed.has(it.name) &&
-                (!measured || toggled || diff(old!, it.layout) > 1e-6)
+            // one whose key changed plans nothing, but its hold or landing, and
+            // one it rides, still ends at this flush
+            const possible = keyed.has(it.name)
+                ? drives.size > 0
+                : !measured || toggled || diff(old!, it.layout) > 1e-6
             if (definite) ledger.diagnostic(code, it.name)
             else if (possible || snap) ledger.maybeDiagnostic(code, it.name)
             else continue
@@ -1183,6 +1336,18 @@ export async function runSequence(
                 await platform.settle()
                 planAfterFlush(before, paintedNow)
                 bareStale.clear()
+                // a flush across a scale change of the root snaps its movers
+                // (§4.2): what it presents is the last thing shown, though no
+                // frame has drawn since
+                if (world.scaled || scaledAtCapture)
+                    for (const it of items.values())
+                        if (it.el.isConnected)
+                            lastPainted.set(
+                                it.name,
+                                world.scaled
+                                    ? platform.painted(it.el, root)
+                                    : it.layout
+                            )
                 // the kill switch snaps at the flush: what is presented is the
                 // new layout, though no frame has drawn since. A reduced flush
                 // jumps the rest, but never a held node or its riders: the
@@ -1220,11 +1385,17 @@ export async function runSequence(
                 if (mc.now <= (busyUntil.get(it.name) ?? 0))
                     bareStale.add(it.name)
                 relayout()
+                const busyBefore = new Map(busyUntil)
                 forget(it.name)
-                // the DOM change of a resting leaf is presented at once, no
-                // frame needed; a moving one's presented box is not predicted
-                // until the next flush (a contract miss, §11.3 I8)
-                if (!bareStale.has(it.name)) lastPainted.set(it.name, it.layout)
+                // it moves no node: one at rest stays at rest
+                for (const q of items.values())
+                    if (mc.now > (busyBefore.get(q.name) ?? 0))
+                        busyUntil.set(q.name, busyBefore.get(q.name) ?? 0)
+                // the DOM change is presented at once, no frame needed: a
+                // leaf with no pose at its layout, one that moves or stands
+                // under a moving parent at its new layout through the poses
+                // last written (measured truth, §4.5)
+                lastPainted.set(it.name, platform.painted(it.el, root))
                 const want = bareWarned.has(it.name) ? 0 : 1
                 bareWarned.add(it.name)
                 await platform.settle()
@@ -1304,6 +1475,9 @@ export async function runSequence(
             case 'take': {
                 const it = item(target)
                 const box = platform.painted(it.el, root)
+                // one that a flush moved with its pointer is taken from there
+                if (flushedAt.get(it.name) === frames)
+                    lastPainted.set(it.name, box)
                 const handle = group.take(it.el)
                 // I8 (§5.10): the handle's velocity is the drawn origin's, the
                 // box rate with the size rate at the origin fraction (50 %)
@@ -1348,6 +1522,7 @@ export async function runSequence(
                               child,
                               drawn: platform.painted(child.el, root),
                               v: drawnVelocity(child.name),
+                              runs: ownRuns(child.name),
                           }))
                     : []
                 const hvTake = drawnOriginVelocity(it.name)
@@ -1357,7 +1532,28 @@ export async function runSequence(
                 for (const [n, until] of busyUntil)
                     if (until !== busyBefore.get(n))
                         busyUntil.set(n, busyBefore.get(n) ?? 0)
-                takenAt.set(it.name, frames)
+                // its size channels may have been planned again with its parent
+                const above = it.spec.parent
+                if (above !== null && above !== undefined)
+                    busyUntil.set(
+                        it.name,
+                        Math.max(
+                            busyUntil.get(it.name) ?? 0,
+                            busyUntil.get(above) ?? 0
+                        )
+                    )
+                // §4.5: a landing no frame has drawn since its release keeps the
+                // painted state of the hold it came from, unless its key
+                // changed: that ended it
+                const caught = drives.get(it.name)
+                if (
+                    wasHold !== 'landing' ||
+                    caught?.expect !== 'terminal' ||
+                    caught.landed ||
+                    caught.releasedFrame !== frames ||
+                    !takenAt.has(it.name)
+                )
+                    takenAt.set(it.name, frames)
                 const moving =
                     Math.abs(handle.velocity.x) + Math.abs(handle.velocity.y) >
                     1e-6
@@ -1371,7 +1567,12 @@ export async function runSequence(
                     deadline: Number.POSITIVE_INFINITY,
                     releasedFrame: -1,
                     releasedMoving: false,
-                    landedAtOnce: false,
+                    landed: false,
+                    caughtLanding:
+                        wasHold === 'landing' &&
+                        caught?.expect === 'terminal' &&
+                        !caught.landed &&
+                        caught.releasedFrame !== frames,
                 })
                 // a take under the kill switch reports its element (§5.10)
                 if (world.mode === 'snap')
@@ -1387,7 +1588,8 @@ export async function runSequence(
                             box,
                             'take',
                             plan.v,
-                            hvTake
+                            hvTake,
+                            plan.runs
                         )
                 return
             }
@@ -1456,18 +1658,26 @@ export async function runSequence(
                     // unpainted one starts from rest at the release (§4.5)
                     const painted = frames > (takenAt.get(it.name) ?? frames)
                     if (from) {
-                        const seg = segment(
-                            motion,
-                            from,
-                            it.layout,
-                            { x: v.x, y: v.y, w: 0, h: 0 },
-                            painted ? lastFrame : mc.now,
-                            !painted
-                        )
+                        const landing = (on: boolean) =>
+                            segment(
+                                motion,
+                                from,
+                                it.layout,
+                                { x: v.x, y: v.y, w: 0, h: 0 },
+                                on ? lastFrame : mc.now,
+                                !on
+                            )
+                        const seg = landing(painted)
                         segments.set(it.name, seg)
                         checks.push({
                             name: it.name,
                             seg,
+                            // a landing caught where it ends was painted
+                            // while it ran, and its hold stays so (§4.5)
+                            or:
+                                !painted && d.caughtLanding
+                                    ? landing(true)
+                                    : undefined,
                             from: mc.now,
                             frames: 0,
                             label: `${name}(${v.x},${v.y})`,
@@ -1475,20 +1685,33 @@ export async function runSequence(
                         })
                     }
                 }
+                // the size channels keep the track they had through the hold
+                const sized = busyUntil.get(it.name) ?? 0
+                if (mc.now <= sized)
+                    sizing.set(
+                        it.name,
+                        Math.max(sized, sizing.get(it.name) ?? 0)
+                    )
                 // R10 (5.A ruling): the release's read adopts a held resize in
                 // place, which no frame drew: from this task the node is
                 // presented at its CSS box under the pose last painted (a
-                // translation: the hold has no scale), as a c.bare's is
-                // (measured truth, §4.5). The release origin above stays the
-                // painted one (§5.10)
+                // translation, and a scale while its size channels run), as a
+                // c.bare's is (measured truth, §4.5). The release origin above
+                // stays the painted one (§5.10)
                 const shown = lastPainted.get(it.name)
                 const laidOut = heldResized.get(it.name)
                 if (laidOut && shown) {
+                    const w = (it.layout.w * shown.w) / laidOut.w
+                    const h = (it.layout.h * shown.h) / laidOut.h
+                    const from = centre(laidOut)
+                    const to = centre(it.layout)
+                    const drawn = centre(shown)
+                    adoptedShown.set(it.name, { frames, origin: drawn })
                     lastPainted.set(it.name, {
-                        x: it.layout.x + shown.x - laidOut.x,
-                        y: it.layout.y + shown.y - laidOut.y,
-                        w: it.layout.w,
-                        h: it.layout.h,
+                        x: to.x + drawn.x - from.x - w / 2,
+                        y: to.y + drawn.y - from.y - h / 2,
+                        w,
+                        h,
                     })
                 }
                 heldResized.delete(it.name)
@@ -1499,7 +1722,7 @@ export async function runSequence(
                     state !== (name === 'cancel' ? 'cancelled' : 'released')
                 )
                     fail('I6', it.name, `${name}: handle ${state}`)
-                d.landedAtOnce = ended
+                d.landed = ended
                 // a reduced 'jump' lands at once at A and restores in the
                 // release task: that is what the next paint shows (§5.10
                 // 'ended'; 5.A ruling R4, the F18 family)
@@ -1515,7 +1738,7 @@ export async function runSequence(
                     // origin already at A's (§5.10). The node rests at its
                     // layout from this task, restored here: that is what the
                     // next paint shows, for it and its riders
-                    const from = lastPainted.get(it.name)
+                    const from = shown
                     const a = centre(it.layout)
                     if (from) {
                         const o = centre(from)
@@ -1561,9 +1784,7 @@ export async function runSequence(
                     name: it.name,
                     // a landing that ended at once left a node at rest
                     released:
-                        releasing &&
-                        wasHold === 'landing' &&
-                        !releasing.landedAtOnce
+                        releasing && wasHold === 'landing' && !releasing.landed
                             ? releasing
                             : null,
                     segments: new Map(segments),
@@ -1588,6 +1809,7 @@ export async function runSequence(
                         (wasHold === 'landing' &&
                             releasing.releasedFrame === frames &&
                             releasing.releasedMoving &&
+                            !releasing.landed &&
                             // a reduced-motion change re-plans a landing as a jump
                             !world.reduced))
                 departs(it.name, live)
@@ -1639,8 +1861,16 @@ export async function runSequence(
                 forget(it.name)
                 keyed.add(it.name)
                 // the change restores owned styles in this task (§4.7): what the
-                // next paint shows is the restored box, not the last frame's
-                lastPainted.set(it.name, platform.painted(it.el, root))
+                // next paint shows is the restored box, not the last frame's,
+                // and so what stands under it (a held one is put back at its
+                // held point)
+                for (const q of items.values())
+                    if (
+                        q === it ||
+                        (q.spec.parent === it.name &&
+                            world.ps.get(q.name)?.hold !== 'held')
+                    )
+                        lastPainted.set(q.name, platform.painted(q.el, root))
                 return
             }
             case 'kill': {
@@ -1669,6 +1899,11 @@ export async function runSequence(
                     }
                     segments.clear()
                     checks.length = 0
+                    // the switch restores every node in this task (§7.2): that
+                    // is what the next paint shows
+                    for (const it of items.values())
+                        if (it.el.isConnected)
+                            lastPainted.set(it.name, it.layout)
                 }
                 return
             }
@@ -1677,11 +1912,16 @@ export async function runSequence(
                 mc.setReducedMotion(world.reduced)
                 segments.clear()
                 checks.length = 0
+                // it ends a landing, and turned back does not start it again
+                for (const d of drives.values()) d.releasedMoving = false
                 return
             case 'hidden':
                 disturb()
                 mc.setHidden(world.hidden)
-                if (!world.hidden) resumed = true
+                // the clock is suspended by a page that hides while it runs
+                if (world.hidden && mc.pending > 0) resumed = true
+                // and a landing loses the time of the frame after it
+                for (const d of drives.values()) d.deadline += FRAME_MS.jank
                 segments.clear()
                 checks.length = 0
                 return
@@ -1702,18 +1942,19 @@ export async function runSequence(
                 const evaluations = platform.dev?.evaluations ?? 0
                 // the clock's ordinary frame: the latest gap of at most 50 ms
                 // of a frame it ran (an idle clock runs none; the first frame
-                // after a hidden period is a suspension, not a gap). The gap
+                // after the page hides is a suspension, not a gap; those that
+                // still come in a hidden page are frames). The gap
                 // from an idle clock's start is a part of one: it only raises it
                 const ran = mc.pending > 0
-                const ticks = ran && !world.hidden && !resumed
+                const ticks = ran && !resumed
+                late = ran && resumed
                 resumed = false
                 mc.frame(FRAME_MS[name])
-                if (
-                    ticks &&
-                    FRAME_MS[name] <= ORDINARY_LIMIT_MS &&
-                    (whole || FRAME_MS[name] > ordinaryMs)
-                )
-                    ordinaryMs = FRAME_MS[name]
+                if (ticks && FRAME_MS[name] <= ORDINARY_LIMIT_MS) {
+                    latestMs = FRAME_MS[name]
+                    if (whole || latestMs > ordinaryMs) ordinaryMs = latestMs
+                }
+                frameMs = late ? Math.min(latestMs, ordinaryMs) : ordinaryMs
                 whole = ran
                 await platform.settle()
                 if (platform.dev && before) {
@@ -1760,10 +2001,16 @@ export async function runSequence(
         keyed.clear()
         if (!animate || scaled) {
             segments.clear()
+            // a new identity snaps (§4.7), in a hidden page too
+            for (const name of rekeyed)
+                if (world.ps.get(name)?.hold !== 'held')
+                    lastPainted.set(name, item(name).layout)
             return
         }
         const busy =
-            (motion.type === 'spring' ? 1.5 : motion.duration) * 1000 + 100
+            // and what a first frame may come late by, as it counts as one
+            (motion.type === 'spring' ? 1.5 : motion.duration) * 1000 +
+            FRAME_MS.jank
         const prevBusy = new Map(busyUntil)
         for (const it of items.values()) {
             const o = before?.get(it.name)
@@ -1788,7 +2035,13 @@ export async function runSequence(
                         d.el.isConnected
                 )
                 if (!departing) continue
-                const dB = lastPainted.get(departing.name)
+                // (one that a flush moved with its pointer leaves from there,
+                // though no frame has drawn it)
+                const dB = (
+                    flushedAt.get(departing.name) === frames
+                        ? paintedNow
+                        : lastPainted
+                ).get(departing.name)
                 if (!dB) continue
                 const root2 = departing.spec.parent ?? departing.name
                 const rel =
@@ -1807,7 +2060,7 @@ export async function runSequence(
                 if (from.frames !== frames) continue
                 const dv = from.velocity.get(departing.name)
                 if (!dv) continue
-                const v: Box | null = speed(dv) > 1e-6 ? dv : null
+                const v: Box | null = speed(dv) > STILL ? dv : null
                 const moving = v !== null
                 const seg = segment(
                     motion,
@@ -1829,7 +2082,25 @@ export async function runSequence(
             }
             if (!old || !B) continue
             // a held node keeps its held point; the hold takes the new layout
-            if (p.hold === 'held' || p.hold === 'invalidated') continue
+            if (p.hold === 'held') {
+                flushedAt.set(it.name, frames)
+                // and draws it there in its new size, before any frame
+                const laidOut = heldResized.get(it.name)
+                const shown = lastPainted.get(it.name)
+                if (laidOut && shown) {
+                    const o = centre(shown)
+                    const w = (it.layout.w * shown.w) / laidOut.w
+                    const h = (it.layout.h * shown.h) / laidOut.h
+                    lastPainted.set(it.name, {
+                        x: o.x - w / 2,
+                        y: o.y - h / 2,
+                        w,
+                        h,
+                    })
+                    heldResized.delete(it.name)
+                }
+                continue
+            }
             // §5.10: a flush while the parent is held or landing re-plans a
             // rider's residual from its measured (B − h(t_k), v − ḣ(t_k)),
             // kept or retargeted by §5.7 on the residual: a running residual
@@ -1860,10 +2131,102 @@ export async function runSequence(
                 continue
             }
             if (heldAncestor(world, p)) continue
+            // a flush writes a landing's first pose, also one no frame has
+            // drawn: it is presented at the origin it starts from, no more at
+            // the CSS box of a resize its release adopted (§5.10; R10)
+            const adopted = adoptedShown.get(it.name)
+            if (adopted?.frames === frames && p.hold === 'landing') {
+                const { w, h } = lastPainted.get(it.name) ?? it.layout
+                lastPainted.set(it.name, {
+                    x: adopted.origin.x - w / 2,
+                    y: adopted.origin.y - h / 2,
+                    w,
+                    h,
+                })
+            }
+            adoptedShown.delete(it.name)
             // a running node whose A did not move keeps its own view-space
-            // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled)
-            if (diff(old, it.layout) < 1e-9) continue
-            if (rekeyed.has(it.name)) {
+            // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled);
+            // one with a new identity (§4.7) is presented at its A from here,
+            // unless a hold taken since already lands it
+            if (diff(old, it.layout) < 1e-9) {
+                if (rekeyed.has(it.name)) {
+                    if (p.hold !== 'landing')
+                        lastPainted.set(it.name, it.layout)
+                    continue
+                }
+                // its parent's new identity drew it elsewhere until this flush
+                if (parentItem && rekeyed.has(parentItem.name))
+                    lastPainted.set(it.name, platform.painted(it.el, root))
+                const kept = segments.get(it.name)
+                if (!kept) {
+                    // at rest and not where it is at rest (a style of its own
+                    // was lost): the flush brings it home
+                    if (
+                        p.hold !== 'landing' &&
+                        mc.now > (prevBusy.get(it.name) ?? 0) &&
+                        diff(B, it.layout) >= THRESHOLD
+                    ) {
+                        const seg = segment(
+                            motion,
+                            B,
+                            it.layout,
+                            null,
+                            mc.now,
+                            true
+                        )
+                        segments.set(it.name, seg)
+                        checks.push({
+                            name: it.name,
+                            seg,
+                            from: mc.now,
+                            frames: 0,
+                            label: `re-plan ${it.name} (moved by itself)`,
+                        })
+                        busyUntil.set(it.name, mc.now + busy)
+                    }
+                    continue
+                }
+                const was = parentItem && before?.get(parentItem.name)
+                if (
+                    was &&
+                    p.hold !== 'landing' &&
+                    kept.started &&
+                    running(kept, lastFrame) &&
+                    (Math.abs(was.x - parentItem.layout.x) >= 0.01 ||
+                        Math.abs(was.y - parentItem.layout.y) >= 0.01)
+                ) {
+                    const v = drawnVelocity(it.name)
+                    if (v && speed(v) > STILL) {
+                        // its velocity from here is that of either
+                        segments.delete(it.name)
+                        busyUntil.set(it.name, mc.now + busy)
+                        for (let i = checks.length - 1; i >= 0; i--)
+                            if (checks[i]!.name === it.name) checks.splice(i, 1)
+                        checks.push({
+                            name: it.name,
+                            seg: kept,
+                            or: segment(
+                                motion,
+                                lastPainted.get(it.name) ?? B,
+                                it.layout,
+                                v,
+                                lastFrame,
+                                false
+                            ),
+                            from: mc.now,
+                            frames: 0,
+                            label: `kept or planned again ${it.name}`,
+                        })
+                    }
+                }
+                continue
+            }
+            // (one a hold taken since already lands is not new: it goes on)
+            if (
+                rekeyed.has(it.name) &&
+                !(p.hold === 'landing' && landingLive(it.name))
+            ) {
                 // a new identity snaps (§4.7)
                 forget(it.name)
                 // a snap is presented at the flush, though no frame has drawn since
@@ -1871,6 +2234,11 @@ export async function runSequence(
                 continue
             }
             if (p.hold === 'landing' && landingLive(it.name)) {
+                if (
+                    Math.abs(old.w - it.layout.w) > 1e-9 ||
+                    Math.abs(old.h - it.layout.h) > 1e-9
+                )
+                    sizing.set(it.name, mc.now + busy)
                 // the landing is an origin track: it is kept (§5.7) while the
                 // origin of its target is unchanged; a size-only change
                 // retargets the size channels, which keep their own track
@@ -1922,9 +2290,7 @@ export async function runSequence(
                     forget(it.name)
                     continue
                 }
-                const moving =
-                    Math.abs(ov.x) + Math.abs(ov.y) > 1e-6 ||
-                    (seg0 !== undefined && running(seg0, lastFrame))
+                const moving = Math.max(Math.abs(ov.x), Math.abs(ov.y)) > STILL
                 // an origin track: the box at A's size about the presented origin
                 const o = centre(lastPainted.get(it.name) ?? B)
                 const L = it.layout
@@ -1947,13 +2313,23 @@ export async function runSequence(
                 })
                 continue
             }
+            // what moves it from here is no landing
+            const over = drives.get(it.name)
+            if (p.hold === 'landing' && over) over.landed = true
             const seg0 = segments.get(it.name)
             let seg: Segment
+            let or: Segment | undefined
             if (seg0 && !seg0.started) {
-                // two flushes in one frame: the re-planned track was never
-                // drawn, so its presented start is not painted state (§4.5)
-                forget(it.name)
-                continue
+                // two flushes in one frame: no frame has drawn the track, so
+                // the re-plan keeps its start, its velocity and its origin (§4.5)
+                seg = segment(
+                    motion,
+                    seg0.spec.before,
+                    it.layout,
+                    seg0.spec.velocity,
+                    seg0.t0,
+                    seg0.cap
+                )
             } else {
                 // a running track re-plans from the last painted frame's state
                 // with its drawn velocity and continues its time; a node at
@@ -1963,24 +2339,35 @@ export async function runSequence(
                 // a track the oracle did not plan (a retained handoff, a
                 // contract miss, a policy re-plan) may still run: no prediction
                 if (!seg0 && mc.now <= (prevBusy.get(it.name) ?? 0)) continue
-                const v =
-                    seg0 && running(seg0, lastFrame)
-                        ? drawnVelocity(it.name)
-                        : null
-                const moving = v !== null && speed(v) > 1e-3
-                seg = segment(
-                    motion,
-                    moving ? (lastPainted.get(it.name) ?? B) : B,
-                    it.layout,
-                    moving ? v : null,
-                    moving ? lastFrame : mc.now,
-                    !moving
-                )
+                // so may the size channels of what a landing brought home
+                if (mc.now <= (sizing.get(it.name) ?? 0)) {
+                    segments.delete(it.name)
+                    continue
+                }
+                const planned = (v: Box | null) => {
+                    const moving = v !== null && speed(v) > STILL
+                    return segment(
+                        motion,
+                        moving ? (lastPainted.get(it.name) ?? B) : B,
+                        it.layout,
+                        moving ? v : null,
+                        moving ? lastFrame : mc.now,
+                        !moving
+                    )
+                }
+                const runs = seg0 !== undefined && running(seg0, lastFrame)
+                seg = planned(runs ? drawnVelocity(it.name) : null)
+                // drawn to the bit where it ends, it may run or be over
+                if (seg0 && running(seg0, lastFrame - 1e-6) !== runs)
+                    or = planned(velocityAt(seg0, lastFrame - 0.2))
+                else if (seg0 && running(seg0, lastFrame + 1e-6) !== runs)
+                    or = planned(null)
             }
             segments.set(it.name, seg)
             checks.push({
                 name: it.name,
                 seg,
+                or,
                 from: mc.now,
                 frames: 0,
                 label: `re-plan ${it.name}`,
@@ -2000,6 +2387,11 @@ export async function runSequence(
             at = i
             const op = ops[i]!
             const isFrame = FRAME_OPS.has(op[0])
+            // (§5.10 R10: a resize in a hold is adopted in place; §4.7; snap)
+            if (SNAPS.has(op[0]) || (!captured && MOVES_BOX.has(op[0])))
+                sizeSnaps = true
+            if (op[0] === 'capture') captured = true
+            if (op[0] === 'flush') captured = false
             try {
                 await exec(op)
             } catch (error) {
@@ -2012,6 +2404,8 @@ export async function runSequence(
             }
             await platform.settle()
             drainEvents(`op ${i} ${JSON.stringify(op)}`)
+            // an idle clock watches no page
+            if (mc.pending === 0) resumed = false
         }
         // settle: run to idle (removing exited presences in a commit)
         at = ops.length

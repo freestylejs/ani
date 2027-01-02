@@ -3,7 +3,7 @@ import type { TimeOrigin } from '../../../held_size'
 import { ownsRadius } from '../../../motion'
 import type { Action, PlanNode } from '../../../plan'
 import { exitingPresence } from '../../../presence_link'
-import { INSTANT_LAW, type RadiusBlend } from '../../../solve'
+import { INSTANT_LAW, type RadiusBlend, type Track } from '../../../solve'
 import type { DriveStarter } from '../../drive/drive_starter'
 import type { Fades } from '../../execution/fades'
 import type { FrameList } from '../../execution/frame_list'
@@ -19,6 +19,8 @@ import {
     format,
     isLiveHold,
     rebased,
+    runs,
+    trackTime,
     translated,
 } from '../../track_math'
 import type { FlushDecision, FlushEntry, FlushReadState } from '../pass'
@@ -263,22 +265,39 @@ export class ActionApplier {
         if (!d?.track || !d.target || !g) return
         const r = this.#read.reexpress[i]
         const was = this.#read.frozen.get(p)?.geometry
-        const landsAtA =
-            Math.abs(d.target.x - g.a.x) <= this.#ports.config.threshold &&
-            Math.abs(d.target.y - g.a.y) <= this.#ports.config.threshold &&
-            Math.abs(d.target.w - g.a.w) <= this.#ports.config.threshold &&
-            Math.abs(d.target.h - g.a.h) <= this.#ports.config.threshold
+        // H18-B: an ancestor's own track is re-planned in this flush, so a
+        // relative pose timeline would draw the child through the ancestor's
+        // new pose (a height retarget would squash it). Its own visual track
+        // is what is presented (the plan retargets one that is astray): keep
+        // it, carried to this flush's A (a scroll moved both), and let solve
+        // counter-project it through this flush's parent map. Without a
+        // capture that is known only of a track that lands on the same A.
+        const { threshold } = this.#ports.config
+        const visual =
+            this.#samples.replanned[i] === true &&
+            (this.#entry.fresh?.rects.has(p)
+                ? r?.astray !== true
+                : Math.abs(d.target.x - g.a.x) <= threshold &&
+                  Math.abs(d.target.y - g.a.y) <= threshold &&
+                  Math.abs(d.target.w - g.a.w) <= threshold &&
+                  Math.abs(d.target.h - g.a.h) <= threshold)
+        const keepVisual = (track: Track): void => {
+            d.track = translated(
+                track,
+                g.a.x + track.fx * g.a.w - track.a[0],
+                g.a.y + track.fy * g.a.h - track.a[1]
+            )
+            d.timeline = null
+            d.target = g.a
+            this.#visualKeeps.add(i)
+        }
         if (d.timeline) {
-            if (!(this.#samples.replanned[i] === true && landsAtA)) {
+            if (!visual) {
                 // its pose timeline goes on in this flush's geometry
                 d.target = g.a
                 return
             }
-            // an ancestor re-planned under a prior timeline: fall
-            // through and keep the visual track (H18-B)
-            d.timeline = null
-            d.target = g.a
-            this.#visualKeeps.add(i)
+            keepVisual(d.track)
         } else if (parents[i]! < 0 && was) {
             // top level: the same poses about the new origin
             // (§5.7 paths 1 and 2, §4.4)
@@ -293,22 +312,8 @@ export class ActionApplier {
                 x: d.target.x + r.dx,
                 y: d.target.y + r.dy,
             }
-        } else if (
-            // H18-B: an ancestor's own track is re-planned in this
-            // flush, so a relative pose timeline would draw the
-            // child through the ancestor's new pose (a height
-            // retarget would squash it). Its own visual track still
-            // lands on the same A: keep the track and let solve
-            // counter-project it through this flush's parent map.
-            this.#samples.replanned[i] === true &&
-            Math.abs(d.target.x - g.a.x) <= this.#ports.config.threshold &&
-            Math.abs(d.target.y - g.a.y) <= this.#ports.config.threshold &&
-            Math.abs(d.target.w - g.a.w) <= this.#ports.config.threshold &&
-            Math.abs(d.target.h - g.a.h) <= this.#ports.config.threshold
-        ) {
-            d.timeline = null
-            d.target = g.a
-            this.#visualKeeps.add(i)
+        } else if (visual) {
+            keepVisual(d.track)
         } else {
             // path 1 or §4.4 under an ancestor: its pose timeline
             const timeline = this.#samples.timelines.get(i)
@@ -357,6 +362,7 @@ export class ActionApplier {
         const wasFollower = d?.kind === 'follow' || d?.kind === 'held'
         // a lead retargeted mid-crossfade keeps its fade: the pair
         // stays on the same asymmetric timeline and release (§5.6)
+        const undrawn = d !== null && runs(d) && trackTime(d).resting
         const keptFade =
             !action.fadeLead && d?.fade?.role === 'lead' && !fadeEnded(d.fade)
                 ? d.fade
@@ -377,10 +383,12 @@ export class ActionApplier {
         // §4.5: a node painted moving continues from that frame's
         // time: B and its velocity are the drawn box and velocity
         // of the last painted frame; a drive no frame has drawn yet
-        // keeps its origin; a node at rest starts from rest now
-        const origin: TimeOrigin = action.track.moving
-            ? (d?.origin ?? null)
-            : this.#ports.config.clock.now()
+        // keeps its origin, also from rest; a node at rest starts from
+        // rest now
+        const origin: TimeOrigin =
+            action.track.moving || undrawn
+                ? (d?.origin ?? null)
+                : this.#ports.config.clock.now()
         drive.release?.()
         drive.release = null
         drive.track = action.track

@@ -5,7 +5,7 @@
 // prescribes, translated by the camera motion presented since its flush, or
 // the measured presented box.
 
-import { ani, createClock, isAniError } from '@freestylejs/ani-core'
+import { AniError, ani, createClock } from '@freestylejs/ani-core'
 import {
     BezierTimingFunction,
     LinearTimingFunction,
@@ -3940,13 +3940,11 @@ export async function L_HAND_1(): Promise<string> {
 
 /**
  * L-HAND-2: a handoff whose departing node is inside an active scroll
- * container (between its `scroll` and `scrollend` events) while the new lead
- * is outside it does not fly (§5.8): the new lead appears at A (with a
- * presence, it enters under its presence alone), and time does not clear the
- * state. After `scrollend` a handoff out of the same container is a normal
- * flight. Where the browser has no `scrollend` (§5.8), every handoff out of a
- * container that scrolled since the scope bound degrades the same way, so
- * the second leg is expected not to fly there. The source container is an
+ * container (from a `scroll` event to its `scrollend`, or to 150 ms without
+ * another) while the new lead is outside it does not fly (§5.8): the new lead
+ * appears at A (with a presence, it enters under its presence alone). After
+ * that a handoff out of the same container is a normal flight, in a browser
+ * that sends no `scrollend` too. The source container is an
  * inner scroller; the document (with a viewport-fixed lead); a scroller
  * inside an open root that holds no participant, around the slot of the
  * items; a scroller in an outer root around the closed root that holds the
@@ -3957,6 +3955,10 @@ export async function L_HAND_1(): Promise<string> {
 export function L_HAND_2(): Promise<string> {
     return variants('L_HAND_2', [
         ['an inner scroller', () => hand2('scroller', false)],
+        [
+            'an inner scroller that says no end of its scroll',
+            () => hand2('scroller', false, 'quiet'),
+        ],
         ['the document, a viewport-fixed lead', () => hand2('document', false)],
         [
             'a scroller in an open root that holds no participant, around a slot',
@@ -3972,12 +3974,31 @@ export function L_HAND_2(): Promise<string> {
         ],
         [
             'a reparent into a viewport-fixed sheet while the document scrolls',
-            hand2Reparent,
+            () => hand2Reparent('scrollend'),
+        ],
+        [
+            'the same, with no end of the scroll said',
+            () => hand2Reparent('quiet'),
         ],
     ])
 }
 
 type Hand2Source = 'scroller' | 'document' | 'open root' | 'outer root'
+/** What ends a scroll: the event, or 150 ms with no `scroll` one (§5.8). */
+type ScrollEnd = 'scrollend' | 'quiet'
+
+/** A scroll under way: an event a frame, and the clock goes on. */
+async function scrolls(target: EventTarget, mc: Parameters<typeof step>[0]) {
+    for (let i = 0; i < 10; i++) {
+        target.dispatchEvent(new Event('scroll'))
+        await step(mc)
+    }
+    target.dispatchEvent(new Event('scroll'))
+}
+async function endScroll(target: EventTarget, end: ScrollEnd) {
+    if (end === 'scrollend') target.dispatchEvent(new Event('scrollend'))
+    else await new Promise((resolve) => setTimeout(resolve, 200))
+}
 
 /**
  * The source container of a L-HAND-2 variant: the element its items are
@@ -4053,14 +4074,15 @@ function presenceShift(element: Element): readonly [number, number] {
 
 async function hand2(
     source: Hand2Source,
-    withPresence: boolean
+    withPresence: boolean,
+    end: ScrollEnd = 'scrollend'
 ): Promise<string> {
     const row = `L_HAND_2 ${source}${withPresence ? ', presence' : ''}`
+    const after = `after ${end}`
     const linear = timing.linear()
     const { h, snaps, names } = harnessWithSnaps(linear)
     const presences: { dispose(): void }[] = []
     try {
-        const hasScrollEnd = 'onscrollend' in window
         const { parent, target, scroller } = hand2Source(h.root, source)
         const item1 = node(
             parent,
@@ -4087,9 +4109,8 @@ async function hand2(
                 )
             }
         }
-        // then the container is active: a scroll event, no scrollend, and time passes
-        target.dispatchEvent(new Event('scroll'))
-        for (let i = 0; i < 10; i++) await step(h.mc)
+        // then the container is active
+        await scrolls(target, h.mc)
 
         // outside the document scroller only when viewport-fixed (§5.8)
         const leadPosition = source === 'document' ? 'position: fixed; ' : ''
@@ -4223,27 +4244,19 @@ async function hand2(
             handoff(item1, remove1, 'first', 40, 'detail 1', withPresence)
         )
 
-        // 2. after scrollend: a normal flight
-        target.dispatchEvent(new Event('scrollend'))
+        // 2. after it: a normal flight
+        await endScroll(target, end)
         const second = handoff(item2, remove2, 'second', 220, 'detail 2', false)
-        if (!hasScrollEnd) {
-            worst = Math.max(
-                worst,
-                await expectNoFlight('no scrollend', second)
-            )
-            expectEqual(h.mc.clock.size, 0, `${row}: no clock subscription`)
-            return `active: no flight; no scrollend in this browser: the second handoff degrades too; ≤ ${worst.toFixed(3)} px`
-        }
         const s = spec(second.b, second.a, { timing: linear })
         worst = Math.max(
             worst,
             expectViewAt(
                 second.lead,
                 second.b,
-                `${row} after scrollend flush write lead`
+                `${row} ${after} flush write lead`
             )
         )
-        await expectRunning(names, second.run, `${row} after scrollend`)
+        await expectRunning(names, second.run, `${row} ${after}`)
         let f = 0
         while (second.run.value === null && f < 60) {
             f++
@@ -4253,22 +4266,16 @@ async function hand2(
                 expectViewAt(
                     second.lead,
                     expectedBox(s, frameAt(f)),
-                    `${row} after scrollend frame ${f} t=${frameAt(f).toFixed(3)} lead`
+                    `${row} ${after} frame ${f} t=${frameAt(f).toFixed(3)} lead`
                 )
             )
         }
-        expectReport(
-            names,
-            second.run.value!,
-            'ended',
-            [],
-            `${row} after scrollend`
-        )
-        expectSnapCalls(names, snaps, [], `${row} after scrollend`)
+        expectReport(names, second.run.value!, 'ended', [], `${row} ${after}`)
+        expectSnapCalls(names, snaps, [], `${row} ${after}`)
         expectViewAt(second.lead, second.a, `${row} final lead`, 0.01)
         expectRestored(second.lead, second.authored, `${row} lead`)
         expectEqual(h.mc.clock.size, 0, `${row}: no clock subscription`)
-        return `active: no flight; after scrollend: ${f} frames on the oracle ≤ ${worst.toFixed(3)} px`
+        return `active: no flight; ${after}: ${f} frames on the oracle ≤ ${worst.toFixed(3)} px`
     } finally {
         for (const p of presences) p.dispose()
         h.dispose()
@@ -4283,12 +4290,12 @@ async function hand2(
  * the reparent rule counts the document, §5.8): it appears at A. After
  * `scrollend` the same move of another card is a normal flight.
  */
-async function hand2Reparent(): Promise<string> {
+async function hand2Reparent(end: ScrollEnd): Promise<string> {
     const row = 'L_HAND_2 reparent into a fixed sheet'
+    const after = `after ${end}`
     const linear = timing.linear()
     const { h, snaps, names } = harnessWithSnaps(linear)
     try {
-        const hasScrollEnd = 'onscrollend' in window
         // a shared participant arms the listeners (§5.8)
         const anchor = node(
             h.root,
@@ -4312,8 +4319,7 @@ async function hand2Reparent(): Promise<string> {
             'position: fixed; left: 360px; top: 40px; width: 300px; height: 320px;'
         )
         await baseline(h, row)
-        document.dispatchEvent(new Event('scroll'))
-        for (let i = 0; i < 10; i++) await step(h.mc)
+        await scrolls(document, h.mc)
 
         const reparent = (element: HTMLElement, top: number) => {
             const b = viewBox(element)
@@ -4365,27 +4371,19 @@ async function hand2Reparent(): Promise<string> {
         // 1. while the document is active: no flight
         let worst = await expectNoFlight('active', reparent(card1, 20))
 
-        // 2. after scrollend: a normal flight
-        document.dispatchEvent(new Event('scrollend'))
+        // 2. after it: a normal flight
+        await endScroll(document, end)
         const second = reparent(card2, 120)
-        if (!hasScrollEnd) {
-            worst = Math.max(
-                worst,
-                await expectNoFlight('no scrollend', second)
-            )
-            expectEqual(h.mc.clock.size, 0, `${row}: no clock subscription`)
-            return `active: no flight; no scrollend in this browser: the second reparent degrades too; ≤ ${worst.toFixed(3)} px`
-        }
         const s = spec(second.b, second.a, { timing: linear })
         worst = Math.max(
             worst,
             expectViewAt(
                 second.element,
                 second.b,
-                `${row} after scrollend flush write card 2`
+                `${row} ${after} flush write card 2`
             )
         )
-        await expectRunning(names, second.run, `${row} after scrollend`)
+        await expectRunning(names, second.run, `${row} ${after}`)
         let f = 0
         while (second.run.value === null && f < 60) {
             f++
@@ -4395,22 +4393,16 @@ async function hand2Reparent(): Promise<string> {
                 expectViewAt(
                     second.element,
                     expectedBox(s, frameAt(f)),
-                    `${row} after scrollend frame ${f} t=${frameAt(f).toFixed(3)} card 2`
+                    `${row} ${after} frame ${f} t=${frameAt(f).toFixed(3)} card 2`
                 )
             )
         }
-        expectReport(
-            names,
-            second.run.value!,
-            'ended',
-            [],
-            `${row} after scrollend`
-        )
-        expectSnapCalls(names, snaps, [], `${row} after scrollend`)
+        expectReport(names, second.run.value!, 'ended', [], `${row} ${after}`)
+        expectSnapCalls(names, snaps, [], `${row} ${after}`)
         expectViewAt(second.element, second.a, `${row} final card 2`, 0.01)
         expectRestored(second.element, second.authored, `${row} card 2`)
         expectEqual(h.mc.clock.size, 0, `${row}: no clock subscription`)
-        return `active: no flight; after scrollend: ${f} frames on the oracle ≤ ${worst.toFixed(3)} px`
+        return `active: no flight; ${after}: ${f} frames on the oracle ≤ ${worst.toFixed(3)} px`
     } finally {
         h.dispose()
     }
@@ -4598,7 +4590,7 @@ export async function L_DOC_1(): Promise<string> {
                 fn()
                 return 'no error'
             } catch (error) {
-                return isAniError(error) ? error.code : String(error)
+                return error instanceof AniError ? error.code : String(error)
             }
         }
         expectEqual(

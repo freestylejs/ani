@@ -1,7 +1,7 @@
 import {
     type Animatable,
-    type AnimationClockInterface,
     type Clock,
+    type ClockLike,
     defaultClock,
 } from '@freestylejs/ani-core'
 
@@ -11,9 +11,9 @@ import {
  * `defaultClock`. The exit and its watchdog run on it.
  */
 export function presenceClock(
-    explicit: AnimationClockInterface | undefined,
-    group: AnimationClockInterface | undefined
-): AnimationClockInterface {
+    explicit: ClockLike | undefined,
+    group: ClockLike | undefined
+): ClockLike {
     return explicit ?? group ?? defaultClock
 }
 
@@ -22,7 +22,7 @@ export function presenceClock(
  * selected. What is still moving when a phase starts on another clock goes on
  * there, from where it is.
  */
-export class PresencePhaseClock implements AnimationClockInterface {
+export class PresencePhaseClock implements ClockLike {
     readonly #subscribed = new Set<Animatable>()
     #current: Clock
 

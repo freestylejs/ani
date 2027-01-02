@@ -1,7 +1,7 @@
 import {
     type Animatable,
-    type AnimationClockInterface,
     type Clock,
+    type ClockLike,
     defaultClock,
 } from '@freestylejs/ani-core'
 import { describe, expect, it } from 'vitest'
@@ -45,6 +45,7 @@ function fakeClock(options?: {
             return options?.startDelta ?? 0
         },
         configure: () => undefined,
+        onFrame: () => () => undefined,
         pause: () => undefined,
         resume: () => undefined,
         dispose: () => undefined,
@@ -72,7 +73,7 @@ const animatable = (): Animatable => ({
     update: () => undefined,
 })
 
-const interfaceClock = (): AnimationClockInterface => ({
+const interfaceClock = (): ClockLike => ({
     subscribe: () => undefined,
     unsubscribe: () => undefined,
 })

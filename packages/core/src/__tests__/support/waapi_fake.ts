@@ -99,8 +99,13 @@ export class FakeAnimation {
         return this.#finished.promise
     }
 
+    /** Its end time: its delay (which may be less than 0), its duration, then its end delay (which may be too). */
     get duration(): number {
-        return Number(this.effect.options.duration ?? 0)
+        const { duration, delay, endDelay } = this.effect.options
+        return Math.max(
+            0,
+            Number(delay ?? 0) + Number(duration ?? 0) + Number(endDelay ?? 0)
+        )
     }
 
     get startTime(): number | null {
@@ -203,6 +208,10 @@ export class WaapiFake {
     readonly animations: FakeAnimation[] = []
     /** Wall time each `performance.now()` read costs, ms (0: reads are free). */
     readCost = 0
+    /** Whether its effects say they are the browser's own, which an effect may be copied from (set before `install`). */
+    copies = false
+    /** How many effects were made, copies included. */
+    effects = 0
     /** Every frame callback ever requested, cancelled ones included. */
     readonly requested: FrameRequestCallback[] = []
     readonly #frames = new Map<number, FrameRequestCallback>()
@@ -210,14 +219,39 @@ export class WaapiFake {
 
     install(): void {
         FakeAnimation.env = this
+        const copies = this.copies
+        const env = this
         class KeyframeEffectFake implements FakeEffect {
+            target: unknown
             readonly keyframes: Keyframe[] | null
+            options: KeyframeEffectOptions
+            /** The browser's own, where the fake says it copies: an effect may be made of another. */
+            static toString(): string {
+                return copies
+                    ? 'function KeyframeEffect() { [native code] }'
+                    : 'class KeyframeEffectFake'
+            }
             constructor(
-                readonly target: unknown,
-                keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
-                readonly options: KeyframeEffectOptions
+                target: unknown,
+                keyframes?: Keyframe[] | PropertyIndexedKeyframes | null,
+                options?: KeyframeEffectOptions
             ) {
-                this.keyframes = toKeyframeList(keyframes)
+                env.effects++
+                if (target instanceof KeyframeEffectFake) {
+                    this.target = target.target
+                    this.keyframes = target.keyframes
+                    this.options = { ...target.options }
+                    return
+                }
+                this.target = target
+                this.keyframes = toKeyframeList(keyframes ?? null)
+                this.options = options ?? {}
+            }
+            getTiming(): EffectTiming {
+                return { delay: 0, ...this.options } as EffectTiming
+            }
+            updateTiming(timing: OptionalEffectTiming): void {
+                this.options = { ...this.options, ...timing }
             }
         }
         vi.stubGlobal('KeyframeEffect', KeyframeEffectFake)

@@ -2,7 +2,7 @@
  * The scope's one `Animatable` (§4.3): `update` advances and solves, `commit`
  * writes. The only module that touches the clock.
  */
-import type { Animatable, AnimationClockInterface } from '@freestylejs/ani-core'
+import type { Animatable, ClockLike } from '@freestylejs/ani-core'
 
 export interface FrameDriver {
     /** Read phase: the per-frame held rects. Must not write the DOM. */
@@ -17,10 +17,7 @@ export interface Realizer {
     stop(): void
 }
 
-export function createRaf(
-    clock: AnimationClockInterface,
-    driver: FrameDriver
-): Realizer {
+export function createRaf(clock: ClockLike, driver: FrameDriver): Realizer {
     let running = false
     let finished = false
     const animatable: Animatable = {

@@ -13,7 +13,6 @@ import {
     ZERO_VELOCITY,
 } from '../../solve'
 import type { LayoutDriveResult } from '../../types'
-import { HOLD_ORIGIN_TOL } from '../constants'
 import type { Promotion } from '../drive/promotion'
 import type { Diagnostics, warn } from '../ledger/diagnostics'
 import type { ReadCounts } from '../ledger/read_stats'
@@ -393,23 +392,22 @@ export class FrameStepper {
     }
 
     /**
-     * Whether a released hold has landed on `a`: h and the residuals are
-     * settled, and no ancestor still animates (the pose is counter-projected).
+     * Whether a released hold has landed: h and the residuals are settled, and
+     * no ancestor still animates (the pose is counter-projected). It goes by
+     * their time and never by how near `a` they came: a browser that rounds
+     * what it lays out (Gecko, to 1/60 px) says of an `a` that did not change
+     * that it is a hundredth of a pixel elsewhere, and a landing that waited
+     * for that would hold the element, its promise and the clock for good.
      * Direct manipulation owns the origin, so a held node never has.
      */
     #landed(hold: DriveHold, a: Box, underMotion: boolean): boolean {
         const { size, releaseTrack } = hold
-        // one hold size tolerance: snap a sub-threshold difference and let the
-        // same value decide the finish, so the clock can stop
+        // one hold size tolerance: what is left of the way is not drawn
         if (size.near(a.w, a.h)) size.settleAt(a.w, a.h)
         return (
             hold.state !== 'held' &&
             (!releaseTrack || trackEnded(releaseTrack, hold.releaseElapsed)) &&
             (!size.track || trackEnded(size.track, size.elapsed)) &&
-            Math.abs(hold.lastHX) <= HOLD_ORIGIN_TOL &&
-            Math.abs(hold.lastHY) <= HOLD_ORIGIN_TOL &&
-            Math.abs(size.w - a.w) <= HOLD_ORIGIN_TOL &&
-            Math.abs(size.h - a.h) <= HOLD_ORIGIN_TOL &&
             !underMotion &&
             !hasLiveResiduals(hold)
         )

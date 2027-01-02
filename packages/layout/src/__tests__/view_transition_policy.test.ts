@@ -19,6 +19,7 @@ beforeEach(() => {
         {
             effect: {
                 pseudoElement: '::view-transition-group(root)',
+                getKeyframes: () => [],
                 updateTiming,
             },
         },
@@ -139,12 +140,14 @@ describe('View Transition motion policy', () => {
             {
                 effect: {
                     pseudoElement: '::view-transition-group(root)',
+                    getKeyframes: () => [],
                     updateTiming,
                 },
             },
             {
                 effect: {
                     pseudoElement: `::view-transition-new(${el.style.getPropertyValue('view-transition-name')})`,
+                    getKeyframes: () => [],
                     updateTiming: sharedTiming,
                 },
             },

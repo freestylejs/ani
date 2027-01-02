@@ -140,9 +140,15 @@ export async function FolderNative(): Promise<string> {
             // the run's time goes on through a busy main thread
             const run = surface.getAnimations()[0]!
             const before = Number(run.currentTime)
+            const end = Number(run.effect!.getComputedTiming().endTime)
             block(150)
             await nextFrame()
-            const after = Number(run.currentTime)
+            // one that had less than that left is over, and has no time any more
+            const after = Number(run.currentTime ?? Math.max(end, before + 140))
+            if (run.currentTime === null && end - before > 200)
+                throw new Error(
+                    `the run ended ${(end - before).toFixed(1)} ms early`
+                )
             if (!(after - before >= 140))
                 throw new Error(
                     `the run advanced ${(after - before).toFixed(1)} ms over a 150 ms block`

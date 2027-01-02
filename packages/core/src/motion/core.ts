@@ -10,22 +10,31 @@ import { devKey, devWarn } from '~/dev'
 import { createAniError } from '~/error'
 import {
     type Animatable,
-    type AnimationClockInterface,
+    type ClockLike,
     defaultClock,
     isTimedClock,
     type TimedClock,
 } from '~/loop'
 import { Aims, firstOf } from './aims'
 import { auto } from './auto'
+import { type AniStyle, isStyle, styled } from './css'
 import { fail, report, SET } from './fault'
-import { DEFAULT, type How, isHow } from './how'
-import { EPSILON, type Lane, type Rest, speedOf } from './lane'
+import { DEFAULT, type How, INSTANT, isHow } from './how'
+import { EPSILON, LANE_SIZE, Lane, type Rest, speedOf } from './lane'
 import type { Said } from './link'
 import { type Given, Painter, type Render, type Target } from './look'
 import { copied, isFields } from './node'
 import type { Plan } from './read'
+import {
+    assertRoom,
+    colorsOf,
+    colorsToSrgb,
+    type Layout,
+    layoutOf,
+    type NumberBuffer,
+} from './reads'
 import { type Drive, Run, type Speeds, type TimelineStatus } from './run'
-import { Item, itemOf, type Values } from './shape'
+import { Item, itemOf, type Shape, type Values } from './shape'
 
 declare const __ANI_DEV__: boolean
 
@@ -48,8 +57,12 @@ export interface Staging {
 
 /** Chooses who draws a value that names no engine. */
 export interface Chooser {
-    /** Whether the browser may draw what moves now. `sent`: it goes somewhere else since just now. */
-    takes(core: Core, sent: boolean): boolean
+    /**
+     * Whether the browser may draw what moves now. `sent`: a timeline goes on
+     * from now; `again`: it waited for room; `still`: it goes on from where it
+     * is, so it was sent nowhere (`play`, `pause`).
+     */
+    takes(core: Core, sent: boolean, again?: boolean, still?: boolean): boolean
     stage(core: Core): Stage
     /** The browser's time is the clock's from now on, or the core is told to `reclaim`. Returns when the clock last drew, in ms of the page. */
     lend(core: Core): number
@@ -64,6 +77,8 @@ export interface Stage {
     draw(): void
     /** Leaves an item, which is written inline. */
     land(item: Item): void
+    /** A hand has the item from now: it is drawn by frames until it is left alone. */
+    take(item: Item): void
     /** Nothing moves any more. */
     rest(): void
     /** Whether what moves would look the same, drawn by what a component says now. */
@@ -82,7 +97,7 @@ export interface CoreOptions {
     readonly reducedMotion?: ReducedMotion | undefined
     readonly tolerance?: unknown
     readonly clock?:
-        | (AnimationClockInterface & { readonly reducedMotion?: boolean })
+        | (ClockLike & { readonly reducedMotion?: boolean })
         | undefined
 }
 
@@ -99,13 +114,105 @@ const NONE = 0
 const LISTED = 1
 const OVER = 2
 
+/** How long after a hand last moved a value its speed is still the hand's, in seconds. */
+const HAND = 0.05
+/** The least time a hand's speed is measured over, in seconds: events one frame brings are one. */
+const HAND_MIN = 0.008
+
+/** A number, or `size` of them. */
+const isNumbers = (to: unknown, size: number): boolean =>
+    size === 1
+        ? typeof to === 'number' && to - to === 0
+        : Array.isArray(to) &&
+          to.length === size &&
+          to.every((n) => typeof n === 'number' && n - n === 0)
+
+/** What `follow` moves by: a spring, or `ani.instant`. */
+function assertFollow(way: How): How {
+    if (!isHow(way) || (way.spring === null && way !== INSTANT))
+        fail(
+            'ANI_INVALID_OPTIONS',
+            __ANI_DEV__
+                ? 'follow moves by a spring, or by `ani.instant`: a curve starts again from rest each time and never gets there.'
+                : ''
+        )
+    return way
+}
+
+/** Where and when a hand last put an item (`ani.instant`), and the speeds it gave. */
+interface Hand {
+    at: number
+    readonly from: number[]
+    readonly speeds: number[]
+}
+
 /** Shared by every value until it has its own: never written to. */
 const NO_RUNS: Run[] = []
 const NO_ITEMS: readonly Item[] = []
-const NO_PAINTERS: readonly Painter[] = []
+const NO_LISTENERS: readonly Listener[] = []
+const NO_WAKES: number[] = []
+const NO_SLEEPERS: (Run | null)[] = []
+
+/** Every way of coming to rest that was asked for, one object each: values told alike share it. */
+const RESTS = new Map<string, Rest>()
+function restFor(position: number, speed: number): Rest {
+    const key = `${position},${speed}`
+    let rest = RESTS.get(key)
+    if (rest === undefined) RESTS.set(key, (rest = { position, speed }))
+    return rest
+}
 
 /** When a spring has settled, in a key's units, unless `tolerance` says. */
 export const REST: Rest = { position: 1e-3, speed: 1e-3 }
+
+const NO_COLORS: readonly number[] = []
+
+const UNREAD = /*@__PURE__*/ Symbol()
+/** The key of the one warning that a frame was read after its call. */
+const LATE_READ = {}
+
+/**
+ * What `onUpdate` tells: its value is made only when a listener reads it,
+ * so a listener that reads none (a framework that only redraws) costs no
+ * object a frame. Read it during the call: read later, it is what is then.
+ */
+class Frame {
+    readonly #core: Core
+    readonly #status: 'PLAYING' | 'IDLE'
+    #value: unknown = UNREAD
+    #open = true
+
+    constructor(core: Core, status: 'PLAYING' | 'IDLE') {
+        this.#core = core
+        this.#status = status
+    }
+
+    get value(): unknown {
+        if (this.#value === UNREAD) {
+            if (__ANI_DEV__ && !this.#open)
+                devWarn(
+                    'ANI_DEV_LATE_FRAME_READ',
+                    'An onUpdate frame was read after its listener returned: it shows the value as it is now, not as it was then. Read frame.value during the call.',
+                    LATE_READ
+                )
+            this.#value = this.#core.frameValue()
+        }
+        return this.#value
+    }
+
+    get status(): 'PLAYING' | 'IDLE' {
+        return this.#status
+    }
+
+    close(): void {
+        this.#open = false
+    }
+
+    /** A plain copy for `JSON.stringify`. A spread, `structuredClone` or `postMessage` of the frame is empty: they take `frame.value`. */
+    toJSON(): { value: unknown; status: 'PLAYING' | 'IDLE' } {
+        return { value: this.value, status: this.#status }
+    }
+}
 
 /** The one at hand; taken while in use, since a function of the app may move something itself. */
 let spare: Aims | null = null
@@ -115,7 +222,7 @@ export class Core {
     initial: unknown
     /** One set of keys, not a list. */
     readonly one: boolean
-    readonly clock: AnimationClockInterface & {
+    readonly clock: ClockLike & {
         readonly reducedMotion?: boolean
     }
     /** The way of a motion that names none. */
@@ -133,6 +240,8 @@ export class Core {
     read: (() => void) | undefined = undefined
     /** Whether the clock runs it. */
     private ticking = false
+    /** The clock drew it since the browser last had it: its numbers are those of the clock's last frame. */
+    private drew = false
     /** The engine at work, when it is not the clock. */
     stage: Stage | null
     /** Chooses the engine, where the application named none. */
@@ -144,6 +253,30 @@ export class Core {
     shown = false
     /** The clock draws it for good. */
     pinned = false
+    /** It follows something (`follow`): the clock draws it while it does. */
+    get chasing(): boolean {
+        // most never follow: one item's retarget in a long list stays O(1)
+        const { chases } = this
+        if (chases === null || chases.size === 0) return false
+        for (const chase of chases.values())
+            if (!chase.cut && chase.state === 'PLAYING') return true
+        // none is live any more: let them go, so the next read is O(1) again
+        chases.clear()
+        return false
+    }
+    /**
+     * The timeline `follow` aims anew while it plays, of each item that holds
+     * one (live or not); emptied once a read found none live. Most items
+     * never follow: they keep no field for it.
+     */
+    private chases: Map<Item, Run> | null = null
+    /** The way `follow` was last given, checked. */
+    private followed: How | null = null
+    /** What `settled()` gave, and what resolves it, until it rests. */
+    private resting: {
+        readonly promise: Promise<void>
+        readonly resolve: () => void
+    } | null = null
 
     /** The clock, when it measures time. */
     private readonly timed: TimedClock | null
@@ -160,6 +293,16 @@ export class Core {
     private over = 0
     /** The items a frame works out: those with lanes that move. */
     protected movers: readonly Item[] = NO_ITEMS
+    /**
+     * Until when nothing of each of `movers` changes, on the time of its
+     * timeline in `sleepers`: a frame passes it by. A value keeps its one
+     * item's in `due` and `sleeper`. Kept here, not by the items: most of a
+     * list's never move, or move like another.
+     */
+    private due = 0
+    private sleeper: Run | null = null
+    private wakes: number[] = NO_WAKES
+    private sleepers: (Run | null)[] = NO_SLEEPERS
     /** `movers` no longer holds. */
     protected stale = true
     private painting = false
@@ -169,7 +312,7 @@ export class Core {
     private arrived: Run[] = NO_RUNS
     /** Timelines someone waits for. */
     private awaited: Set<Run> | null = null
-    listeners: readonly Listener[] = []
+    listeners: readonly Listener[] = NO_LISTENERS
     /** Told when anything was sent another way, or put in place. */
     heard: (() => void) | null = null
     private telling = false
@@ -228,6 +371,71 @@ export class Core {
         }
     }
 
+    /**
+     * A value of one item takes keys it did not have, after those it has
+     * (`ani.animate`). Nothing that moves stops: its lanes keep their state,
+     * at the place the wider block keeps it.
+     */
+    extend(more: Values): void {
+        const item = this.items[0]!
+        const old = item.shape
+        const initial: Record<string, unknown> = {}
+        const now = item.value as Record<string, unknown>
+        for (const { name } of old.keys) initial[name] = now[name]
+        let added = false
+        for (const name in more)
+            if (!old.byName.has(name)) {
+                initial[name] = more[name]
+                added = true
+            }
+        if (!added) return
+        // the browser gives back what it draws: it is baked from the old shape
+        this.reclaim()
+        const fresh = itemOf(initial as Values)
+        const { shape } = fresh
+        this.initial = initial
+        item.snapshot = null
+        this.held?.delete(item)
+        if (item.lanes.length === 0) {
+            item.shape = shape
+            item.block = fresh.block
+            return
+        }
+        const count = shape.count
+        const block = new Array<number>(count * (1 + LANE_SIZE)).fill(0.5)
+        for (let slot = 0; slot < count; slot++)
+            block[slot] =
+                slot < old.count ? item.block[slot]! : fresh.block[slot]!
+        const lanes = new Array<Lane>(count)
+        for (let slot = 0; slot < old.count; slot++) {
+            const lane = item.lanes[slot]!
+            const base = count + slot * LANE_SIZE
+            for (let i = 0; i < LANE_SIZE; i++)
+                block[base + i] = lane.block[lane.base + i]!
+            lane.block = block
+            lane.base = base
+            lanes[slot] = lane
+        }
+        for (const key of shape.keys) {
+            if (key.first < old.count) continue
+            const rest = this.restOf(key.name)
+            for (let slot = key.first; slot < key.first + key.size; slot++) {
+                const lane = new Lane(
+                    block,
+                    slot,
+                    count + slot * LANE_SIZE,
+                    rest
+                )
+                lane.hold(block[slot]!, 0)
+                lanes[slot] = lane
+            }
+        }
+        item.shape = shape
+        item.block = block
+        item.lanes = lanes
+        this.stale = true
+    }
+
     /** Something is to move, or to be read as if it might. */
     private wake(): void {
         if (!this.still) return
@@ -239,6 +447,16 @@ export class Core {
     restOf(key: string): Rest {
         const { tolerance } = this
         if (tolerance === undefined) return REST
+        // one for every key: no key needs one of its own
+        if (this.rests === null && !isFields(tolerance[key])) {
+            const { position = REST.position, speed = REST.speed } = (
+                typeof (tolerance.position ?? tolerance.speed) === 'number'
+                    ? tolerance
+                    : {}
+            ) as Partial<Rest>
+            if (!Object.values(tolerance).some(isFields))
+                return restFor(position, speed)
+        }
         this.rests ??= new Map()
         const known = this.rests.get(key)
         if (known !== undefined) return known
@@ -250,9 +468,15 @@ export class Core {
               : {}
         const { position = REST.position, speed = REST.speed } =
             own as Partial<Rest>
-        const rest = { position, speed }
+        const rest = restFor(position, speed)
         this.rests.set(key, rest)
         return rest
+    }
+
+    /** An item that is gone: nothing of it is kept for it any more. */
+    protected forget(item: Item): void {
+        this.chases?.delete(item)
+        this.held?.delete(item)
     }
 
     /** Nothing moves it any more: whoever did lost it. */
@@ -296,6 +520,220 @@ export class Core {
         return this.launch(this.make(motion, how, only), false)
     }
 
+    /* ───────────── following ───────────── */
+
+    /**
+     * Goes after `goal` from where it is now, at the speed it has: no timeline
+     * is made for it. While it is on its way, each call aims its lanes anew in
+     * place, so a hand that moves every frame costs what a step costs.
+     */
+    follow(goal: unknown, how?: unknown, only = -1): void {
+        if (this.disposed) {
+            if (__ANI_DEV__) warnDisposed(this)
+            return
+        }
+        // a value that moves by a curve follows by the spring nobody names
+        const way =
+            how === undefined
+                ? this.how.spring === null
+                    ? DEFAULT
+                    : this.how
+                : (how as How)
+        // what was checked once stays good: a way is frozen, and a goal is checked key by key below
+        if (way !== this.followed) this.followed = assertFollow(way)
+        if (only >= 0) this.assertItem(only)
+        const item = this.items[only < 0 ? 0 : only]!
+        // the keys of a definition are none of its lanes: it is turned away below
+        if (
+            way !== INSTANT &&
+            typeof goal === 'object' &&
+            goal !== null &&
+            this.aimed(item, goal as Values, way, only)
+        )
+            return
+        if (!isFields(goal))
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? 'follow(goal) takes the numbers to go to, key by key.'
+                    : ''
+            )
+        if (way === INSTANT) return this.hand(goal as Values, only)
+        const run = this.make(goal, way, only)
+        run.chased = true
+        // nobody else's timeline is taken for it, nor is it handed to anybody;
+        // it is the item's before it starts, so the engine that is chosen knows
+        ;(this.chases ??= new Map()).set(item, run)
+        this.launch(run, true)
+        // on `ani.browser` it is a hand's from the first call: drawn by frames
+        // while calls come, and given to the browser once, when they stop
+        if (this.stage !== null && this.chooser === null && item.moving > 0) {
+            item.changed = 2
+            this.stage.take(item)
+        }
+    }
+
+    /**
+     * Aims the lanes of the timeline it follows with anew, where that one still
+     * has every key of `goal`. On `ani.browser` the browser has the item back
+     * from the clock's hand (as for `set`) while it is aimed again and again,
+     * and is given what is left once it rests: no animation a call.
+     */
+    private aimed(item: Item, goal: Values, way: How, only: number): boolean {
+        // a chosen engine gives a value that follows to the clock; a fixed one keeps it
+        if (this.stage !== null) {
+            if (this.chooser !== null) return false
+            this.sync()
+        }
+        const run = this.chases?.get(item)
+        if (
+            run === undefined ||
+            run.cut ||
+            run.state !== 'PLAYING' ||
+            run.place !== LISTED ||
+            run.drive !== null ||
+            run.only !== only
+        )
+            return false
+        // one that copies another, or is copied, keeps its own course
+        if (item.lead !== null || (item.twins?.length ?? 0) > 0) return false
+        const { byName } = item.shape
+        for (const name in goal) {
+            const key = byName.get(name)
+            const to = goal[name]
+            if (key === undefined) return false
+            // a text (a color) is its numbers: decoded once, kept by the key
+            if (typeof to === 'string') {
+                if (key.text === null) return false
+                item.numbers(key, to, 'follow(goal)')
+            } else if (!isNumbers(to, key.size)) return false
+            for (let part = 0; part < key.size; part++)
+                if (item.lanes[key.first + part]!.run !== run) return false
+        }
+        const { at } = run
+        let woke = false
+        item.own()
+        for (const name in goal) {
+            const key = byName.get(name)!
+            const goalOf = goal[name]
+            const numbers =
+                typeof goalOf === 'string'
+                    ? item.numbers(key, goalOf, 'follow(goal)')
+                    : goalOf
+            for (let part = 0; part < key.size; part++) {
+                const lane = item.lanes[key.first + part]!
+                const to = numberOf(numbers, part)
+                if (lane.moving && lane.to === to && lane.how === way) continue
+                const speed = lane.moving ? lane.velocity(at) : 0
+                lane.aim(to, way, at, item.block[lane.slot]!, speed)
+                if (!lane.moving) {
+                    turn(item, lane, true)
+                    run.left++
+                    woke = true
+                }
+            }
+        }
+        if (woke) this.stale = true
+        // a goal further away is a longer motion: what is left of it is measured anew
+        run.remeasure()
+        if (this.stage === null) this.tick()
+        else {
+            // as a hand's: drawn as the clock would until it is left alone
+            item.changed = 2
+            this.draw()
+        }
+        return true
+    }
+
+    /** An instant `follow`: values put in place, with the speed a hand moved them at. */
+    private hand(goal: Values, only: number): void {
+        const now = this.timed === null ? performance.now() : this.timed.now()
+        const item = this.items[only < 0 ? 0 : only]!
+        const hand = this.held?.get(item) ?? null
+        const took = hand === null ? 0 : (now - hand.at) / 1000
+        const fresh = hand !== null && took <= HAND
+        // events closer than that are one: the speed measured before stays
+        const measure = fresh && took >= HAND_MIN
+        this.set(goal, only)
+        if (this.disposed) return
+        // it may move like another again since (`List.pair`): what the hand
+        // gives is its own, whoever shares its lanes
+        item.own()
+        const { byName } = item.shape
+        for (const name in goal) {
+            const key = byName.get(name)
+            if (key === undefined) continue
+            for (let part = 0; part < key.size; part++) {
+                const lane = item.lanes[key.first + part]!
+                const x = item.block[lane.slot]!
+                const speed = measure
+                    ? (x - hand.from[lane.slot]!) / took
+                    : fresh
+                      ? hand.speeds[lane.slot]!
+                      : 0
+                lane.hold(x, speed)
+                if (hand !== null) hand.speeds[lane.slot] = speed
+            }
+        }
+        if (hand === null) {
+            ;(this.held ??= new Map()).set(item, {
+                at: now,
+                from: item.block.slice(0, item.shape.count),
+                speeds: new Array<number>(item.shape.count).fill(0),
+            })
+        } else if (!fresh || measure) {
+            hand.at = now
+            for (let i = 0; i < item.shape.count; i++)
+                hand.from[i] = item.block[i]!
+        }
+    }
+
+    /**
+     * Where and when a hand last put each item it moves, or moved
+     * (`ani.instant`), and the speeds it gave: they are the hand's for a
+     * moment. Most items are never put in place so: they keep no field for it.
+     */
+    private held: Map<Item, Hand> | null = null
+
+    /** The items a timeline takes from a hand keep the hand's speed only while it moved a moment ago. */
+    private letGo(run: Run): void {
+        const now = this.timed === null ? performance.now() : this.timed.now()
+        const held = this.held!
+        for (const item of this.itemsOf(run)) {
+            const hand = held.get(item)
+            if (hand === undefined) continue
+            held.delete(item)
+            if ((now - hand.at) / 1000 <= HAND) continue
+            // lanes it shares (a twin's) are others' too: it takes its own;
+            // a lead's are its own already (`List.pair`)
+            item.own()
+            for (const lane of item.lanes)
+                if (lane.run === null && !lane.moving) lane.calm()
+        }
+    }
+
+    /** Resolves when nothing moves it any more: at once, where nothing does. One promise until then. */
+    settled(): Promise<void> {
+        this.sync()
+        if (!this.busy || this.disposed) return Promise.resolve()
+        if (this.resting === null) {
+            let resolve!: () => void
+            const promise = new Promise<void>((done) => {
+                resolve = done
+            })
+            this.resting = { promise, resolve }
+        }
+        return this.resting.promise
+    }
+
+    /** Whoever waited for it to rest is told. */
+    private calmed(): void {
+        const { resting } = this
+        if (resting === null || (this.busy && !this.disposed)) return
+        this.resting = null
+        resting.resolve()
+    }
+
     /** `how`: a way of moving, or `{ transition, velocity }`. */
     private make(motion: unknown, how: unknown, only: number): Run {
         if (how === undefined || isHow(how))
@@ -313,6 +751,7 @@ export class Core {
      * already, and is then the one that does it.
      */
     launch(run: Run, again: boolean): Run {
+        if (this.held !== null && this.held.size > 0) this.letGo(run)
         const aims = spare ?? new Aims()
         spare = null
         aims.list(run)
@@ -348,6 +787,7 @@ export class Core {
         if (
             run === null ||
             run.cut ||
+            run.chased ||
             !run.pose ||
             run.state !== 'PLAYING' ||
             run.drive !== null
@@ -389,32 +829,89 @@ export class Core {
             : 1
     }
 
+    /**
+     * Whether the `n` entries of an item from `b` on start its lanes as those
+     * from `a` on start another's alike. Only the items of a list share lanes.
+     */
+    protected alike(_aims: Aims, _a: number, _b: number, _n: number): boolean {
+        return false
+    }
+
     /** Puts the lanes of a timeline on its first step, on its own time, from 0. */
     private enter(run: Run, aims: Aims): void {
         const { size, pose, written } = aims
         const pace = this.paceOf(written)
         let left = 0
         let lanes = 0
-        for (let at = 0; at < size; at++) {
+        // the last item that shared its lanes took a copy of them (`copy`):
+        // its entries from `first` on, how many lanes they moved, and whether
+        // it changed. One that shared the same is started on that copy.
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        let first = 0
+        let entries = 0
+        let moved = 0
+        let touched = false
+        for (let at = 0; at < size; ) {
             const item = aims.items[at]!
-            const key = aims.keys[at]!
+            // an item's entries come one after another
+            let end = at + 1
+            while (end < size && aims.items[end] === item) end++
             item.changed = 1
-            for (let part = 0; part < key.size; part++, lanes++) {
-                const lane = item.lanes[key.first + part]!
-                start(lane, lane, aims, at, part, pace)
-                const { run: before } = lane
-                if (before !== run) {
-                    before?.lose(lane.moving)
-                    lane.run = run
+            if (
+                item.lanes === shared &&
+                end - at === entries &&
+                this.alike(aims, first, at, entries)
+            ) {
+                // it would be started as that one was: it is, once
+                for (let e = at; e < end; e++) {
+                    const key = aims.keys[e]!
+                    const again = aims.keys.indexOf(key, at) < e
+                    for (let part = 0; part < key.size; part++, lanes++) {
+                        const { run: before, moving } =
+                            item.lanes[key.first + part]!
+                        if (before !== run && !again) before?.lose(moving)
+                    }
                 }
-                const moves = !lane.settled(0)
-                if (moves) left++
-                turn(item, lane, moves)
-                // a step at 0, and one that is over by now, is there
-                if (!moves || lane.plan !== null) {
-                    item.block[lane.slot] = lane.value(0)
-                    this.touch(item)
+                left += moved
+                join(item, copy!)
+                if (touched) this.touch(item)
+                at = end
+                continue
+            }
+            const was = left
+            let changes = false
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+                first = at
+                entries = end - at
+            }
+            for (; at < end; at++) {
+                const key = aims.keys[at]!
+                for (let part = 0; part < key.size; part++, lanes++) {
+                    const lane = item.lanes[key.first + part]!
+                    start(lane, lane, aims, at, part, pace)
+                    const { run: before } = lane
+                    if (before !== run) {
+                        before?.lose(lane.moving)
+                        lane.run = run
+                    }
+                    const moves = !lane.settled(0)
+                    if (moves) left++
+                    turn(item, lane, moves)
+                    // a step at 0, and one that is over by now, is there
+                    if (!moves || lane.plan !== null) {
+                        item.block[lane.slot] = lane.value(0)
+                        this.touch(item)
+                        changes = true
+                    }
                 }
+            }
+            if (copy === item) {
+                moved = left - was
+                touched = changes
             }
         }
         // one step a key is over when it has settled, however long it was written
@@ -466,21 +963,22 @@ export class Core {
         if (this.disposed) return
         this.open()
         this.take(run)
+        const was = run.at
         if (state === 'PLAYING' && this.jumps)
             this.place(run, Number.POSITIVE_INFINITY, 'ENDED')
         else
             this.place(
                 run,
-                at === run.at || at === Number.POSITIVE_INFINITY
+                at === was || at === Number.POSITIVE_INFINITY
                     ? at
                     : Math.min(Math.max(0, at), run.duration),
                 state
             )
-        this.settle(run)
+        this.settle(run, run.at === was)
     }
 
     /** Lets an input move a timeline's time. */
-    follow(run: Run, progress: () => number): void {
+    steer(run: Run, progress: () => number): void {
         if (this.disposed) return
         // the application's function runs before anything changes
         const first = progress()
@@ -494,7 +992,19 @@ export class Core {
         this.place(run, drive.next, 'PLAYING')
         run.drive = drive
         drive.was = run.at
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (const item of this.items) {
+            if (!holds(item, run)) continue
+            if (item.lanes === shared) {
+                join(item, copy!)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes)
                 if (lane.run === run) turn(item, lane, true)
         }
@@ -515,8 +1025,25 @@ export class Core {
         const moved = at !== run.at
         run.at = at
         run.left = 0
+        // one that shares the lanes another took a copy of is placed on it
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        let left = 0
         for (const item of this.itemsOf(run)) {
             item.changed = 1
+            if (!holds(item, run)) continue
+            if (item.lanes === shared) {
+                run.left += left
+                join(item, copy!)
+                if (moved || this.stage !== null) this.touch(item)
+                continue
+            }
+            const was = run.left
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 if (moved) item.block[lane.slot] = lane.value(at)
@@ -525,21 +1052,35 @@ export class Core {
                 if (moves) run.left++
                 turn(item, lane, moves)
             }
+            if (copy === item) left = run.left - was
         }
     }
 
     /** One that was cut lets go of what it still holds: it stays where it is. */
     release(run: Run): void {
         this.open()
-        for (const item of this.items)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        for (const item of this.items) {
+            if (!holds(item, run)) continue
+            item.changed = 1
+            this.touch(item)
+            if (item.lanes === shared) {
+                join(item, copy!)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 if (lane.run !== run) continue
                 turn(item, lane, false)
-                item.changed = 1
-                this.touch(item)
                 lane.hold(item.block[lane.slot]!, 0)
                 lane.run = null
             }
+        }
         run.left = 0
         this.leaves(run)
         this.settle()
@@ -573,10 +1114,33 @@ export class Core {
         // a hand puts it there: it is as quick as the clock
         if (this.chooser !== null) this.quit()
         let lost = this.stage !== null
+        // one that shares the lanes another took a copy of is put on it
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (let i = from; i < until; i++) {
             const own = (each === null ? values : each[i - from]) as Values
             const item = items[i]!
             item.changed = 2
+            if (item.lanes === shared) {
+                for (const name in own) {
+                    if (own[name] === undefined) continue
+                    const key = item.shape.byName.get(name)!
+                    for (let part = 0; part < key.size; part++) {
+                        const { run, moving } = item.lanes[key.first + part]!
+                        if (run === null) continue
+                        run.lose(moving)
+                        lost = true
+                    }
+                }
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared && each === null) {
+                shared = item.lanes
+                copy = item
+            }
+            item.own()
             for (const name in own) {
                 if (own[name] === undefined) continue
                 const key = item.shape.byName.get(name)!
@@ -602,13 +1166,61 @@ export class Core {
         }
     }
 
+    /** What one timeline moves stays where it is; the rest goes on (`ani.animate`). */
+    stopRun(run: Run): void {
+        if (this.disposed || run.cut || run.state === 'ENDED') return
+        this.open()
+        if (run.left === 0) run.lose(false)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
+        for (const item of this.itemsOf(run)) {
+            if (!holds(item, run)) {
+                this.touch(item)
+                continue
+            }
+            if (item.lanes === shared) {
+                for (const lane of item.lanes)
+                    if (lane.run === run) run.lose(lane.moving)
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
+            for (const lane of item.lanes)
+                if (lane.run === run) {
+                    this.free(item, lane)
+                    lane.hold(item.block[lane.slot]!, 0)
+                }
+            this.touch(item)
+        }
+        this.settle()
+    }
+
     /** Everything stays where it is. */
     stop(): void {
         if (this.disposed) return
+        this.chases?.clear()
         this.open()
         // one that only waits holds no lane that moves
         for (const run of this.runs) if (run.left === 0) run.lose(false)
+        let shared: readonly Lane[] | null = null
+        let copy: Item | null = null
         for (const item of this.items) {
+            if (item.lanes === shared) {
+                for (const lane of item.lanes) lane.run?.lose(lane.moving)
+                join(item, copy!)
+                this.touch(item)
+                continue
+            }
+            if (item.shared) {
+                shared = item.lanes
+                item.own()
+                copy = item
+            }
             for (const lane of item.lanes) {
                 this.free(item, lane)
                 lane.hold(item.block[lane.slot]!, 0)
@@ -626,6 +1238,7 @@ export class Core {
         if (stage === null || this.runs.length === 0) return
         this.advance(stage.passed())
         if (!this.busy) stage.rest()
+        if (this.resting !== null) this.calmed()
         // `stale`: some item came to rest
         if (this.arrived.length === 0 && !this.stale) return
         this.tell()
@@ -637,19 +1250,44 @@ export class Core {
 
     /**
      * Chooses between the clock and the browser for what moves now. `sent`: a
-     * timeline was just sent somewhere; else one the clock has stays with it.
+     * timeline was just sent, moved or played; else one the clock has stays
+     * with it.
      */
-    private choose(sent: boolean): void {
-        const { chooser, stage, items } = this
+    private choose(sent: boolean, still = false): void {
+        const { chooser, stage } = this
         if (chooser === null || (stage === null && !sent)) return
-        if (!this.busy || !chooser.takes(this, sent)) return this.quit()
+        if (!this.busy || !chooser.takes(this, sent, false, still))
+            return this.quit()
         if (stage !== null) return
-        this.own ??= chooser.stage(this)
+        this.toStage()
+    }
+
+    /** What the clock has of a motion goes to the browser, which had no room for it when it started. */
+    offer(): void {
+        const { chooser } = this
+        if (
+            chooser === null ||
+            this.stage !== null ||
+            this.disposed ||
+            !this.busy ||
+            !chooser.takes(this, false, true)
+        )
+            return
+        this.open()
+        this.toStage()
+        this.tick()
+        this.draw()
+        this.paint()
+    }
+
+    private toStage(): void {
+        const { chooser, items } = this
+        this.own ??= chooser!.stage(this)
         this.stage = this.own
         for (const item of items) item.changed = item.moving > 0 ? 1 : 0
-        const last = chooser.lend(this)
+        const last = chooser!.lend(this)
         // it goes on from the frame that drew it last
-        if (this.ticking && this.runs.some((run) => run.at > 0))
+        if (this.ticking && this.drew && this.runs.some((run) => run.at > 0))
             this.origin ??= last
     }
 
@@ -670,6 +1308,8 @@ export class Core {
         }
         stage.rest()
         this.leaveStage()
+        // what it has now is the browser's, as of now: no frame of the clock drew it yet
+        this.drew = false
         this.tick()
     }
 
@@ -697,8 +1337,8 @@ export class Core {
         this.stale = true
     }
 
-    /** After lanes went other ways. `run`: the timeline that may have ended without taking any time. */
-    protected settle(run?: Run): void {
+    /** After lanes went other ways. `run`: the timeline that may have ended without taking any time; `still`: it is where it was. */
+    protected settle(run?: Run, still = false): void {
         if (run !== undefined) {
             if (
                 run.state === 'PLAYING' &&
@@ -717,7 +1357,7 @@ export class Core {
             this.over * 2 > this.runs.length
         )
             this.prune()
-        this.choose(run !== undefined)
+        this.choose(run !== undefined, still)
         this.tick()
         this.draw()
         this.paint()
@@ -768,6 +1408,7 @@ export class Core {
 
     /** The clock runs it while it is busy, unless an engine draws it. */
     private tick(): void {
+        if (this.resting !== null) this.calmed()
         const ticks = this.busy && this.stage === null
         if (ticks === this.ticking) return
         this.ticking = ticks
@@ -784,6 +1425,7 @@ export class Core {
         const { origin } = this
         this.origin = null
         this.shown = true
+        this.drew = true
         this.advance(origin === null ? seconds : this.timed!.startDelta(origin))
         this.tick()
     }
@@ -807,11 +1449,13 @@ export class Core {
                 drive.took = seconds
             }
         }
+        const { wakes, sleepers, one } = this
         let still = false
         for (let i = 0; i < movers.length; i++) {
             const item = movers[i]!
-            const { block, lanes, wakes } = item
-            if (item.sleeper!.at < wakes - EPSILON) continue
+            const sleeper = one ? this.sleeper : sleepers[i]!
+            if (sleeper!.at < (one ? this.due : wakes[i]!) - EPSILON) continue
+            const { block, lanes } = item
             for (let k = 0; k < lanes.length; k++) {
                 const lane = lanes[k]!
                 if (!lane.moving) continue
@@ -841,13 +1485,20 @@ export class Core {
 
     /** A lane of an item settled, and so did those that copy it. */
     private land(item: Item, k: number): void {
+        const lane = item.lanes[k]!
+        const run = lane.run!
+        turn(item, lane, false)
+        run.left--
         const { twins } = item
-        for (let i = -1; i < (twins?.length ?? 0); i++) {
-            const one = i < 0 ? item : twins![i]!
-            const lane = one.lanes[k]!
-            turn(one, lane, false)
-            lane.run!.left--
+        if (twins === null) return
+        // its twins share one copy of their lanes (`List.pair`), but for one
+        // written since, which has its own: each counts before any lane is told
+        for (let i = 0; i < twins.length; i++) {
+            if (twins[i]!.lanes[k]!.moving) twins[i]!.moving--
+            run.left--
         }
+        for (let i = 0; i < twins.length; i++)
+            twins[i]!.lanes[k]!.moving = false
     }
 
     /** Lists the items a frame works out. */
@@ -855,10 +1506,47 @@ export class Core {
         this.stale = false
         const { items } = this
         const all = items.every((item) => item.moving > 0 && item.lead === null)
-        this.movers = all
+        const movers = all
             ? items
             : items.filter((item) => item.moving > 0 && item.lead === null)
-        for (const item of this.movers) item.rest()
+        this.movers = movers
+        if (this.one) {
+            if (movers.length > 0) this.due = this.rest(movers[0]!)
+            return
+        }
+        if (this.wakes === NO_WAKES) {
+            if (movers.length === 0) return
+            this.wakes = []
+            this.sleepers = []
+        }
+        const { wakes, sleepers } = this
+        // they only grow: past the movers they hold nothing that is read
+        for (let i = 0; i < movers.length; i++) {
+            const until = this.rest(movers[i]!)
+            if (i < wakes.length) {
+                wakes[i] = until
+                sleepers[i] = this.sleeper
+            } else {
+                wakes.push(until)
+                sleepers.push(this.sleeper)
+            }
+        }
+        // what ended is not kept for it
+        sleepers.fill(null, movers.length)
+    }
+
+    /** Until when an item stands still, on the time of the timeline it leaves in `sleeper`. */
+    private rest(item: Item): number {
+        let run: Run | null = null
+        let until = Number.POSITIVE_INFINITY
+        for (const lane of item.lanes) {
+            if (!lane.moving) continue
+            run ??= lane.run
+            until = lane.run === run ? Math.min(until, lane.waits()) : -until
+            if (until < 0) break
+        }
+        this.sleeper = run
+        return until
     }
 
     /** What ended is told before the application's functions run: one of them may play it again, or throw. */
@@ -905,7 +1593,10 @@ export class Core {
             touched.length = 0
         }
         this.painting = false
-        if (tells && this.listeners.length > 0) this.notify()
+        if (tells && this.listeners.length > 0)
+            this.notify()
+            // a canvas drawn after frames sees what changed between them
+        ;(this.clock as { changed?(): void }).changed?.()
     }
 
     private redo(item: Item): void {
@@ -922,36 +1613,46 @@ export class Core {
 
     /** Draws an item, and those that move exactly like it. */
     show(item: Item): void {
-        const { twins, painters } = item
-        if (twins === null && painters.length === 1) {
-            const painter = painters[0]!
-            if (painter.render === null) {
-                try {
-                    painter.draw(item.shape, item.block)
-                } catch (error) {
-                    report(error)
-                }
-                return
+        const { twins, painter: only } = item
+        if (twins === null && only !== null && only.next === null) {
+            const painter = only
+            const { render } = painter
+            // what the application gave may throw: everyone else goes on
+            try {
+                if (render === null)
+                    painter.draw(painter.look ?? item.shape, item.block)
+                else painter.sheet(render(item.drawable, painter.index))
+            } catch (error) {
+                report(error)
             }
+            return
         }
         let first: Painter | null = null
+        let drawn: Shape | null = null
         let render: Render | null = null
         let style: Given | null = null
         for (let i = -1; i < (twins?.length ?? 0); i++) {
-            const own = i < 0 ? painters : twins![i]!.painters
-            for (let k = 0; k < own.length; k++) {
-                const painter = own[k]!
+            for (
+                let painter = i < 0 ? only : twins![i]!.painter;
+                painter !== null;
+                painter = painter.next
+            ) {
                 // what the application gave may throw: everyone else goes on
                 try {
                     if (painter.render === null) {
-                        if (first === null) {
-                            painter.draw(item.shape, item.block)
-                            first = painter
-                        } else painter.copy(item.shape, first)
+                        const shape = painter.look ?? item.shape
+                        // one drawn another way is drawn by itself
+                        if (first === null || shape !== drawn) {
+                            painter.draw(shape, item.block)
+                            if (first === null) {
+                                first = painter
+                                drawn = shape
+                            }
+                        } else painter.copy(shape, first)
                         continue
                     }
                     if (painter.render !== render || style === null) {
-                        style = painter.render(item.value, painter.index)
+                        style = painter.render(item.drawable, painter.index)
                         // one that asks which item it draws is asked for each
                         render =
                             painter.render.length === 1 ? painter.render : null
@@ -967,10 +1668,7 @@ export class Core {
     private notify(): void {
         // a listener may move this very value: that is drawn, not told again
         if (this.telling) return
-        const frame = Object.freeze({
-            value: this.shape((item) => item.value),
-            status: this.busy ? 'PLAYING' : 'IDLE',
-        } as const)
+        const frame = new Frame(this, this.busy ? 'PLAYING' : 'IDLE')
         this.telling = true
         for (const listener of this.listeners)
             try {
@@ -979,6 +1677,12 @@ export class Core {
                 report(error)
             }
         this.telling = false
+        frame.close()
+    }
+
+    /** What `onUpdate` tells, made only when a listener reads it. */
+    frameValue(): unknown {
+        return this.shape((item) => item.value)
     }
 
     onUpdate(listener: Listener): () => void {
@@ -1028,10 +1732,108 @@ export class Core {
             return item.record((slot) => {
                 const lane = lanes[slot]!
                 const speed = speedOf(lane)
-                // one that waits stands still, whatever it leaves with
-                return lane.how === null && !lane.run?.drive ? 0 : speed
+                // one that waits stands still, whatever it leaves with; one a
+                // hand holds has the speed of the hand, which `to()` leaves with
+                return lane.how === null && lane.run !== null && !lane.run.drive
+                    ? 0
+                    : speed
             }, true)
         }, index)
+    }
+
+    /* ───────────── reading without objects ───────────── */
+
+    /** How one item's numbers sit in what `readInto` writes. */
+    get layout(): Layout {
+        const shape = this.items[0]?.shape ?? this.seed?.shape
+        if (shape === undefined) {
+            const initial = this.initial
+            return layoutOf(
+                itemOf(
+                    (typeof initial === 'function'
+                        ? (initial as (index: number) => Values)(0)
+                        : initial) as Values
+                ).shape
+            )
+        }
+        return layoutOf(shape)
+    }
+
+    /** One number of one item, as it is now: nothing is made to read it. */
+    readAt(index: number, name: string): number {
+        const item = this.items[index]
+        if (item === undefined) this.assertItem(index)
+        const key = item!.shape.byName.get(name)
+        if (key === undefined || !key.single)
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `get(${JSON.stringify(name)}): ${key === undefined ? 'there is no such key' : 'that key is not one number; readInto writes it'}.`
+                    : ''
+            )
+        this.sync()
+        const from = item!.lead ?? item!
+        return from.block[key.first]!
+    }
+
+    /**
+     * Every number of every item, item after item, each as `layout` says, at
+     * `offset` of `out`: colors in sRGB 0..1. `'velocity'`: their speeds a
+     * second (a color's in OKLab). Returns the offset after the last number.
+     */
+    readInto(
+        out: NumberBuffer,
+        offset = 0,
+        what: 'value' | 'velocity' = 'value'
+    ): number {
+        const { items } = this
+        const count = items.length
+        if (count === 0) return offset
+        const shape = items[0]!.shape
+        const stride = shape.count
+        assertRoom(out, offset, count * stride)
+        const speeds = what === 'velocity'
+        if (!speeds && what !== 'value')
+            fail(
+                'ANI_INVALID_OPTIONS',
+                __ANI_DEV__
+                    ? `readInto(out, offset, what): what is 'value' or 'velocity', received ${String(what)}.`
+                    : ''
+            )
+        if (speeds) this.wake()
+        this.sync()
+        const colors = speeds ? NO_COLORS : colorsOf(shape)
+        let at = offset
+        for (let i = 0; i < count; i++) {
+            const item = items[i]!
+            if (item.shape !== shape)
+                fail(
+                    'ANI_INVALID_OPTIONS',
+                    __ANI_DEV__
+                        ? `readInto: item ${i} has other keys than item 0; read it with valueAt.`
+                        : ''
+                )
+            const from = item.lead ?? item
+            if (speeds) {
+                const { lanes } = from
+                for (let slot = 0; slot < stride; slot++) {
+                    const lane = lanes[slot]!
+                    out[at + slot] =
+                        lane.how === null &&
+                        lane.run !== null &&
+                        !lane.run.drive
+                            ? 0
+                            : speedOf(lane)
+                }
+            } else {
+                const { block } = from
+                for (let slot = 0; slot < stride; slot++)
+                    out[at + slot] = block[slot]!
+                if (colors.length > 0) colorsToSrgb(colors, block, out, at)
+            }
+            at += stride
+        }
+        return at
     }
 
     targetAt(index?: number): unknown {
@@ -1045,20 +1847,28 @@ export class Core {
     bindAt(
         index: number,
         target: Target,
-        render: Render | null = null
+        render: Render | AniStyle | null = null
     ): () => void {
         if (this.disposed) {
             if (__ANI_DEV__) warnDisposed(this)
             return () => undefined
         }
-        const painter = this.hang(index, target, render)
+        const painter = isStyle(render)
+            ? this.hang(index, target, null, render)
+            : this.hang(index, target, render)
         return () => this.unbind(painter)
     }
 
     /** `bindAt` for one that calls `unbind` itself, while it is not disposed. */
-    hang(index: number, target: Target, render: Render | null): Painter {
+    hang(
+        index: number,
+        target: Target,
+        render: Render | null,
+        look: AniStyle | null = null
+    ): Painter {
         const item = this.items[index]
-        const unstyled = render === null ? item?.shape.unstyled : undefined
+        const unstyled =
+            render === null && look === null ? item?.shape.unstyled : undefined
         if (unstyled !== undefined) throw unstyledError(unstyled.name)
         if (
             this.stage !== null &&
@@ -1072,17 +1882,17 @@ export class Core {
                     : ''
             )
         const painter = new Painter(target, index, render)
-        this.attach(painter)
+        this.attach(painter, look)
         return painter
     }
 
-    /** An element shows its item from now on. */
-    protected attach(painter: Painter): void {
+    /** An element shows its item from now on; `asked`: the `ani.style` it was bound with. */
+    protected attach(painter: Painter, asked: AniStyle | null): void {
         this.sync()
         const item = this.items[painter.index]!
-        const { painters } = item
-        item.painters =
-            painters.length === 0 ? [painter] : [...painters, painter]
+        painter.asked = asked
+        if (asked !== null) painter.look = styled(item.shape, asked)
+        item.adopt(painter)
         this.show(item.lead ?? item)
         // one that came while it moves; a list finds out when it is sent somewhere next
         if (this.stage !== null || this.one) this.review(this.stage === null)
@@ -1094,7 +1904,7 @@ export class Core {
 
     unbind(painter: Painter): void {
         const item = this.items[painter.index]
-        if (!item?.painters.includes(painter)) return
+        if (item === undefined || !item.holds(painter)) return
         // it keeps what it shows now
         if (this.stage !== null) {
             this.sync()
@@ -1102,10 +1912,7 @@ export class Core {
             this.stage?.land(item.lead ?? item)
             item.changed = 1
         }
-        item.painters =
-            item.painters.length === 1
-                ? NO_PAINTERS
-                : item.painters.filter((one) => one !== painter)
+        item.drop(painter)
         // nobody may see it any more
         this.review(false)
         this.draw()
@@ -1114,8 +1921,9 @@ export class Core {
 
     /** Its elements show what it last drew, whatever was written there since. */
     again(): void {
-        for (const { painters, shape } of this.items)
-            for (const painter of painters) painter.again(shape)
+        for (const { painter: first, shape } of this.items)
+            for (let painter = first; painter !== null; painter = painter.next)
+                painter.again(painter.look ?? shape)
     }
 
     /** Draws everything once more. No value changed, so nobody is told. */
@@ -1156,11 +1964,13 @@ export class Core {
             for (const run of [...this.awaited]) run.end('disposed')
         this.runs = NO_RUNS
         this.over = 0
+        this.chases = null
+        this.held = null
         this.tick()
         const { items } = this
         for (let i = 0; i < items.length; i++) {
             const item = items[i]!
-            const { lanes, painters } = item
+            const { lanes } = item
             for (let j = 0; j < lanes.length; j++) {
                 const lane = lanes[j]!
                 const { run } = lane
@@ -1168,12 +1978,14 @@ export class Core {
                 if (lane.moving) lane.moving = false
             }
             item.moving = 0
-            if (__ANI_DEV__) for (const painter of painters) painter.release()
-            item.painters = NO_PAINTERS
+            if (__ANI_DEV__)
+                for (let one = item.painter; one !== null; one = one.next)
+                    one.release()
+            item.painter = null
         }
         this.movers = NO_ITEMS
         this.touched = null
-        this.listeners = []
+        this.listeners = NO_LISTENERS
     }
 }
 
@@ -1231,6 +2043,27 @@ function turn(item: Item, lane: Lane, moves: boolean): void {
     if (moves === lane.moving) return
     lane.moving = moves
     item.moving += moves ? 1 : -1
+}
+
+/** Whether a timeline has one of its lanes. */
+function holds(item: Item, run: Run): boolean {
+    const { lanes } = item
+    for (let k = 0; k < lanes.length; k++)
+        if (lanes[k]!.run === run) return true
+    return false
+}
+
+/**
+ * An item that shared its lanes with `copy` is written as `copy` was, which
+ * took a copy of them (`Item.own`): it takes that copy, as it is now, and
+ * the two share it.
+ */
+function join(item: Item, copy: Item): void {
+    item.lanes = copy.lanes
+    item.block = copy.block
+    item.moving = copy.moving
+    item.shared = true
+    copy.shared = true
 }
 
 const numberOf = (goal: unknown, part: number): number =>

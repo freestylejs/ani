@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { straight } from '~/__tests__/support/straight'
 import {
     type Animatable,
-    type AnimationClockInterface,
+    type ClockLike,
     createClock,
     defaultClock,
     resetDefaultClock,
@@ -96,7 +96,7 @@ function record(options: Parameters<typeof createClock>[0] = {}): {
     return { driver, clock, dts }
 }
 
-class BareClock implements AnimationClockInterface {
+class BareClock implements ClockLike {
     private readonly subscribers = new Set<Animatable>()
 
     public get size(): number {
@@ -665,7 +665,7 @@ describe('clock characterization', () => {
         expect(clock.size).toBe(0)
     })
 
-    it('a bare AnimationClockInterface keeps its supplied first delta', () => {
+    it('a bare ClockLike keeps its supplied first delta', () => {
         const clock = new BareClock()
         const line = straight(clock, 1)
 

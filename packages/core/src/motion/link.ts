@@ -6,7 +6,14 @@
 import { sheetOf } from '~/style/keys'
 import { firstOf } from './aims'
 import { type Core, wayOf } from './core'
-import type { Drawing, Painter, Render, Target } from './look'
+import {
+    type Drawing,
+    type Painter,
+    partShown,
+    type Render,
+    showsPart,
+    type Target,
+} from './look'
 import { Answers, answered, isFields, Node, same } from './node'
 import { type Item, itemOf, type Shape } from './shape'
 
@@ -151,12 +158,8 @@ function dress(
     render: Render,
     { declarations }: Shape
 ): void {
-    const { texts } = painter
     painter.render = render
-    painter.sheeted = {}
-    for (let i = 0; i < texts.length; i++)
-        painter.sheeted[declarations[i]!.name] = texts[i]
-    painter.names = texts.length
+    painter.sheetAs(declarations)
 }
 
 export class Link implements ComponentLink {
@@ -203,10 +206,10 @@ export class Link implements ComponentLink {
             if (drawer !== null) measured(drawer, given)
             else if (given !== undefined) {
                 face.drawer = this.drawerOf(name, given)
-                for (const { painters, shape } of this.core.items)
-                    for (const painter of painters)
-                        if (painter.render === null && painter.part === name)
-                            dress(painter, face.drawer, shape)
+                for (const { painter: first, shape } of this.core.items)
+                    for (let one = first; one !== null; one = one.next)
+                        if (one.render === null && partShown(one) === name)
+                            dress(one, face.drawer, shape)
             }
         }
     }
@@ -338,7 +341,7 @@ export class Link implements ComponentLink {
         // a component that comes back attaches its elements before it has a new value
         if (core.disposed) return () => undefined
         const painter = core.hang(index, target, this.face(name).drawer)
-        painter.part = name
+        showsPart(painter, name)
         return () => core.unbind(painter)
     }
 

@@ -71,6 +71,8 @@ export class Run {
     size = 0
     /** It is one step a key, with no wait. */
     pose = false
+    /** `follow` made it and aims it anew: nobody else is handed it. */
+    chased = false
     /** What moves its time in place of the clock. */
     drive: Drive | null = null
     /** Whether its value has it on the list of those on their way. */
@@ -190,7 +192,7 @@ export class Run {
                 'ANI_INVALID_CONFIG',
                 __ANI_DEV__ ? 'scrub(progress) needs a motion that ends.' : ''
             )
-        core.follow(this, progress)
+        core.steer(this, progress)
         return this
     }
 
@@ -218,6 +220,11 @@ export class Run {
         this.cut = false
         this.drive = null
         this.state = state
+    }
+
+    /** Its lanes were aimed again on the way (`follow`): its length is worked out anew. */
+    remeasure(): void {
+        this.length = null
     }
 
     /** It starts from the state its keys have now, at 0. */

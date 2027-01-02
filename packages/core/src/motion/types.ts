@@ -1,9 +1,11 @@
-import type { AnimationClockInterface } from '~/loop'
+import type { ClockLike } from '~/loop'
 import type { ClockEngine } from './auto'
 import type { Engine, ReducedMotion, Status } from './core'
+import type { AniStyle } from './css'
 import type { EachMotion, Motion } from './grammar'
-import type { Transition } from './how'
+import type { FollowTransition, Transition } from './how'
 import type { Target } from './look'
+import type { Layout, NumberBuffer } from './reads'
 import type { RunResult, TimelineStatus } from './run'
 import type { AniText } from './shape'
 import type { Drawable, OnlyStyles, Style } from './styles'
@@ -65,8 +67,8 @@ export interface Options<G, E extends On = On> {
         | Tolerance
         | { readonly [K in keyof G]?: Tolerance }
         | undefined
-    /** What moves time on: `ani.clock`, a test's clock, or your own. */
-    readonly clock?: AnimationClockInterface | undefined
+    /** What moves time on: `defaultClock`, a test's clock, or your own. */
+    readonly clock?: ClockLike | undefined
 }
 
 /** One passage of a motion through a value, on a time of its own from 0. */
@@ -101,6 +103,8 @@ interface Live<V> {
     readonly status: Status
     /** Everything stays where it is. */
     stop(): void
+    /** Resolves once nothing moves it: at once, when nothing does. */
+    settled(): Promise<void>
     /** Draws once more (what a render function reads elsewhere changed). */
     redraw(): void
     onUpdate(
@@ -120,16 +124,53 @@ interface Movable<G, T> {
     timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T
     /** Is there, at once and at rest. */
     set(value: { readonly [K in keyof G]?: G[K] }): void
+    /**
+     * Goes after `goal` from where it is, at the speed it has, and makes no
+     * timeline: each call while it is on its way aims it anew in place. For a
+     * pointer, a drag, or anything told where to be again and again. A spring
+     * (the value's own by default) or `ani.instant`, which keeps up exactly
+     * and hands the speed of the hand to what comes next.
+     */
+    follow(
+        goal: { readonly [K in keyof G]?: G[K] },
+        how?: FollowTransition
+    ): void
 }
 interface Scrubbable<G> {
     /** Follows a progress from 0 to 1 in place of the clock; straight, where the motion names no way. */
     scrub(motion: Goal<G>, progress: () => number): Timeline
 }
 
+/** The keys of `G` that are one number. */
+type NumberKey<G> = Extract<
+    { [K in keyof G]: G[K] extends number ? K : never }[keyof G],
+    string
+>
+
+/** Reads with no object made: for a canvas, a shader, a worker. */
+interface Readable {
+    /**
+     * Every number, item after item, as `layout` says, written at `offset`
+     * of `out` (a `Float32Array`, a `Float64Array` or an array): colors in
+     * sRGB 0..1 then alpha. `'velocity'`: speeds a second. Returns the
+     * offset after the last number.
+     */
+    readInto(
+        out: NumberBuffer,
+        offset?: number,
+        what?: 'value' | 'velocity'
+    ): number
+    /** How one item's numbers sit in what `readInto` writes. */
+    readonly layout: Layout
+}
+
 /** A value the browser draws, from `ani.value` with `engine: ani.browser`. No input can scrub it. */
 export interface AniBrowserValue<G, T = Playback>
     extends Live<Readonly<G>>,
-        Movable<G, T> {
+        Movable<G, T>,
+        Readable {
+    /** One key that is one number, as it is now: nothing is made to read it. */
+    get(key: NumberKey<G>): number
     /** The speed of each key, per second. */
     readonly velocity: Required<Speed<G>>
     /** Draws on an element as the function says. Returns what undoes it. */
@@ -139,6 +180,8 @@ export interface AniBrowserValue<G, T = Playback>
     ): () => void
     /** Draws on an element, each key as the style of its name. Returns what undoes it. */
     bind(this: Drawable<G, unknown>, target: Target): () => void
+    /** Draws it as `ani.style` says: the keys no text names are written as the styles of their names. */
+    bind(target: Target, look: AniStyle<Extract<keyof G, string>>): () => void
 }
 
 /** A value that moves, from `ani.value`. */
@@ -154,7 +197,9 @@ type Drawers<V, S> = {
 }
 
 /** Values the browser draws, from `ani.list` with `engine: ani.browser`. No input can scrub them. */
-export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
+export interface AniBrowserList<G, T = Playback>
+    extends Live<Rows<G>>,
+        Readable {
     readonly velocity: readonly Required<Speed<G>>[]
     readonly count: number
     to(
@@ -169,7 +214,8 @@ export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
     /** One item. */
     at(
         index: number
-    ): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+    ): Movable<G, T> &
+        Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>
     resize(count: number): void
     /** Draws on elements in order, as the function says; the list grows to them. */
     bind<S extends Style>(
@@ -178,6 +224,10 @@ export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
     ): () => void
     /** Draws on elements in order, each key as the style of its name; the list grows to them. */
     bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void
+    bind(
+        targets: ArrayLike<Target>,
+        look: AniStyle<Extract<keyof G, string>>
+    ): () => void
     bindAt<S extends Style>(
         index: number,
         target: Target,
@@ -187,6 +237,11 @@ export interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> {
         this: Drawable<G, unknown>,
         index: number,
         target: Target
+    ): () => void
+    bindAt(
+        index: number,
+        target: Target,
+        look: AniStyle<Extract<keyof G, string>>
     ): () => void
 }
 
@@ -201,7 +256,7 @@ export interface AniList<G> extends AniBrowserList<G, Timeline> {
         index: number
     ): Movable<G, Timeline> &
         Scrubbable<G> &
-        Pick<AniValue<G>, 'value' | 'velocity' | 'target'>
+        Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>
 }
 
 /** The value an engine draws: one the browser does has no `scrub`. */

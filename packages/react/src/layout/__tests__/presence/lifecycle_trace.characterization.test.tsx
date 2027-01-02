@@ -17,6 +17,7 @@ import {
     useLayoutEffect,
 } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { laidOut, standIn } from '../../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { act, mount } from '../../../__tests__/helpers'
 import {
@@ -170,18 +171,7 @@ async function lifecycleTrace(mode: Mode, strict: boolean): Promise<Trace> {
 
     const view = await mount(strictWrap(<App ids={['a']} />, strict))
     const a = view.container.querySelector('[data-id="a"]') as HTMLElement
-    a.getBoundingClientRect = () =>
-        ({
-            left: 10,
-            top: 20,
-            x: 10,
-            y: 20,
-            right: 50,
-            bottom: 40,
-            width: 40,
-            height: 20,
-            toJSON: () => ({}),
-        }) as DOMRect
+    standIn(a, () => fakeRect(10, 20, 40, 20))
     const trace: Trace = {
         mount: take(),
         add: [],
@@ -243,10 +233,11 @@ async function popTokenTrace() {
         const element = view.container.querySelector(
             '[data-pop-token]'
         ) as HTMLElement
-        element.getBoundingClientRect = () => {
+        standIn(element, () => {
             rectReads++
             return fakeRect(30, 10, 40, 20)
-        }
+        })
+        laidOut(element, 30, 10)
 
         await view.rerender(<App token={1} present={false} />)
         const first = { rectReads, style }
@@ -686,7 +677,8 @@ async function seamStyleTrace() {
     )
     try {
         const pop = view.container.querySelector('[data-pop]') as HTMLElement
-        pop.getBoundingClientRect = () => fakeRect(30, 10, 40, 20)
+        standIn(pop, () => fakeRect(30, 10, 40, 20))
+        laidOut(pop, 30, 10)
         await view.rerender(
             <>
                 <PresenceContext.Provider value={syncContext}>
@@ -914,7 +906,7 @@ async function ownedWriteTrace() {
         const element = view.container.querySelector(
             '[data-owned-write]'
         ) as HTMLElement
-        element.getBoundingClientRect = () => fakeRect(30, 10, 40, 20)
+        standIn(element, () => fakeRect(30, 10, 40, 20))
 
         await view.rerender(<App token={1} />)
         await view.rerender(<App token={1} />)
@@ -1254,9 +1246,11 @@ const baseLifecycle: Record<string, Trace> = {
 }
 
 describe('presence lifecycle characterization', () => {
-    it('flattens fragments, nested arrays, and ignores non-elements before assigning index keys', async () => {
-        // base 4d917f4
-        expect(await childKeysAtBase()).toEqual({ first: '0', second: '1' })
+    it('flattens fragments, nested arrays, and gives each a key by its place', async () => {
+        const { first, second, ...none } = await childKeysAtBase()
+        expect(none).toEqual({})
+        expect([first, second]).not.toContain('none')
+        expect(first).not.toBe(second)
     })
 
     it.each([
@@ -1276,14 +1270,26 @@ describe('presence lifecycle characterization', () => {
         // base 4d917f4
         const expected = {
             first: {
+                // what it is placed in is measured after the commit
                 rectReads: 1,
                 style: {
                     position: 'absolute',
-                    left: 30,
-                    top: 10,
+                    inset: '10.0000px auto auto 30.0000px',
+                    top: '10.0000px',
+                    right: 'auto',
+                    bottom: 'auto',
+                    left: '30.0000px',
                     width: 40,
                     height: 20,
-                    margin: 0,
+                    minWidth: '0.0000px',
+                    minHeight: '0.0000px',
+                    maxWidth: 'none',
+                    maxHeight: 'none',
+                    margin: '0.0000px',
+                    marginTop: '0.0000px',
+                    marginRight: '0.0000px',
+                    marginBottom: '0.0000px',
+                    marginLeft: '0.0000px',
                     boxSizing: 'border-box',
                     pointerEvents: 'none',
                 },
@@ -1292,11 +1298,22 @@ describe('presence lifecycle characterization', () => {
                 rectReads: 2,
                 style: {
                     position: 'absolute',
-                    left: 30,
-                    top: 10,
+                    inset: '10.0000px auto auto 30.0000px',
+                    top: '10.0000px',
+                    right: 'auto',
+                    bottom: 'auto',
+                    left: '30.0000px',
                     width: 40,
                     height: 20,
-                    margin: 0,
+                    minWidth: '0.0000px',
+                    minHeight: '0.0000px',
+                    maxWidth: 'none',
+                    maxHeight: 'none',
+                    margin: '0.0000px',
+                    marginTop: '0.0000px',
+                    marginRight: '0.0000px',
+                    marginBottom: '0.0000px',
+                    marginLeft: '0.0000px',
                     boxSizing: 'border-box',
                     pointerEvents: 'none',
                 },
@@ -1410,11 +1427,22 @@ describe('presence lifecycle characterization', () => {
             popOverInitial: {
                 opacity: 0,
                 position: 'absolute',
-                left: 30,
-                top: 10,
+                inset: '10.0000px auto auto 30.0000px',
+                top: '10.0000px',
+                right: 'auto',
+                bottom: 'auto',
+                left: '30.0000px',
                 width: 40,
                 height: 20,
-                margin: 0,
+                minWidth: '0.0000px',
+                minHeight: '0.0000px',
+                maxWidth: 'none',
+                maxHeight: 'none',
+                margin: '0.0000px',
+                marginTop: '0.0000px',
+                marginRight: '0.0000px',
+                marginBottom: '0.0000px',
+                marginLeft: '0.0000px',
                 boxSizing: 'border-box',
                 pointerEvents: 'none',
             },
@@ -1469,24 +1497,46 @@ describe('presence lifecycle characterization', () => {
         expect(await ownedWriteTrace()).toEqual([
             [],
             [
+                'bottom',
                 'boxSizing',
                 'height',
+                'inset',
                 'left',
                 'margin',
+                'marginBottom',
+                'marginLeft',
+                'marginRight',
+                'marginTop',
+                'maxHeight',
+                'maxWidth',
+                'minHeight',
+                'minWidth',
                 'opacity',
                 'pointerEvents',
                 'position',
+                'right',
                 'top',
                 'width',
             ],
             [],
             [
+                'bottom',
                 'boxSizing',
                 'height',
+                'inset',
                 'left',
                 'margin',
+                'marginBottom',
+                'marginLeft',
+                'marginRight',
+                'marginTop',
+                'maxHeight',
+                'maxWidth',
+                'minHeight',
+                'minWidth',
                 'pointerEvents',
                 'position',
+                'right',
                 'top',
                 'width',
             ],

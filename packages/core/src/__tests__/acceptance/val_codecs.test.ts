@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { AniError } from '../../index'
-import { color, colorIn, length, record, template } from '../../values'
+import { colorIn, lengthIn, record, template } from '../../values'
+
+const color = colorIn('oklab')
 
 /** Deterministic Park-Miller PRNG: the A5 sweep must be reproducible. */
 function createRandom(seed: number): () => number {
@@ -129,7 +131,7 @@ describe('VAL color codec', () => {
 
 describe('VAL length codec', () => {
     it('A8: parses and formats values for a fixed unit', () => {
-        const rem = length('rem')
+        const rem = lengthIn('rem')
         expect(rem.size).toBe(1)
         expect(rem.encode('12.5rem')).toEqual([12.5])
         expect(rem.encode('-1.5e2rem')).toEqual([-150])
@@ -165,7 +167,7 @@ describe('VAL template codec', () => {
 
 describe('VAL record codec', () => {
     it('A10: composes member codecs in key order', () => {
-        const style = record({ bg: color, w: length('px') })
+        const style = record({ bg: color, w: lengthIn('px') })
         expect(style.size).toBe(5)
 
         const encoded = style.encode({ bg: '#fff', w: '10px' })

@@ -151,6 +151,7 @@ import {
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { nextFrame } from './assert'
 import { macrotask, microtasks } from './layout_frames'
+import { articleDrawn } from './store_frames'
 import {
     cdpTouch,
     type Driver,
@@ -179,6 +180,7 @@ export const pageOptions = {
     StoreFlickDismiss: VIEW,
     StoreCatchReturn: VIEW,
     StoreCatchOpening: VIEW,
+    StoreSlowPhoto: VIEW,
     // a short view: the article is taller than it, so it scrolls
     StoreCatchClosing: VIEW,
     StoreCatchClosingBack: VIEW,
@@ -1228,6 +1230,7 @@ async function openArticle(bed: Scene, settle = 120): Promise<Article> {
     await act(() => card.click())
     const detail = q(bed.scene, `[data-store-detail="${id}"]`)
     const scroller = q(bed.scene, '[data-store-scroller]')
+    await articleDrawn(card, detail)
     await frames(bed.mc, settle)
     return {
         bed,
@@ -1374,6 +1377,61 @@ export const StoreCatchReturn = () =>
         if (!atRest(a.detail))
             throw new Error(`not back at rest: ${a.detail.style.transform}`)
         return `${a.driver.label}: a touch on the returning article holds it where drawn (±1 px over 3 frames) and pulls it from there; released, it rests open`
+    })
+
+/**
+ * A photo that cannot paint yet (a slow network, and every photo in Firefox)
+ * holds the opening back, and the article opens once it can: also under
+ * StrictMode, which replays the article's effects meanwhile.
+ */
+export const StoreSlowPhoto = () =>
+    withBed('app-store', store, async (bed) => {
+        const image = HTMLImageElement.prototype
+        const complete = Object.getOwnPropertyDescriptor(image, 'complete')!
+        const decode = image.decode
+        const loaded: (() => void)[] = []
+        Object.defineProperty(image, 'complete', {
+            configurable: true,
+            get: () => false,
+        })
+        image.decode = () =>
+            new Promise<void>((resolve) => {
+                loaded.push(resolve)
+            })
+        try {
+            const card = q(bed.scene, '[data-store-card]')
+            const detail = `[data-store-detail="${card.dataset.storeCard!}"]`
+            const waiting = async (from: number) => {
+                await frames(bed.mc, 30)
+                if (loaded.length !== from + 1)
+                    throw new Error(`${loaded.length - from} decodes, not 1`)
+                if (
+                    getComputedStyle(card).visibility !== 'visible' ||
+                    getComputedStyle(q(bed.scene, detail)).visibility !==
+                        'hidden'
+                )
+                    throw new Error('the article showed without its photo')
+            }
+            // closed again before the photo is there: nothing opens after
+            await act(() => card.click())
+            await waiting(0)
+            await act(() => q(bed.scene, '[data-store-close]').click())
+            loaded[0]!()
+            await frames(bed.mc, 30)
+            if (bed.scene.querySelector('dialog'))
+                throw new Error('the article opened after it was closed')
+            await act(() => card.click())
+            await waiting(1)
+            loaded[1]!()
+            await articleDrawn(card, q(bed.scene, detail))
+            await frames(bed.mc, 120)
+            if (!atRest(q(bed.scene, detail)))
+                throw new Error('the article did not open')
+            return 'the card stays drawn until the photo can paint, then the article opens; closed before that, it never opens'
+        } finally {
+            Object.defineProperty(image, 'complete', complete)
+            image.decode = decode
+        }
     })
 
 export const StoreCatchOpening = () =>
@@ -2299,11 +2357,35 @@ export const PointerTouchHides = () =>
             const surface = q(bed.scene, '[data-ios-pointer]')
             const tile = q(bed.scene, '[data-pointer-target="dark"]')
             const s = rect(surface)
-            await window.aniPointerInput(
-                'move',
-                Math.round(s.x + s.w * 0.7),
-                Math.round(s.y + s.h * 0.6)
-            )
+            const at = {
+                x: Math.round(s.x + s.w * 0.7),
+                y: Math.round(s.y + s.h * 0.6),
+            }
+            // Playwright's Firefox sends a touch context's mouse as
+            // `mousemove` alone, with no pointer event (a context without
+            // touch has both, `ios_beds:Pointer`): the move is SYNTHETIC there
+            let delivered = false
+            const moved = () => {
+                delivered = true
+            }
+            window.addEventListener('pointermove', moved, { once: true })
+            await window.aniPointerInput('move', at.x, at.y)
+            await microtasks()
+            window.removeEventListener('pointermove', moved)
+            if (!delivered) {
+                const init: PointerEventInit = {
+                    pointerType: 'mouse',
+                    pointerId: 0,
+                    isPrimary: true,
+                    clientX: at.x,
+                    clientY: at.y,
+                    bubbles: true,
+                    composed: true,
+                }
+                const under = document.elementFromPoint(at.x, at.y) ?? surface
+                for (const type of ['pointerover', 'pointermove'])
+                    under.dispatchEvent(new PointerEvent(type, init))
+            }
             await frames(bed.mc, 30)
             const shown = Number(getComputedStyle(dot).opacity)
             if (!(shown > 0.3))
@@ -2327,7 +2409,7 @@ export const PointerTouchHides = () =>
             )
             if (tile.getAttribute('aria-checked') !== 'true')
                 throw new Error('the touched tile did not act')
-            return `a real tap hides the pointer at once (opacity ${shown.toFixed(2)} → 0, before any frame) and the Dark tile is chosen`
+            return `${delivered ? 'real' : 'SYNTHETIC'} mouse; a real tap hides the pointer at once (opacity ${shown.toFixed(2)} → 0, before any frame) and the Dark tile is chosen`
         }
     )
 
@@ -2407,11 +2489,24 @@ async function nativeMapsFlick(s: Sheet, driver: Driver) {
     const duration = effect.getComputedTiming().duration
     if (typeof duration !== 'number') throw new Error('missing numeric horizon')
     const spring = physics.spring({ duration: 0.5, bounce: 0 })
-    const horizon = spring.settleTime(from, velocity, {
+    // the browser's animation ends where the sheet shows nothing new: within
+    // the 0.1 px a keyframe is held to for good, or at rest if that is sooner
+    const rest = spring.settleTime(from, velocity, {
         position: 0.05,
         speed: 0.05,
     })
-    near(duration, horizon * 1000, 1e-3, 'seeded physical horizon')
+    const shown = spring.settleTime(from, velocity, {
+        position: 0.1 * (1 - 1e-6),
+        speed: Number.MAX_VALUE,
+    })
+    const horizon = Math.min(rest, shown)
+    // cut short, it goes to where it comes to rest a millisecond later
+    near(
+        duration,
+        horizon * 1000 + (shown < rest ? 1 : 0),
+        1e-3,
+        'seeded physical horizon'
+    )
     const valueAt = (seconds: number) =>
         seconds >= horizon ? 0 : spring.at(Math.max(0, seconds), from, velocity)
     // the engine picks the times; what it says of each is the spring's

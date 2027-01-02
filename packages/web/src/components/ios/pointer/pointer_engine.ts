@@ -1,4 +1,9 @@
-import { ani, type Clock, type Transition } from '@freestylejs/ani-core'
+import {
+    ani,
+    type Clock,
+    defaultClock,
+    type Transition,
+} from '@freestylejs/ani-core'
 import { eased, type SwiftSpring, swift } from '../motion'
 import {
     driftOf,
@@ -38,7 +43,7 @@ export interface PointerElements {
 }
 
 export interface PointerEngineOptions {
-    /** Default `ani.clock`. */
+    /** Default `defaultClock`. */
     readonly clock?: Clock | undefined
 }
 
@@ -87,7 +92,7 @@ export class PointerEngine {
     private cursor = { x: 0, y: 0 }
 
     constructor(options: PointerEngineOptions) {
-        this.clock = options.clock ?? ani.clock
+        this.clock = options.clock ?? defaultClock
         this.dot = ani.value(
             {
                 ox: 0,

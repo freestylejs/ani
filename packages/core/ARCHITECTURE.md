@@ -62,7 +62,7 @@ by `maxDeltaTime` and multiplied by `timeScale`. The first update of a subscribe
 | arming an idle clock | the frame delta from the arming instant (an ordinary first frame) |
 | joining a running clock (an ordinary join) | the time from the subscribe instant to the frame being run, lag-smoothed and scaled like any delta |
 | an explicit time origin (a motion that starts at rest, layout R1) | `startDelta(origin)`: the time from the origin to that frame, at most one ordinary frame, capped and scaled. The part of a frame an idle clock starts in never makes that less |
-| a clock without `now`/`startDelta` (a bare `AnimationClockInterface`) | the `dt` it passes; no origin exists |
+| a clock without `now`/`startDelta` (a bare `ClockLike`) | the `dt` it passes; no origin exists |
 
 An explicit origin is used only where this document or layout's names it; an ordinary join never takes
 `startDelta`.
@@ -193,7 +193,7 @@ type ChannelMotion =
   | { readonly kind: 'spring'; readonly spring: SpringOptions | Spring; readonly delay?: number; readonly reduced?: ChannelMotion }
   | { readonly kind: 'tween'; readonly duration: number; readonly delay?: number }
   | { readonly kind: 'jump' }
-const JUMP: ChannelMotion                                    // frozen { kind: 'jump' }
+// a jump is the literal { kind: 'jump' }
 interface ChannelTolerance { readonly position: number; readonly speed: number }   // finite, > 0
 interface ChannelState { readonly value: number; readonly velocity: number }
 interface Channel {
@@ -286,7 +286,7 @@ frame). Both are the clock's entry points, not the caller's.
 
 ### 5.5 Reduced motion (C-5.5)
 `reduced` is `clock.reducedMotion`. `motion(m)` resolves a motion for the current preference: with the preference off it
-returns `m`; with it on, a `spring` becomes `m.reduced` (or `JUMP` without one), and a `tween` or a `jump` is returned
+returns `m`; with it on, a `spring` becomes `m.reduced` (or a jump without one), and a `tween` or a `jump` is returned
 unchanged (both are already a substitute's shape). Engines pass every motion through `motion(m)`; the substitute's
 design is the engine author's.
 
@@ -408,7 +408,11 @@ condition; a `render` is held against the names of CSS one by one, so a slip or 
 does not compile; a value on `ani.browser` has no `scrub`. Nothing of this is checked again at run time. What types
 cannot tell, names worked out as the program runs, passes.
 
-A number that did not move on its grid writes nothing,
+A number CSS does not take where it is written (an opacity above 1, a width or the radius of a `blur()` below 0) is
+drawn as the nearest it does, by every engine and in `ani.keyframes`: a declaration refused as a whole would leave the
+one before it on the screen. That is asked of the number and the text around it, so the `x` of `calc(100px - ${x}px)`
+goes where it goes. A color moves in OKLab with each number times its alpha (`values/color.ts` `mixed`), as CSS mixes
+colors, so a fade to `transparent` keeps its hue. A number that did not move on its grid writes nothing,
 and neither does the first look of an element whose page already shows it. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
 own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.
@@ -421,13 +425,14 @@ velocity and a status are the frame engine's to 1e-7.
 - A motion that starts while nothing else moves stands until its first frame, which advances it by at most one 60 Hz
   frame. One that joins others keeps their time; a key that goes on loses none to one that starts.
 - A CSS easing is handed over as it is. Any other movement becomes the fewest `cubic-bezier` pieces that stay within
-  0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. A number the browser does not take (an opacity
-  above 1, a width below 0) is drawn as the nearest it does. Lanes that all set off from rest on one spring draw one
+  0.1 px, 0.01 deg, 0.0001 of a scale and 0.001 of an opacity of it. Lanes that all set off from rest on one spring draw one
   curve, each at its size, so a try is told near enough or not from the lane that shows most; what that cannot tell
   within a rounding is held against every lane, so the curves are the same to the digit. A launch, an item whose lanes
   were all let go at rest together, is fitted in one walk for all of them; one that has a lane of another kind, or two
-  that end within a rounding of each other, takes the general walk. What `render` draws, colors, lengths and custom
-  properties are sampled at 1/120 s. A jump is two keyframes at one offset.
+  that end within a rounding of each other, takes the general walk. What `render` draws, colors, lengths, custom
+  properties and what the browser mixes in a way of its own (a hue, a gradient, a `line-height`) are sampled at
+  1/120 s. An integer is held to within three quarters of one: between two keyframes the browser rounds, so it shows
+  the one it is at or the next. A jump is two keyframes at one offset.
 - An endless loop becomes one animation with `iterations: Infinity` once its keys repeat with one period, however long
   it waits. Loops of different periods on one element, and movements longer than 60 s (10 s where sampled), are drawn
   piece by piece, each worked out before the one before it ends.
@@ -468,7 +473,7 @@ when to say it, and how an element arrives and leaves.
 `src/motion/__tests__/agreement.test.ts` plays random motions and compares them, item by item: with what the followers
 and timelines of version 2 drew (`recorded.json`, values to 1e-9), a list with its items as values of their own, and the
 browser's drawing with the frame clock's. `tests/browser/cases/motion.ts` holds and compares real pictures, and
-`motion_bindings.ts` does with every binding and both engines. `bench/size` measures the `motion*` entries.
+`motion_bindings.ts` does with every binding and every engine. `bench/size` measures the `motion*` entries.
 
 ### 6.8 The choice between the engines (C-6.8, experimental)
 A value that names no engine is offered to the browser each time a timeline is sent, moved or played (`motion/auto.ts`).
@@ -480,9 +485,10 @@ lost. `ani.frames` and `ani.browser` are asked nothing.
 - **Who watches.** No `onUpdate`, no `scrub`, and a clock that is `onDocumentTimeline`. The clock lends its time
   (`lend`) and takes it back (`reclaim`) when `timeScale`, `configure`, `pause` or `dispose` make it another.
 - **How long.** One sent again within 50 ms after it was drawn follows a hand. It is the clock's until it is left alone.
+  `pause` and `play` send it nowhere: however soon one comes after the other, the browser has what goes on.
 - **How many.** 30 elements a frame, about 5 ms of work on a desktop: starting more would hold up the frame they start
-  in. The one after that takes all of that frame's back before anything was baked, so
-  what starts together is drawn by one engine.
+  in. What does not fit starts with the clock and is offered again in the frames after, 30 a frame, from where it is. One
+  value or list of more than 30 stays with the clock.
 - **What the page says.** An element with a CSS `transition` of the same style would play the landing again. Its value is
   the clock's for good. This is read in the frame, before anything is written, so no call computes a style.
 
@@ -506,7 +512,7 @@ whose keyframes a browser drops where they have a fraction.
 | Consumer | Policy |
 |---|---|
 | `ani.value`, `ani.list`, a binding | `reducedMotion: 'jump' \| 'ignore' \| { maxDuration }`, read when a motion starts |
-| `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, `JUMP` by default (§5.5) |
+| `FrameEngine` subclasses | `motion(m)` with the motion's `reduced` substitute, a jump by default (§5.5) |
 
 ## 9. Diagnostics (C-9.1)
 Every development warning goes through `devWarn(code, message, key)`: a coded message with a docs anchor, printed once per

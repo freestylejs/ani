@@ -928,6 +928,18 @@
     {
         "id": "§4.5-04",
         "section": "4.5",
+        "quote": "**Still is at rest.** A node whose drawn box moves no faster than 0.001 px/s on any channel at the",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/drawn_velocity.test.ts",
+                "name": "a box that moves no faster than 0.001 px/s on any channel stands still"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§4.5-05",
+        "section": "4.5",
         "quote": "A track started by a **release** (§5.10) carries the release velocity. A hold is **painted** when a clock",
         "rows": [
             {
@@ -978,7 +990,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§4.5-05",
+        "id": "§4.5-06",
         "section": "4.5",
         "quote": "Fades, held size continuations and release origins take their pair's origin, so they stay in step; a",
         "rows": [
@@ -999,7 +1011,7 @@
         "fit": "direct"
     },
     {
-        "id": "§4.5-06",
+        "id": "§4.5-07",
         "section": "4.5",
         "quote": "The read phase is used only by held elements (§5.10); `update` solves; `commit` writes only declarations",
         "rows": [
@@ -1015,7 +1027,7 @@
         "fit": "topic"
     },
     {
-        "id": "§4.5-07",
+        "id": "§4.5-08",
         "section": "4.5",
         "quote": "A node settles when its own track ended, no hold is live on it, and no ancestor still animates: its saved",
         "rows": [
@@ -1031,7 +1043,7 @@
         "fit": "topic"
     },
     {
-        "id": "§4.5-08",
+        "id": "§4.5-09",
         "section": "4.5",
         "quote": "**Settled nodes leave the frame.** A frame in which a node settled ends by pruning the frame list",
         "rows": [
@@ -1055,7 +1067,7 @@
         "fit": "direct"
     },
     {
-        "id": "§4.5-09",
+        "id": "§4.5-10",
         "section": "4.5",
         "quote": "**A frame allocates no per-node record.** The solved record of a node is rewritten in place each",
         "rows": [
@@ -2157,11 +2169,27 @@
     {
         "id": "§5.8-04",
         "section": "5.8",
+        "quote": "**Who leads before a flush.** A capture makes the newest drawn registrant of an id its lead where no",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/first_handoff.test.ts",
+                "name": "hands a lead over to what takes its place"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/first_handoff.test.ts",
+                "name": "from the newest of two that share its id"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.8-05",
+        "section": "5.8",
         "quote": "**Actively scrolling source.** A scroll container (or the document) is **active** from its first `scroll`",
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded however much time passes"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             },
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
@@ -2174,7 +2202,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-05",
+        "id": "§5.8-06",
         "section": "5.8",
         "quote": "**Crossfade** runs only when the lead changed in this flush, the previous lead is exiting under presence, the",
         "rows": [
@@ -2190,7 +2218,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-06",
+        "id": "§5.8-07",
         "section": "5.8",
         "quote": "**Opacity.** With the lead's progress `p` (§5.3: perceptual for a spring lead, eased for a timing lead),",
         "rows": [
@@ -2207,7 +2235,7 @@
         "oracle": "oracle.ts expectedCrossfade"
     },
     {
-        "id": "§5.8-07",
+        "id": "§5.8-08",
         "section": "5.8",
         "quote": "**Nested pairs.** Opacities multiply down the tree, so a pair whose lead is inside another",
         "rows": [
@@ -2227,7 +2255,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-08",
+        "id": "§5.8-09",
         "section": "5.8",
         "quote": "**Inert follower.** The exiting follower is set `inert` from the crossfade's first frame and restored",
         "rows": [
@@ -2246,7 +2274,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-09",
+        "id": "§5.8-10",
         "section": "5.8",
         "quote": "**Reversal.** When the new lead is the follower of the running crossfade (a menu reopened while it closes),",
         "rows": [
@@ -2266,7 +2294,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-10",
+        "id": "§5.8-11",
         "section": "5.8",
         "quote": "The follower draws at the lead's track until that track ends (the lead's clamped track under `{ maxDuration",
         "rows": [
@@ -2278,7 +2306,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-11",
+        "id": "§5.8-12",
         "section": "5.8",
         "quote": "A lead retargeted during its crossfade (same lead, A moved) keeps the fade: its timeline, the follower's and",
         "rows": [
@@ -2290,7 +2318,7 @@
         "fit": "topic"
     },
     {
-        "id": "§5.8-12",
+        "id": "§5.8-13",
         "section": "5.8",
         "quote": "If presence animates `opacity` on a crossfade node (its `present` record names `opacity`), the pair hands off",
         "rows": [
@@ -2302,7 +2330,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.8-13",
+        "id": "§5.8-14",
         "section": "5.8",
         "quote": "Two live, non-exiting nodes with one id print a development warning; the newest leads and the other animates",
         "rows": [
@@ -2842,6 +2870,75 @@
     {
         "id": "§5.10-26",
         "section": "5.10",
+        "quote": "**View spaces.** A flush plans in the view space of its own instant, and every box of its frame stays in it",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/held_reads.test.ts",
+                "name": "adopts a moved and resized layout with only camera motion removed, retaining other frame nodes"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/release.test.ts",
+                "name": "then uses the last painted origin in the view space of its frame"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-27",
+        "section": "5.10",
+        "quote": "**The camera at a take** is how far the element's origin is from where the last solve drew it.",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/take.test.ts",
+                "name": "adopts fresh unposed geometry and chooses the %s baseline"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-28",
+        "section": "5.10",
+        "quote": "**The camera at a flush.** The flush starts a new view space, and `shift` is 0 again.",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "keeps a landing (drawn=%s) whose A a scroll alone carried, in the new view space"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "moves no box of a held node by what its capture presents"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "goes on from where the user saw it when its path was drawn elsewhere"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-29",
+        "section": "5.10",
         "quote": "**Held read cost.** One rect per held element per frame. When that rect moved by more than 0.01 px since the",
         "rows": [
             {
@@ -2877,7 +2974,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§5.10-27",
+        "id": "§5.10-30",
         "section": "5.10",
         "quote": "**Descendants ride one common displacement.** The held node owns one **inherited displacement** `h(t) = drawn",
         "rows": [
@@ -2892,7 +2989,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.10-28",
+        "id": "§5.10-31",
         "section": "5.10",
         "quote": "**At take**, each descendant's running track is re-planned as a residual from `(drawn box − h(t_take), drawn",
         "rows": [
@@ -2904,7 +3001,7 @@
         "note": "browser-only"
     },
     {
-        "id": "§5.10-29",
+        "id": "§5.10-32",
         "section": "5.10",
         "quote": "**At release**, the release velocity enters exactly once, as the held node's origin track's incoming",
         "rows": [
@@ -2923,7 +3020,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.10-30",
+        "id": "§5.10-33",
         "section": "5.10",
         "quote": "**A flush while held or landing** plans a descendant's residual from its measured `(B − h(t_k), v − ḣ(t_k))`,",
         "rows": [
@@ -2979,7 +3076,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§5.10-31",
+        "id": "§5.10-34",
         "section": "5.10",
         "quote": "Held re-layout origin (`HOLD_OFFSET_QUANTUM = 1` CSS px).* The re-layout test compares integer layout",
         "rows": [
@@ -3000,7 +3097,7 @@
         "note": "browser-only; the constant is exported by dom.ts (2.E)"
     },
     {
-        "id": "§5.10-32",
+        "id": "§5.10-35",
         "section": "5.10",
         "quote": "**Release and reduced motion.** The held phase is direct manipulation: `move` stays 1:1 under every",
         "rows": [
@@ -3212,7 +3309,7 @@
     {
         "id": "§6-11",
         "section": "6",
-        "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box relative",
+        "quote": "**popLayout.** In the render where a child stops being present, `usePresence` measures where it is drawn",
         "rows": [
             {
                 "vitest": "packages/react/src/layout/__tests__/presence.test.tsx",
@@ -3546,7 +3643,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded however much time passes"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             }
         ],
         "fit": "direct"
@@ -4020,7 +4117,7 @@
             },
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             },
             {
                 "vitest": "packages/layout/src/__tests__/dev_catalogue.test.ts",
@@ -4944,7 +5041,7 @@
         "rows": [
             {
                 "vitest": "packages/layout/src/__tests__/scroll_active.test.ts",
-                "name": "a handoff out of an active container appears at A, warns once, and stays degraded"
+                "name": "a handoff out of an active container appears at A and says so once, however many frames the group has run"
             }
         ],
         "fit": "direct"

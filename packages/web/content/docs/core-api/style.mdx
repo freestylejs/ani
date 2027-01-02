@@ -1,0 +1,55 @@
+---
+title: style and css
+description: ani.style and ani.css write how a value is drawn as a definition, not a function. Ani turns it into styles once, writes only the numbers that moved, and can give it to the browser as it is.
+---
+
+`ani.style(styles)` says how a value is drawn: each style by its name, written with `` ani.css`...` ``, a text with the value's keys in its slots. Give it to `bind` in place of a `render` function.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const card = ani.value({ x: 0, y: 0, tilt: 0, opacity: 1 });
+const element = document.querySelector<HTMLElement>(".card")!;
+
+card.bind(
+  element,
+  ani.style({
+    transform: ani.css`translate3d(${"x"}px, ${"y"}px, 0) rotate(${"tilt"}deg)`,
+  })
+);
+card.to({ x: 120, tilt: 8, opacity: 0.6 });
+```
+
+`opacity` is in no text: a key that no text names is written as the style of its name, where the page has a style of that name. One it has not, like a `progress` your code reads, is not written.
+
+### Why not a function
+
+A `render` function can write anything, so Ani must call it on every frame and read what it gives back. A style is a definition:
+
+-   **It is read once.** The texts are turned into declarations when it is bound, and a frame writes only the numbers that moved.
+-   **The browser can draw it.** A style that writes only a `transform`, an `opacity`, a `filter` or a `backdropFilter` is given to [the browser](/en/docs/core-api/browser) as a function never can be. One that writes anything else, like a `width`, stays with the clock.
+-   **Items of a [list](/en/docs/core-api/list) share it.** `list.bind(elements, ani.style(...))` draws every item, and items that start alike share their texts.
+
+The numbers are written as a `render` function that rounds them would write them: `0.001` of a pixel, `0.00001` of a degree, `0.0001` of an opacity. A color in a slot is written as a color.
+
+| | `render` function | `ani.style` |
+| :--- | :--- | :--- |
+| Writes | whatever it returns | the styles it names, and keys that are styles |
+| Called | every frame that moves | never: it is read once |
+| The browser draws it | no | where it writes only what the browser moves by itself |
+| Reads other state | yes | no: only the value's keys |
+
+### Rules
+
+-   **A slot names one key of the value**, which is one number or a color: `` ani.css`scale(${"grow"})` ``. A slot that is not a key's name, a key the value does not have, or a key of several numbers throws [`ANI_INVALID_OPTIONS`](/en/docs/errors).
+-   **Each style is written with `ani.css`.** A plain string throws.
+-   **A key may stand in two styles**: both are written.
+-   A value that needs more, like text that depends on other state, keeps a `render` function.
+
+### Related
+
+-   [value](/en/docs/core-api/value)
+-   [browser (Web Animations)](/en/docs/core-api/browser)
+-   [values](/en/docs/core-api/values) - Colors and lengths.

@@ -1,12 +1,13 @@
 import { WARNINGS } from '../../dev/warnings'
 import { containsFlat, readOffsetSize, viewRect } from '../../dom'
-import { originVelocity } from '../../drawn_velocity'
+import { isStill, originVelocity } from '../../drawn_velocity'
 import { DriveOutcome } from '../../drive_outcome'
 import { DEV } from '../../env'
 import { snapsReferenceBox } from '../../feature'
 import { type Box, IDENTITY_MAP, type Map2 } from '../../geometry'
-import { HeldSize } from '../../held_size'
+import { HeldSize, HOLD_SIZE_TOL } from '../../held_size'
 import { invalidOptions } from '../../motion'
+import { moved } from '../../plan'
 import type { Realizer } from '../../realize/raf'
 import { layoutRuntime } from '../../runtime'
 import {
@@ -43,10 +44,17 @@ import type {
     Geometry,
     Participant,
     RetakeState,
+    TrackTime,
 } from '../model'
-import { measureGeometry, measureNow } from '../read/geometry'
+import { measureGeometry, measureNow, NO_CAMERA } from '../read/geometry'
 import type { TreeReader } from '../read/tree'
-import { isLiveHold, restSize, runs, timelineRemaining } from '../track_math'
+import {
+    isLiveHold,
+    restSize,
+    runs,
+    timelineRemaining,
+    trackTime,
+} from '../track_math'
 import type { DriveStarter } from './drive_starter'
 import { startStatic } from './drive_starter'
 import type { DriveHandles } from './handle'
@@ -54,6 +62,7 @@ import { aimHeldSize } from './held_size_aim'
 import type { ResidualPlanner } from './residual'
 import { descendantsOf } from './residual'
 
+type Origin = Pick<Geometry, 'fx' | 'fy'>
 type TakeEngine = Pick<EngineState, 'poses' | 'rates'>
 
 interface TakePorts {
@@ -79,7 +88,9 @@ interface TakePorts {
     readonly runs: Pick<RunLedger, 'deferring'>
     readonly writes: Pick<OwnedWrites, 'commit'>
     readonly diagnostics: DetailedDiagnostics<'element'>
-    readonly config: ConfigView<'waapi' | 'reducedMode' | 'motionOf'>
+    readonly config: ConfigView<
+        'waapi' | 'reducedMode' | 'motionOf' | 'threshold'
+    >
     readonly stats: Pick<ReadCounts, 'rects' | 'offsets' | 'styles'>
     readonly transaction: Pick<Transaction, 'frameBoundary'>
     readonly stepper: Pick<FrameStepper, 'step'>
@@ -92,6 +103,22 @@ interface TakePorts {
 
 function refused(why: string): Error {
     return invalidOptions('type', DEV ? `take: ${why}` : '')
+}
+
+const sameSize = (a: Box, b: Box): boolean =>
+    Math.abs(a.w - b.w) <= HOLD_SIZE_TOL && Math.abs(a.h - b.h) <= HOLD_SIZE_TOL
+
+/** How far a box's origin point moved from `last` to `now`. */
+function originMotion(
+    last: Box,
+    was: Origin,
+    now: Box,
+    at: Origin
+): LayoutDriveVector {
+    return {
+        x: now.x + at.fx * now.w - (last.x + was.fx * last.w),
+        y: now.y + at.fy * now.h - (last.y + was.fy * last.h),
+    }
 }
 
 /** Owns the ordered transition from a presented element to a drive hold. */
@@ -217,14 +244,53 @@ export class DriveTake {
         // participant has none): its A and frame maps are exact without
         // adding a read to any frame
         const { parent } = p
-        const g = presentedGeometry(
-            p,
-            rect,
-            measured,
-            (parent && frame.nodes.some((node) => node.p === parent)
-                ? frameMaps.get(parent)
-                : parent?.geometry?.rest) ?? IDENTITY_MAP
-        )
+        const geometryAt = (box: Box) =>
+            presentedGeometry(
+                p,
+                box,
+                measured,
+                (parent && frame.nodes.some((node) => node.p === parent)
+                    ? frameMaps.get(parent)
+                    : parent?.geometry?.rest) ?? IDENTITY_MAP
+            )
+        let g = geometryAt(rect)
+        // the camera since the frame was planned (§5.10): its nodes' boxes and
+        // maps are all in that view space, so what the take reads now joins
+        // them there. It is how far the element's origin is from where the last
+        // solve drew it, unless a key restore since the last frame moved it or
+        // an ancestor, which is not camera motion (5.A R6).
+        const chain = chainOf(p)
+        const solved = frame.isKeyRestored([p, ...chain])
+            ? undefined
+            : drawnMap.get(p)
+        /** The author resized it since the last solve, without a capture. */
+        const resized = solved !== undefined && !sameSize(solved, rect)
+        let camera = NO_CAMERA
+        if (solved) {
+            const own = originMotion(solved, p.geometry ?? g, rect, g)
+            if (!resized) camera = own
+            // a re-layout of its own since then, with no capture, looks the
+            // same: an ancestor drawn by the frame tells the two apart
+            const root = chain.find((q) => drawnMap.has(q))
+            if (root && (resized || own.x !== 0 || own.y !== 0)) {
+                const seen = viewRect(root.element)
+                stats.rects += 1
+                const last = drawnMap.get(root)!
+                if (sameSize(last, seen))
+                    camera = originMotion(
+                        last,
+                        root.geometry!,
+                        seen,
+                        root.geometry!
+                    )
+            }
+        }
+        const planned = {
+            ...rect,
+            x: rect.x - camera.x,
+            y: rect.y - camera.y,
+        }
+        if (camera.x !== 0 || camera.y !== 0) g = geometryAt(planned)
 
         // Everything validated: now the old landing may be settled. Its
         // presented state is captured first so the new hold starts exactly
@@ -248,17 +314,18 @@ export class DriveTake {
         // geometry of the flush that planned it, and its landing would aim at
         // an A the release does not use (§5.10)
         heldReads.adoptHeldGeometry(p, g)
-        // the baseline the first held read measures camera motion against:
-        // the last solve's analytic drawn box, unless none is current (the
-        // node is not in the frame, or a key restore since the last frame
-        // changed it or an ancestor): then the take's own read (5.A R6)
-        const restored = frame.isKeyRestored([p, ...chainOf(p)])
-        const analytic = (restored ? undefined : drawnMap.get(p)) ?? rect
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
         const velocity = this.#takeVelocity(p, g, retake, engine, drawnVelocity)
-        const size = this.#continueSize(p, g, rect, retake, drawnVelocity)
+        const size = this.#continueSize(
+            p,
+            g,
+            rect,
+            retake,
+            drawnVelocity,
+            resized
+        )
         if (!p.drive) startStatic(this.#ports.starter, config, p, g)
         const [holdLayoutLeft, holdLayoutTop] =
             heldReads.readLayoutOffset(element)
@@ -272,10 +339,10 @@ export class DriveTake {
             takeX,
             takeY,
             velocity,
-            shiftX: retake ? 0 : rect.x - analytic.x,
-            shiftY: retake ? 0 : rect.y - analytic.y,
-            lastDrawn: { ...(retake ? rect : analytic) },
-            paintedBox: { ...(retake ? rect : analytic) },
+            shiftX: camera.x,
+            shiftY: camera.y,
+            lastDrawn: planned,
+            paintedBox: planned,
             layoutLeft: holdLayoutLeft,
             layoutTop: holdLayoutTop,
             size,
@@ -303,8 +370,8 @@ export class DriveTake {
         heldReads.ensureFrameFor(p)
         // descendants ride one common displacement from the take (§5.10)
         const h = {
-            x: takeX - (g.a.x + g.fx * g.a.w),
-            y: takeY - (g.a.y + g.fy * g.a.h),
+            x: takeX - camera.x - (g.a.x + g.fx * g.a.w),
+            y: takeY - camera.y - (g.a.y + g.fy * g.a.h),
         }
         const drawn = retake ? retake.drawn : drawnMap
         const rates = retake ? retake.rates : engine.rates
@@ -315,13 +382,18 @@ export class DriveTake {
                 ? ((retake && drawn.get(p)) ?? rect)
                 : (drawn.get(parent) ?? restSize(parent))
         for (const q of descendantsOf(element, participants)) {
-            const qg = measureGeometry(stats, q, frameMaps)
+            const qg = measureGeometry(stats, q, frameMaps, camera)
             if (!qg) continue
             if (!q.drive) startStatic(this.#ports.starter, config, q, qg)
             q.ride = hold
             hold.rides.add(q)
             heldReads.ensureFrameFor(q)
-            if (!(retake ? retake.tracked.has(q) : runs(q.drive))) continue
+            const time =
+                (retake
+                    ? retake.times.get(q)
+                    : runs(q.drive) && trackTime(q.drive!)) ||
+                this.#displacedTime(q, qg, drawn.get(q), h, velocity)
+            if (!time) continue
             const { parent } = q
             this.#ports.residual.plan(
                 q,
@@ -333,9 +405,7 @@ export class DriveTake {
                 parent,
                 parent && (rates.get(parent) ?? ZERO_VELOCITY),
                 parent && anchorDrawnOf(parent),
-                ...(retake
-                    ? ([retake.restOrigins.get(q) ?? null] as const)
-                    : [])
+                time
             )
         }
         hold.lastHX = h.x
@@ -356,6 +426,40 @@ export class DriveTake {
             )
         }
         return handle
+    }
+
+    /**
+     * The time of a residual for a descendant with no track that the take would
+     * displace: under a flying parent it was drawn at its A, and from the take it
+     * rides `h`. Its residual starts at `A − h` and carries `−ḣ`, in the time of
+     * the flight the take caught; `null` when it is drawn at `A + h` already.
+     */
+    #displacedTime(
+        q: Participant,
+        { a, fx, fy }: Geometry,
+        drawn: Box | undefined,
+        h: LayoutDriveVector,
+        dh: LayoutDriveVector
+    ): TrackTime | null {
+        const { config } = this.#ports
+        const channels = {
+            mode: q.options.layout ?? true,
+            anchor: null,
+            fx,
+            fy,
+        }
+        if (
+            !drawn ||
+            moved(
+                { ...drawn, x: drawn.x - h.x, y: drawn.y - h.y },
+                a,
+                channels
+            ) < config.threshold
+        )
+            return null
+        return isStill({ ...dh, w: 0, h: 0 })
+            ? { origin: config.clock.now(), resting: true }
+            : { origin: null, resting: false }
     }
 
     #assertNoNestedHold(p: Participant, element: HTMLElement): void {
@@ -386,17 +490,14 @@ export class DriveTake {
     ): RetakeState {
         const drawn = new Map<Participant, Box>()
         const rates = new Map<Participant, BoxVelocity>()
-        const tracked = new Set<Participant>()
-        const restOrigins = new Map<Participant, number>()
+        const times = new Map<Participant, TrackTime>()
         const { velocities } = drawnRates(frameNodes)
         this.#ports.frame.nodes.forEach(({ p: q }, i) => {
             drawn.set(q, frameSolved[i]!.drawn)
             rates.set(q, velocities[i]!)
             const d = q.drive
             if (q === p || !d || !runs(d)) return
-            tracked.add(q)
-            if (d.origin !== null && !d.track?.moving)
-                restOrigins.set(q, d.origin)
+            times.set(q, trackTime(d))
         })
         return {
             takeX: rect.x + g.fx * rect.w,
@@ -406,8 +507,7 @@ export class DriveTake {
             painted: existingHold.painted,
             drawn,
             rates,
-            tracked,
-            restOrigins,
+            times,
         }
     }
 
@@ -453,7 +553,7 @@ export class DriveTake {
                 if (!rate) continue
                 const { fx, fy } = a.geometry ?? { fx: 0.5, fy: 0.5 }
                 const v = originVelocity(rate, fx, fy)
-                if (Math.hypot(v.x, v.y) > 1e-6) {
+                if (!isStill({ ...v, w: 0, h: 0 })) {
                     from = v
                     break
                 }
@@ -468,7 +568,9 @@ export class DriveTake {
         g: Geometry,
         rect: Box,
         retake: RetakeState | null,
-        drawnVelocity: BoxVelocity
+        drawnVelocity: BoxVelocity,
+        /** The author resized it since the last solve, without a capture. */
+        resized: boolean
     ): HeldSize {
         // a running track is the size continuation. A kept pose timeline has
         // no single size track: its size continues from the presented size
@@ -477,24 +579,30 @@ export class DriveTake {
         const d = p.drive
         const kept = runs(d) ? d!.timeline : null
         const track = runs(d) && !kept ? d!.track : null
+        const sampled = track && trackSize(track, d!.elapsed)
+        // the presented size, where the track no longer says it
+        const { w, h } = sampled && !resized ? sampled : rect
         const size =
             retake?.size ??
             new HeldSize({
                 track,
                 elapsed: d ? d.elapsed : 0,
                 origin: d ? d.origin : config.clock.now(),
-                ...(track
-                    ? trackSize(track, d!.elapsed)
-                    : {
-                          w: rect.w,
-                          h: rect.h,
-                          vw: kept ? drawnVelocity.w : 0,
-                          vh: kept ? drawnVelocity.h : 0,
-                      }),
+                w,
+                h,
+                vw: (sampled?.vw ?? (kept && drawnVelocity.w)) || 0,
+                vh: (sampled?.vh ?? (kept && drawnVelocity.h)) || 0,
                 targetW: g.a.w,
                 targetH: g.a.h,
             })
         size.retarget(g.a.w, g.a.h)
+        if (resized) {
+            // the presented size is the state: a track that still ends at the
+            // size the author left would draw it back there on the next frame
+            size.w = rect.w
+            size.h = rect.h
+            if (size.near(g.a.w, g.a.h)) size.settleAt(g.a.w, g.a.h)
+        }
         // §5.10: the size channels keep a track aimed at the take read's A; a
         // continuation that ends elsewhere (5.A R1) or a kept timeline's size
         // (R7) continues toward it, ending when its motion would have ended

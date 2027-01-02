@@ -238,13 +238,13 @@ async function measure(open: () => Press): Promise<number[]> {
 }
 
 /**
- * No object per move. What remains is V8 boxing a fractional number passed to
- * a call it did not inline (16 bytes each): the Pinch's scale and half-pixel
- * centroid, up to two boxes. Anything the package itself allocated per move (a
- * sample, an array, an iterator result, a closure) is at least 40 bytes on
- * top, and a history-bound cost grows with the 32 kept samples.
+ * Nothing per move, not even one box: V8 allocates 16 bytes for a fractional
+ * number passed to, or returned from, a call it did not inline, and what it
+ * inlines differs from run to run and from version to version. The Pinch's
+ * scale and half-pixel centroid go through typed memory instead
+ * (`NEXT` of `kinematics/velocity.ts`).
  */
-const NO_OBJECT = 36
+const NOTHING = 16
 /** The same at every history length: within one 16-byte box. */
 const SAME = 16
 
@@ -256,13 +256,13 @@ function sameAtEveryLength([one, hundred, tenThousand]: number[]): void {
 describe('a pointermove allocates nothing of its own, whatever the history (G-11.2)', () => {
     it('Pan with coalesced samples, no handler: no allocation after 1, 100 and 10,000 events', async () => {
         const bytes = await measure(() => panPress(false))
-        for (const perMove of bytes) expect(perMove).toBeLessThan(NO_OBJECT)
+        for (const perMove of bytes) expect(perMove).toBeLessThan(NOTHING)
         sameAtEveryLength(bytes)
     })
 
     it('Pinch (two pointers, scalar histories), no handler: no allocation after 1, 100 and 10,000 events', async () => {
         const bytes = await measure(() => pinchPress(false))
-        for (const perMove of bytes) expect(perMove).toBeLessThan(NO_OBJECT)
+        for (const perMove of bytes) expect(perMove).toBeLessThan(NOTHING)
         sameAtEveryLength(bytes)
     })
 
@@ -277,7 +277,7 @@ describe('a pointermove allocates nothing of its own, whatever the history (G-11
     it('Pinch with an onChange: its event built once, the same bytes after 1, 100 and 10,000 events', async () => {
         const bytes = await measure(() => pinchPress(true))
         // one frozen event with its point, translation, travel and velocity:
-        // 476 bytes on Node 24. Built from a copied base event, it was 644
+        // 428 bytes on Node 24. Built from a copied base event, it was 644
         for (const perMove of bytes) expect(perMove).toBeLessThanOrEqual(540)
         sameAtEveryLength(bytes)
     })

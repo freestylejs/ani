@@ -101,7 +101,8 @@ These names are gone, and the classes `RafAniTimeline` and `WebAniTimeline` with
 | `createStyleSheet(state)` | `bind` writes the styles; `style` of `useAni` has the first ones, on a server too |
 | `compileToKeyframes(plan, from)`, `calculateSegmentState` | [`ani.keyframes(motion)`](/en/docs/core-api/keyframes) |
 | `createStates({ initial, states })`, `transitionTo(state)` | [an object of goals](/en/docs/core-api/motion#states), and `value.to(POSES[state])` |
-| `AnimationClock.create()`, `AnimationClock.configure(max)` | [`ani.clock`](/en/docs/core-api/clock), `ani.clock.configure({ maxDeltaTime: max })`, or a `createClock` of your own |
+| `AnimationClock.create()`, `AnimationClock.configure(max)` | [`defaultClock`](/en/docs/core-api/clock), `defaultClock.configure({ maxDeltaTime: max })`, or a `createClock` of your own |
+| `AnimationClockInterface` | `ClockLike`, what the `clock` option takes; `Clock` for a whole clock of Ani |
 | `EventManager`, the `events` option | the event handlers of your framework |
 
 ### Components

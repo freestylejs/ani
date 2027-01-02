@@ -10,7 +10,12 @@ import { FrameStepper } from '../../scope/execution/frame_stepper'
 import { Settling } from '../../scope/execution/settling'
 import { refreshHolds } from '../../scope/flush/apply/holds'
 import type { FlushDecision } from '../../scope/flush/pass'
-import type { DriveHold, Geometry, Participant } from '../../scope/model'
+import type {
+    DriveHold,
+    FrameNode,
+    Geometry,
+    Participant,
+} from '../../scope/model'
 import {
     type BoxVelocity,
     createTrack,
@@ -57,9 +62,13 @@ function fixture(list: Participant[]) {
         anyHold: true,
         unowned: list.map((): string | null => null),
         velocity: new Map<Participant, BoxVelocity>(),
-        nodes: list.map((): { optionsChanged: boolean } | null => ({
-            optionsChanged: false,
-        })),
+        frozen: new Map<Participant, FrameNode>(),
+        nodes: list.map(
+            (): { presented: Box | null; optionsChanged: boolean } | null => ({
+                presented: null,
+                optionsChanged: false,
+            })
+        ),
     }
     const decision: Pick<FlushDecision, 'snapped'> = { snapped: [] }
     const runtime = {
@@ -72,7 +81,6 @@ function fixture(list: Participant[]) {
         readLayoutOffset: vi.fn((element: HTMLElement): [number, number] => {
             const p = list.find((p) => p.element === element)!
             log.push(`offset:${p.order}`)
-            expect(p.hold).toMatchObject({ shiftX: 0, shiftY: 0 })
             return state.offsets
         }),
     }
@@ -248,8 +256,8 @@ describe('refreshHolds (A7)', () => {
         f.heldReads.readLayoutOffset.mockImplementationOnce(() => {
             f.log.push('offset')
             expect(f.hold).toMatchObject({
-                shiftX: 0,
-                shiftY: 0,
+                shiftX: 5,
+                shiftY: -7,
                 layoutLeft: 4,
                 layoutTop: 6,
             })
@@ -617,7 +625,7 @@ describe('refreshHolds (A7)', () => {
         expect(f.config.motionOf).toHaveBeenCalledExactlyOnceWith(f.p, reduced)
     })
 
-    it('retargets a never-drawn landing from its track origin, not the capture or sampled velocity', () => {
+    it('retargets a never-drawn landing from its track origin carried by the camera, not the capture or sampled velocity', () => {
         const f = one()
         const old = release(f)
         f.hold.releaseDrawn = false
@@ -628,11 +636,119 @@ describe('refreshHolds (A7)', () => {
         f.apply()
         const next = f.hold.releaseTrack!
         expect(next).not.toBe(old)
-        expect(next.b).toEqual([start.x, start.y, 100, 40])
+        // the camera the release had read: this hold's shift
+        expect(next.b).toEqual([start.x + 5, start.y - 7, 100, 40])
         const now = trackOrigin(next, 0)
         expect(now.vx).toBeCloseTo(start.vx, 8)
         expect(now.vy).toBeCloseTo(start.vy, 8)
         expect(f.hold.releaseOrigin).toBe(71)
+    })
+
+    it.each([
+        true,
+        false,
+    ])('keeps a landing (drawn=%s) whose A a scroll alone carried, in the new view space', (drawn) => {
+        const f = one()
+        const old = release(f)
+        f.hold.releaseDrawn = drawn
+        // the camera moved by (0, -90) since the frame was planned
+        f.hold.shiftX = 0
+        f.hold.shiftY = -90
+        f.read.frozen.set(f.p, frameNode(f.p, -1))
+        f.read.nodes[0]!.presented = box(0, -90)
+        f.entry.scratch.geometry[0] = geometry(box(0, -90))
+        f.entry.fresh!.rects.set(f.p, box(-50, -110))
+        f.read.velocity.set(f.p, { x: 20, y: -5, w: 0, h: 0 })
+        f.hold.lastDrawn = box(-50, -20)
+        f.hold.paintedBox = box(-50, -20)
+        f.apply()
+        const next = f.hold.releaseTrack!
+        expect(next).toEqual({
+            ...old,
+            a: [old.a[0], old.a[1] - 90, old.a[2], old.a[3]],
+            b: [old.b[0], old.b[1] - 90, old.b[2], old.b[3]],
+        })
+        expect(f.hold.outcome.settled).toBe(false)
+        expect(f.hold).toMatchObject({
+            shiftX: 0,
+            shiftY: 0,
+            releaseElapsed: 0.7,
+            releaseOrigin: 71,
+            releaseTarget: box(0, -90),
+            paintedBox: box(-50, -110),
+        })
+        expect(f.p.drive).toMatchObject({
+            track: next,
+            elapsed: 0.7,
+            origin: 71,
+            target: box(0, -90),
+        })
+        expect(f.config.motionOf).not.toHaveBeenCalled()
+    })
+
+    it('retargets a landing whose home moved beside the scroll', () => {
+        const f = one()
+        const old = release(f)
+        f.hold.releaseDrawn = true
+        f.read.frozen.set(f.p, frameNode(f.p, -1))
+        f.read.nodes[0]!.presented = box(0, -90)
+        f.entry.scratch.geometry[0] = geometry(box(30, -90))
+        f.entry.fresh!.rects.set(f.p, box(-50, -110))
+        f.read.velocity.set(f.p, { x: 20, y: -5, w: 0, h: 0 })
+        f.apply()
+        expect(f.hold.releaseTrack).not.toBe(old)
+        expect(f.hold.releaseTrack!.b).toEqual([0, -90, 100, 40])
+        expect(f.hold.outcome.settled).toBe(true)
+        expect(f.hold.releaseTarget).toEqual(box(30, -90))
+    })
+
+    it('goes on from where the user saw it when its path was drawn elsewhere', () => {
+        const f = one()
+        const old = release(f)
+        f.hold.releaseDrawn = true
+        f.hold.shiftX = 0
+        f.hold.shiftY = 0
+        // an ancestor was re-laid out without a capture: the same A, and a
+        // box presented far from the one the last frame drew
+        f.hold.lastDrawn = box(-50, -20)
+        f.hold.paintedBox = box(-50, -20)
+        f.read.frozen.set(f.p, frameNode(f.p, -1))
+        f.read.nodes[0]!.presented = null
+        f.entry.fresh!.rects.set(f.p, box(-210, -20))
+        f.read.velocity.set(f.p, { x: 20, y: -5, w: 0, h: 0 })
+        f.apply()
+        expect(f.hold.releaseTrack).not.toBe(old)
+        expect(f.hold.releaseTrack!.b).toEqual([-160, 0, 100, 40])
+        expect(f.hold.outcome.settled).toBe(true)
+    })
+
+    it('moves no box of a held node by what its capture presents', () => {
+        const f = one()
+        f.hold.shiftX = 0
+        f.hold.shiftY = 0
+        f.hold.lastDrawn = box(10, 10)
+        f.hold.paintedBox = box(10, 10)
+        f.read.frozen.set(f.p, frameNode(f.p, -1))
+        f.read.nodes[0]!.presented = box(36, -17)
+        f.entry.scratch.geometry[0] = geometry(box(36, -17))
+        f.entry.fresh!.rects.set(f.p, box(46, -7))
+        f.apply()
+        expect(f.hold.paintedBox).toEqual(box(10, 10))
+    })
+
+    it('takes an offset change no capture saw for a re-layout, not for the camera', () => {
+        const f = one()
+        f.hold.state = 'released'
+        f.read.frozen.set(f.p, frameNode(f.p, -1))
+        f.hold.paintedBox = box(10, 10)
+        f.hold.shiftX = 0
+        f.hold.shiftY = -90
+        // the element was re-laid out by (60, 0) before the capture
+        f.state.offsets = [64, 6]
+        f.read.nodes[0]!.presented = box(60, -90)
+        f.entry.scratch.geometry[0] = geometry(box(60, -90))
+        f.apply()
+        expect(f.hold.paintedBox).toEqual(box(10, -80))
     })
 
     it.each([
@@ -644,6 +760,8 @@ describe('refreshHolds (A7)', () => {
         // the boundary. Use an origin of exactly zero for this boundary pin.
         f.entry.scratch.geometry[0] = { ...geometry(box(dx, 0)), fx: 0, fy: 0 }
         f.hold.releaseTarget = box()
+        f.hold.shiftX = 0
+        f.hold.shiftY = 0
         f.entry.fresh = null
         f.apply()
         if (dx < 0.01) {

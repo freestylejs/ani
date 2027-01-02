@@ -1,40 +1,47 @@
+function animate(target: AnimateTarget, goal: AnimateGoal, how?: Transition | AnimateOptions | undefined): AniAnimation
 const browser: Engine
-const clock: Clock
 const color: (value: string) => AniText
+function css<const K extends string>(strings: TemplateStringsArray, ...keys: K[]): Css<K>
 function curve(options?: { readonly duration?: number | undefined; readonly ease?: Ease | undefined; } | undefined): Transition
 function delay(wait: number): Motion<unknown>
 function delay<const S extends Step>(wait: number, motion: S & Fits<S, Leaf | AnyMotion>): Whole<S, Moves<S>>
 const frames: ClockEngine
-function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Frames
-function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Frames
+const instant: InstantTransition
+function keyframes<V, S extends Style>(motion: Motion<V>, render: ((value: Readonly<V>) => S & OnlyStyles<S>) | undefined): Keyframes
+function keyframes<V>(motion: Motion<V> & Drawable<V, unknown>): Keyframes
 function length(value: string): AniText
 function list<const I extends Initial, E extends On = undefined>(initial: I | ((index: number) => I), options?: (Options<ValuesOf<I>, E> & { readonly count?: number | undefined; }) | undefined): ListOn<E, ValuesOf<I>>
 function loop<const S extends Step>(motion: S & Fits<S, Leaf | AnyMotion>, times?: number | undefined): Whole<S, Moves<S>>
 function parallel<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
 function sequence<const C extends readonly Step[]>(motions: C & AllFit<C>): Whole<C[number], All<C>>
 function set<const T extends Step>(value: T & Fits<T, Leaf>): Motion<Moves<T>>
-function spring(options?: { readonly duration?: number | undefined; readonly bounce?: number | undefined; } | undefined): Transition
+function spring(options?: { readonly duration?: number | undefined; readonly bounce?: number | undefined; } | undefined): SpringTransition
 function stagger<const C extends readonly Step[]>(motions: C & AllFit<C>, offset: Offset): Whole<C[number], All<C>>
 function stagger<const S extends object>(motion: (index: number, count: number) => S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
 function stagger<const S extends object>(motion: S & Fits<S, Leaf | AnyMotion>, offset: Offset): EachMotion<Moves<S>>
+function style<const S extends { readonly [N in StyleName | CustomName]?: Css; }>(styles: S & { readonly [N in Exclude<keyof S, StyleName | `--${string}`>]: never; }): AniStyle<KeysOf<S>>
 function to<const T extends Step>(target: T & Fits<T, Leaf | AnyMotion>, how?: Transition | undefined): Whole<T, Moves<T>>
 function value<const I extends Initial, E extends On = undefined>(initial: I, options?: Options<ValuesOf<I>, E> | undefined): ValueOn<E, ValuesOf<I>>
 reached type All<C extends readonly unknown[]> = { [I in keyof C]: (value: Moves<C[I]>) => void; }[number] extends (value: infer V) => void ? V : never;
 reached type AllFit<C extends readonly unknown[]> = { readonly [I in keyof C]: Fits<C[I]>; };
-reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>> { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; }
-reached interface AniBrowserValue<G, T = Playback> extends Live<Readonly<G>>, Movable<G, T> { readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; }
-reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target'>; }
+reached interface AniAnimation extends PromiseLike<RunResult> { readonly finished: Promise<RunResult>; stop(): void; }
+reached interface AniBrowserList<G, T = Playback> extends Live<Rows<G>>, Readable { readonly velocity: readonly Required<Speed<G>>[]; readonly count: number; to(goal: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; timeline(motion: Each<Goal<G>> | EachMotion<G>, how?: Transition | Leaving<Each<Speed<G>>>): T; set(value: Each<{ readonly [K in keyof G]?: G[K]; }>): void; at(index: number): Movable<G, T> & Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>; resize(count: number): void; bind<S extends Style>(targets: ArrayLike<Target>, render: Drawer<G, S> | undefined): () => void; bind(this: Drawable<G, unknown>, targets: ArrayLike<Target>): () => void; bind(targets: ArrayLike<Target>, look: AniStyle<Extract<keyof G, string>>): () => void; bindAt<S extends Style>(index: number, target: Target, render: Drawer<G, S> | undefined): () => void; bindAt(this: Drawable<G, unknown>, index: number, target: Target): () => void; bindAt(index: number, target: Target, look: AniStyle<Extract<keyof G, string>>): () => void; }
+reached interface AniBrowserValue<G, T = Playback> extends Live<Readonly<G>>, Movable<G, T>, Readable { get(key: NumberKey<G>): number; readonly velocity: Required<Speed<G>>; bind<S extends Style>(target: Target, render: ((value: Readonly<G>) => S & OnlyStyles<S>) | undefined): () => void; bind(this: Drawable<G, unknown>, target: Target): () => void; bind(target: Target, look: AniStyle<Extract<keyof G, string>>): () => void; }
+reached interface AniList<G> extends AniBrowserList<G, Timeline> { scrub(motion: Each<Goal<G>> | EachMotion<G>, progress: () => number): Timeline; at(index: number): Movable<G, Timeline> & Scrubbable<G> & Pick<AniValue<G>, 'value' | 'velocity' | 'target' | 'get'>; }
 reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; dropped?(): void; }
-reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
+reached type AnimateGoal = { readonly [K in TransformKey | StyleName | CustomName]?: number; };
+reached interface AnimateOptions { readonly transition?: Transition | undefined; readonly delay?: number | undefined; readonly stagger?: number | undefined; readonly from?: { readonly [key: string]: number; } | undefined; }
+reached type AnimateTarget = Element | ArrayLike<Element> | string;
+reached interface AniStyle<K extends string = string> { readonly [STYLE]: true; readonly styles: { readonly [name: string]: Css<K>; }; readonly draws?: readonly string[] | undefined; }
 reached interface AniText { readonly [TEXT]: true; }
 reached interface AniValue<G> extends AniBrowserValue<G, Timeline>, Scrubbable<G> { }
 reached type AnyEach = EachMotion<any>;
 reached type AnyMotion = Motion<any>;
 reached type Axis = 'X' | 'Y' | 'Z';
-reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
 reached interface ClockEngine extends Engine { readonly [FRAMES]: true; }
-reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
+reached interface ClockLike { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
 reached type Corner = `${'Top' | 'Bottom'}${'Left' | 'Right'}` | `${'Start' | 'End'}${'Start' | 'End'}`;
+reached interface Css<K extends string = string> { readonly [CSS]: true; readonly strings: readonly string[]; readonly keys: readonly K[]; }
 reached type CssName = Exclude<TextKey<CSSStyleDeclaration> & string, 'cssText'>;
 reached type Curve = (progress: number) => number;
 reached type CustomName = `--${string}`;
@@ -48,30 +55,39 @@ reached interface Engine { readonly [ENGINE]: true; }
 reached type Extent = 'Width' | 'Height' | 'InlineSize' | 'BlockSize';
 reached type Fits<S, Field = Leaf | AnyMotion> = S extends Leaf | AnyMotion | AnyEach ? unknown : S extends readonly unknown[] | ((...given: never[]) => unknown) ? never : { readonly [K in keyof S]: Field; };
 reached type Flow = `${'Block' | 'Inline'}${'' | 'Start' | 'End'}`;
-reached interface Frames { readonly duration: number; readonly keyframes: readonly Drawing[]; }
+reached type FollowTransition = SpringTransition | InstantTransition;
 reached type FunctionName = `${'translate' | 'scale' | 'rotate'}${Axis}` | `skew${'' | 'X' | 'Y'}`;
 reached type Goal<G> = { readonly [K in keyof G]?: G[K] | Motion<G[K]>; } | Motion<G>;
 reached type Initial = { readonly [key: string]: number | readonly number[] | AniText; };
+reached interface InstantTransition extends Transition { readonly [INSTANT_WAY]: true; }
 reached type IsAny<T> = 0 extends 1 & T ? true : false;
+reached interface Keyframes { readonly duration: number; readonly keyframes: readonly Drawing[]; }
+reached type KeysOf<S> = { [N in keyof S]: S[N] extends Css<infer K> ? K : never; }[keyof S];
+reached interface Layout { readonly stride: number; readonly keys: readonly LayoutKey[]; }
+reached interface LayoutKey { readonly name: string; readonly offset: number; readonly size: number; readonly kind: LayoutKind; readonly unit?: string; }
+reached type LayoutKind = 'number' | 'numbers' | 'color' | 'length';
 reached type Leaf = number | string | readonly number[];
 reached interface Leaving<V> { readonly transition?: Transition | undefined; readonly velocity?: V | undefined; }
 reached type LengthName = Uncapitalize<Extent | Side> | `${'min' | 'max'}${Extent}` | `${'margin' | 'padding' | 'scrollMargin' | 'scrollPadding'}${'' | Side | Flow}` | `inset${'' | Flow}` | `border${'' | Side | Flow}Width` | `border${'' | Corner}Radius` | 'backgroundPositionX' | 'backgroundPositionY' | 'borderSpacing' | 'columnGap' | 'columnRuleWidth' | 'columnWidth' | 'cx' | 'cy' | 'flexBasis' | 'fontSize' | 'gap' | 'letterSpacing' | 'offsetDistance' | 'outlineOffset' | 'outlineWidth' | 'perspective' | 'r' | 'rowGap' | 'rx' | 'ry' | 'textDecorationThickness' | 'textIndent' | 'textUnderlineOffset' | 'wordSpacing';
 reached type ListOn<E, G> = [E] extends [ClockEngine | undefined] ? AniList<G> : AniBrowserList<G>;
-reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
+reached interface Live<V> { readonly value: V; readonly target: V; readonly velocity: unknown; readonly status: Status; stop(): void; settled(): Promise<void>; redraw(): void; onUpdate(listener: (frame: { readonly value: V; readonly status: Status; }) => void): () => void; dispose(): void; readonly disposed: boolean; }
 reached interface Motion<V> { readonly [MOVES]: (value: V) => void; }
-reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; }
+reached interface Movable<G, T> { to(goal: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; timeline(motion: Goal<G>, how?: Transition | Leaving<Speed<G>>): T; set(value: { readonly [K in keyof G]?: G[K]; }): void; follow(goal: { readonly [K in keyof G]?: G[K]; }, how?: FollowTransition): void; }
 reached type Moves<S> = S extends Motion<infer V> ? V : S extends EachMotion<infer V> ? V : S extends Leaf ? Wide<S> : { [K in keyof S]: S[K] extends Motion<infer V> ? V : Wide<S[K]>; };
 reached interface NeedsRender<K> { readonly 'these keys are no styles: say how to draw them with a render function': K; }
 reached type NoStyle = 'is no style: write it in `transform`';
+reached interface NumberBuffer { [index: number]: number; readonly length: number; }
+reached type NumberKey<G> = Extract<{ [K in keyof G]: G[K] extends number ? K : never; }[keyof G], string>;
 reached type NumberName = LengthName | PlainName;
 reached type Numbers<T extends readonly number[]> = { readonly [I in keyof T]: number; };
 reached type Offset = number | ((index: number, count: number) => number);
 reached type On = Engine | undefined;
 reached type OnlyStyles<S> = string extends keyof S ? unknown : { readonly [K in Exclude<keyof S, keyof Style>]: 'is no style'; };
-reached interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: AnimationClockInterface | undefined; }
+reached interface Options<G, E extends On = On> { readonly transition?: Transition | undefined; readonly engine?: E | undefined; readonly reducedMotion?: ReducedMotion | undefined; readonly tolerance?: Tolerance | { readonly [K in keyof G]?: Tolerance; } | undefined; readonly clock?: ClockLike | undefined; }
 reached type PlainName = 'animationIterationCount' | 'aspectRatio' | 'borderImageOutset' | 'borderImageSlice' | 'borderImageWidth' | 'columnCount' | 'columns' | 'fillOpacity' | 'flex' | 'flexGrow' | 'flexShrink' | 'floodOpacity' | 'fontWeight' | 'gridArea' | 'gridColumn' | 'gridColumnEnd' | 'gridColumnStart' | 'gridRow' | 'gridRowEnd' | 'gridRowStart' | 'lineClamp' | 'lineHeight' | 'opacity' | 'order' | 'orphans' | 'scale' | 'stopOpacity' | 'strokeDasharray' | 'strokeDashoffset' | 'strokeMiterlimit' | 'strokeOpacity' | 'strokeWidth' | 'tabSize' | 'WebkitLineClamp' | 'widows' | 'zIndex' | 'zoom';
 reached interface Playback { readonly time: number; readonly duration: number; readonly status: TimelineStatus; readonly finished: Promise<RunResult>; play(): this; pause(): this; seek(seconds: number): this; finish(): this; }
 reached type Prefixed<K> = K extends `webkit${infer Rest}` ? `Webkit${Rest}` : never;
+reached interface Readable { readInto(out: NumberBuffer, offset?: number, what?: 'value' | 'velocity'): number; readonly layout: Layout; }
 reached type ReducedMotion = 'jump' | 'ignore' | { readonly maxDuration: number; };
 reached type Result<S> = Whole<S, Moves<S>>;
 reached type Rows<G> = readonly Readonly<G>[];
@@ -79,6 +95,7 @@ reached type RunResult = 'ended' | 'interrupted' | 'disposed';
 reached interface Scrubbable<G> { scrub(motion: Goal<G>, progress: () => number): Timeline; }
 reached type Side = 'Top' | 'Right' | 'Bottom' | 'Left';
 reached type Speed<G> = { readonly [K in keyof G]?: G[K] extends number ? number : readonly number[]; };
+reached interface SpringTransition extends Transition { readonly type: 'spring'; }
 reached type Status = 'IDLE' | 'PLAYING';
 reached type Step = Leaf | object;
 reached type Style = { readonly [K in Exclude<StyleName, NumberName>]?: string | undefined; } & { readonly [K in NumberName | CustomName]?: string | number | undefined; } & { readonly [K in FunctionName]?: NoStyle | undefined; };
@@ -88,8 +105,9 @@ reached type TextKey<T> = { [K in keyof T]: T[K] extends string ? K : never; }[k
 reached interface Timeline extends Playback { scrub(progress: () => number): this; }
 reached type TimelineStatus = 'IDLE' | 'PLAYING' | 'PAUSED' | 'ENDED';
 reached interface Tolerance { readonly position?: number; readonly speed?: number; }
+reached type TransformKey = 'translate' | 'translateX' | 'translateY' | 'translateZ' | 'scale' | 'scaleX' | 'scaleY' | 'scaleZ' | 'rotate' | 'rotateX' | 'rotateY' | 'rotateZ' | 'skew' | 'skewX' | 'skewY';
 reached type TransformName = FunctionName | 'translate' | 'scale' | 'rotate';
-reached interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; }
+reached interface Transition { readonly [HOW]: true; readonly type: 'spring' | 'curve'; readonly duration: number; at(t: number, from: number, to: number, velocity?: number): number; velocityAt(t: number, from: number, to: number, velocity?: number): number; endsAt(from: number, to: number, velocity?: number, tolerance?: Tolerance): number; }
 reached type Undrawn<G> = IsAny<G> extends true ? never : string extends keyof G ? never : { [K in keyof G]-?: G[K] extends number ? K extends NumberName | TransformName | CustomName ? never : K : G[K] extends string ? K extends StyleName | CustomName ? never : K : K; }[keyof G];
 reached type ValueOn<E, G> = [E] extends [ClockEngine | undefined] ? AniValue<G> : AniBrowserValue<G>;
 reached type ValuesOf<I> = { [K in keyof I]: I[K] extends AniText ? string : I[K] extends number ? number : I[K] extends readonly number[] ? Numbers<I[K]> : I[K]; };

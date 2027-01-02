@@ -25,15 +25,14 @@ abstract class FrameEngine implements Animatable
   protected abstract step(time: number): void;
   protected abstract moving(time: number): boolean;
   protected abstract draw(time: number): void;
-const JUMP: ChannelMotion
 const NATIVE_HORIZON: 10
 type Sheet = readonly SheetEntry[];
 interface SheetEntry { readonly element: Element; readonly style: SheetStyle; }
 type SheetStyle = Readonly<Record<string, string>>;
 interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
 reached interface Animatable { read?(): void; update(dt: number): void; commit?(): void; dropped?(): void; }
-reached interface AnimationClockInterface { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
-reached type Clock = AnimationClockInterface & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+reached type Clock = ClockLike & { readonly size: number; readonly reducedMotion: boolean; read(fn: () => void): void; readonly inFrame: boolean; timeScale: number; readonly paused: boolean; readonly onDocumentTimeline: boolean; onFrame(fn: () => void): () => void; now(): number; startDelta(origin: number): number; configure(timing: ClockTimingOptions): void; pause(): void; resume(): void; dispose(): void; };
+reached interface ClockLike { subscribe(animatable: Animatable): void; unsubscribe(animatable: Animatable): void; }
 reached interface ClockTimingOptions { lagThreshold?: number | undefined; maxDeltaTime?: number | undefined; }
 reached interface SettleTolerance { readonly position?: number | undefined; readonly speed?: number | undefined; }
 reached interface Spring { readonly duration: number; readonly bounce: number; readonly omega: number; readonly zeta: number; at(t: number, x0: number, v0: number): number; velocity(t: number, x0: number, v0: number): number; settleTime(x0: number, v0: number, tolerance?: SettleTolerance): number; }

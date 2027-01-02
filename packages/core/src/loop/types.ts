@@ -17,9 +17,9 @@ export interface Animatable {
 }
 
 /**
- * Animation clock interface, can be user-injected.
+ * What a value needs of a clock: `Clock` is one, and so is a clock of your own.
  */
-export interface AnimationClockInterface {
+export interface ClockLike {
     subscribe(animatable: Animatable): void
     unsubscribe(animatable: Animatable): void
 }
@@ -56,7 +56,20 @@ export interface VisibilitySource {
     removeEventListener(type: 'visibilitychange', listener: () => void): void
 }
 
+/**
+ * Who gives the clock its frames. `'auto'`: the page's
+ * `requestAnimationFrame`; a worker without it ticks on a timer; a server
+ * (no `requestAnimationFrame`, not a worker) runs nothing. `'timer'`: a
+ * drift-corrected `setTimeout` at `fps`. `'manual'`: the application, with
+ * `frame(timestamp)` (see {@link DrivenClock}).
+ */
+export type Frames = 'auto' | 'timer' | 'manual'
+
 export interface CreateClockOptions extends ClockTimingOptions {
+    /** Who gives the frames. Default `'auto'`. Not with `requestFrame`. */
+    frames?: Frames | undefined
+    /** Frames a second of a timer (`'timer'`, or `'auto'` in a worker). Default 60. */
+    fps?: number | undefined
     /**
      * Multiplier of every delta handed to subscribers: `0` freezes animation
      * time, `0.5` is half speed, `2` double speed. Finite and >= 0.
@@ -115,7 +128,7 @@ export interface ReducedMotionSource {
  * A frame clock: what `createClock`, `defaultClock` and `createManualClock`
  * hand out. It also exposes how many animatables it currently drives.
  */
-export type Clock = AnimationClockInterface & {
+export type Clock = ClockLike & {
     readonly size: number
     /**
      * Whether the user prefers reduced motion right now (see the
@@ -150,6 +163,13 @@ export type Clock = AnimationClockInterface & {
      * only then (core ARCHITECTURE C-5.8).
      */
     readonly onDocumentTimeline: boolean
+    /**
+     * Runs `fn` once a frame, after every value of this clock moved and drew:
+     * draw a canvas or a scene there. It never keeps the loop running by
+     * itself; while one is given, a change made between frames (`set()`, an
+     * instant `to()`) asks for one frame. Returns what removes it.
+     */
+    onFrame(fn: () => void): () => void
     /**
      * The clock's time in milliseconds, in the same domain as its frame
      * timestamps: the injected `now` option, else `performance.now()`. An
@@ -197,7 +217,21 @@ export interface Guest {
 /**
  * A clock that measures time: what a time origin needs (`now()` to stamp it,
  * `startDelta()` for its first update). Every Ani clock is one; a bare
- * {@link AnimationClockInterface} is not, and keeps its own first delta.
+ * {@link ClockLike} is not, and keeps its own first delta.
  */
-export type TimedClock = AnimationClockInterface &
-    Pick<Clock, 'now' | 'startDelta'>
+export type TimedClock = ClockLike & Pick<Clock, 'now' | 'startDelta'>
+
+/**
+ * A clock the application gives frames to: `createClock({ frames: 'manual' })`.
+ * Its `now()` is the time of the last frame. It does not shorten long gaps
+ * (`lagThreshold` Infinity) and does not watch the page's visibility, unless
+ * told to: an export at 1 frame a second gets 1 second a frame.
+ */
+export type DrivenClock = Clock & {
+    /**
+     * One frame at `timestamp` (ms, on the application's own timeline, never
+     * going back). Returns whether the clock ran anything. Called inside a
+     * frame of this clock, it does nothing.
+     */
+    frame(timestamp: number): boolean
+}

@@ -142,7 +142,11 @@ describe('A8 displacement sampling', () => {
         f.read.velocity.set(p, velocity)
         const map = f.sample()
         expect([...map.keys()]).toEqual([hold])
-        expect(map.get(hold)).toEqual({ presented: h, dh: { x: 0, y: 0 } })
+        expect(map.get(hold)).toEqual({
+            presented: h,
+            dh: { x: 0, y: 0 },
+            shifted: true,
+        })
         expect([hold.lastHX, hold.lastHY]).toEqual([150, 330])
     })
 
@@ -156,7 +160,11 @@ describe('A8 displacement sampling', () => {
         const f = fixture([p])
         f.entry.fresh!.rects.set(p, box(120, 60, 120, 60))
         f.read.velocity.set(p, velocity)
-        expect(f.sample().get(hold)).toEqual({ presented: h, dh })
+        expect(f.sample().get(hold)).toEqual({
+            presented: h,
+            dh,
+            shifted: true,
+        })
         expect([hold.lastHX, hold.lastHY]).toEqual([30, 20])
     })
 
@@ -171,6 +179,7 @@ describe('A8 displacement sampling', () => {
         expect(f.sample().get(hold)).toEqual({
             presented: { x: 17, y: -9 },
             dh: { x: 0, y: 0 },
+            shifted: false,
         })
         expect([hold.lastHX, hold.lastHY]).toEqual([17, -9])
     })

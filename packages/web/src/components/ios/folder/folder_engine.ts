@@ -1,4 +1,4 @@
-import { ani, type Clock } from '@freestylejs/ani-core'
+import { ani, type Clock, defaultClock } from '@freestylejs/ani-core'
 import { eased, engineOf, type SwiftSpring, swift } from '../motion'
 import {
     type Box,
@@ -44,7 +44,7 @@ export interface FolderMeasure {
 }
 
 export interface FolderEngineOptions {
-    /** Default `ani.clock`. */
+    /** Default `defaultClock`. */
     readonly clock?: Clock | undefined
 }
 
@@ -71,7 +71,7 @@ export class FolderEngine {
     private origin = { x: 0, y: 0 }
 
     constructor(options: FolderEngineOptions) {
-        this.clock = options.clock ?? ani.clock
+        this.clock = options.clock ?? defaultClock
         this.zoom = ani.value(
             { progress: 0, shown: 1 },
             {

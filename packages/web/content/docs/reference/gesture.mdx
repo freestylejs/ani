@@ -321,7 +321,7 @@ class Tap extends Recognizer<GestureEvent, TapOptions>
 *interface* · `import type { TapOptions } from '@freestylejs/ani-gesture'`
 
 ```text
-interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 ```
 
 ## `Timers`

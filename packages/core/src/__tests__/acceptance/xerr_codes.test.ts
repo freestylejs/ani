@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { AniError, ani, createClock, isAniError } from '../../index'
+import { AniError, ani, createClock } from '../../index'
 import { createManualClock } from '../../testing'
 import { BezierTimingFunction } from '../../timing'
 
@@ -69,7 +69,7 @@ describe('XERR: every thrown error carries a code', () => {
         const error = caught(fn) as Error & { code?: string; docs?: string }
         expect(error, 'should throw').toBeInstanceOf(kind)
         expect(error).toBeInstanceOf(AniError)
-        expect(isAniError(error)).toBe(true)
+        expect(error instanceof AniError).toBe(true)
         expect(error.code).toBe(code)
         expect(error.message.startsWith(`[${code}] `)).toBe(true)
         expect(error.docs).toBe(
@@ -77,7 +77,7 @@ describe('XERR: every thrown error carries a code', () => {
         )
     })
 
-    it('E4: isAniError rejects plain errors and look-alikes', () => {
+    it('E4: instanceof AniError rejects plain errors and look-alikes', () => {
         const fake = Object.assign(new TypeError('x'), {
             code: 'ANI_NOT_A_CODE',
             docs: 'https://ani.freestylejs.dev/docs/errors#ani_not_a_code',
@@ -91,7 +91,6 @@ describe('XERR: every thrown error carries a code', () => {
             'ANI_INVALID_NODE',
             { code: 'ANI_INVALID_NODE' },
         ]) {
-            expect(isAniError(value)).toBe(false)
             expect(value instanceof AniError).toBe(false)
         }
     })

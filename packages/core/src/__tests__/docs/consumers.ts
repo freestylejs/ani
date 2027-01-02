@@ -49,6 +49,12 @@ export const OWN_RUNNERS: readonly {
         contains: 'new Finger(',
         runner: 'packages/gesture/src/__tests__/readme_recipes.test.ts',
     },
+    {
+        // a timer clock runs on real time: the page's generic runner freezes it
+        page: 'packages/web/content/docs/core-api/engine.mdx',
+        contains: 'frames: "timer"',
+        runner: 'packages/core/src/motion/__tests__/outside_dom.test.ts',
+    },
 ]
 
 export function consumerOf(fence: ExtractedFence): Consumer {

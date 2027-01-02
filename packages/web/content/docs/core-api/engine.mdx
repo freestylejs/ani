@@ -1,0 +1,151 @@
+---
+title: Outside the page
+description: ani as an animation engine without a DOM - a canvas, WebGL, a worker, Node, a video export, an XR loop.
+---
+
+ani computes motion apart from drawing it. A value can move without an element, on a clock that runs where the page's frames are not, and be read with no object made. So a canvas, a shader, a worker or a server uses the same springs, timelines and `follow` as the page.
+
+### What runs where
+
+| Where | Clock | Read with |
+| :--- | :--- | :--- |
+| A canvas or WebGL on the page | the page's (`defaultClock`) | `clock.onFrame` and `get` or `readInto` |
+| A worker | `createClock()`: a timer where there is no `requestAnimationFrame` | the same |
+| Node, a device | `createClock({ frames: 'timer' })` | the same |
+| A video export | `createClock({ frames: 'manual' })` and `clock.frame(time)` | the same |
+| Particles by the ten thousand | none | a [transition's own numbers](/en/docs/core-api/transition#its-own-numbers) |
+
+A value that is not bound to an element, or that has an `onUpdate`, is always moved by its clock, never handed to the browser.
+
+### Reading without objects
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const ball = ani.value({ x: 0, y: 0, fill: ani.color("#36f") });
+
+ball.get("x"); // one number
+ball.layout; // { stride: 6, keys: [{ name: 'x', offset: 0, size: 1, kind: 'number' }, ...] }
+
+const out = new Float32Array(ball.layout.stride);
+ball.readInto(out); // x, y, then fill as red, green, blue (0..1) and alpha
+ball.readInto(out, 0, "velocity"); // their speeds a second
+```
+
+-   `readInto(buffer, offset)` returns the offset after what it wrote, so values pack one after another into one buffer.
+-   A list writes item after item, `count * layout.stride` numbers: one buffer for an instanced draw.
+-   A color moves in OKLab and is written in sRGB. A length is written in its own unit (`layout` names it).
+-   `onUpdate` makes its `value` only when it is read, so a listener that only redraws costs nothing more. Read `frame.value` during the call ([`ANI_DEV_LATE_FRAME_READ`](/en/docs/errors#ani_dev_late_frame_read)). The frame is not a plain object: to send it from a worker, `postMessage(frame.value)`, since `postMessage(frame)` and `{ ...frame }` are empty.
+
+### A canvas
+
+```ts live
+import { ani, defaultClock } from "@freestylejs/ani-core";
+
+const ball = ani.value({ x: 0, y: 0 });
+
+defaultClock.onFrame(() => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.beginPath();
+  ctx.arc(ball.get("x"), ball.get("y"), 8, 0, Math.PI * 2);
+  ctx.fill();
+});
+
+canvas.addEventListener("pointermove", (event) => {
+  ball.follow({ x: event.offsetX, y: event.offsetY });
+});
+```
+
+### WebGL instancing
+
+```ts live
+import { ani, defaultClock } from "@freestylejs/ani-core";
+
+const dots = ani.list({ x: 0, y: 0, size: 1 }, { count: 2000 });
+const buffer = new Float32Array(dots.count * dots.layout.stride);
+
+defaultClock.onFrame(() => {
+  dots.readInto(buffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffer);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, dots.count);
+});
+```
+
+### Node and workers
+
+```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
+const clock = createClock({
+  frames: "timer",
+  fps: 60,
+  onError: (error) => log.error(error), // else a listener's error is uncaught
+});
+const lamp = ani.value({ level: 0 }, { clock });
+
+clock.onFrame(() => device.write(lamp.get("level")));
+await lamp.to({ level: 1 }).finished;
+```
+
+A worker without `requestAnimationFrame` gets a timer from `createClock()` by itself. Worker threads of Node and Deno do not: give them `frames: 'timer'`. In a worker or Node there is no system setting for reduced motion; pass `reducedMotion: { matches }` from the page if it should count.
+
+### A video export
+
+```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
+const clock = createClock({ frames: "manual", reducedMotion: false });
+const title = ani.value({ y: 40, opacity: 0 }, { clock });
+title.to({ y: 0, opacity: 1 });
+
+for (let i = 0; i < 90; i++) {
+  clock.frame((i * 1000) / 30); // 30 frames a second, exactly
+  draw(title.get("y"), title.get("opacity"));
+  await encoder.add(canvas);
+}
+```
+
+-   The clock counts from 0, and a gap of any length counts in full: one frame at 2000 is 2 s in.
+-   `reducedMotion: false`: an export in a browser tab would otherwise follow your own system setting.
+-   To show any moment, back or forth, `seek` a timeline that is not playing: it is exact.
+
+### An XR or engine loop
+
+```ts
+import { ani, createClock } from "@freestylejs/ani-core";
+
+const clock = createClock({ frames: "manual", lagThreshold: 0.5 });
+const panel = ani.value({ y: 0 }, { clock });
+
+session.requestAnimationFrame(function frame(time) {
+  session.requestAnimationFrame(frame);
+  clock.frame(time);
+  mesh.position.y = panel.get("y");
+});
+```
+
+`lagThreshold` makes a long pause, or a first frame far from 0, count as one ordinary frame, as a page's clock does.
+
+### Particles by the ten thousand
+
+An object a particle costs about a kilobyte. Past some ten thousand, keep the numbers yourself and ask a transition for them:
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const n = 10_000;
+const way = ani.spring({ duration: 0.6, bounce: 0.2 });
+const from = new Float32Array(n), to = new Float32Array(n), start = new Float32Array(n);
+
+function positionAt(i: number, now: number) {
+  return way.at(now - start[i], from[i], to[i]);
+}
+```
+
+These are the numbers a value shows, to the bit, with a few dozen bytes a particle.
+
+### Related
+
+-   [clock](/en/docs/core-api/clock) - Frames, timers and `onFrame`.
+-   [transition](/en/docs/core-api/transition#its-own-numbers) - `at`, `velocityAt`, `endsAt`.
+-   [Channels and engines](/en/docs/core-api/channels-and-engines) - Building blocks for adapters.

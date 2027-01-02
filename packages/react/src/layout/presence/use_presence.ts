@@ -19,7 +19,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { useIsoLayoutEffect } from '../../owned'
+import { useIsoInsertionEffect, useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
 import { DEV } from '../env'
 
@@ -88,10 +88,14 @@ export function usePresence<E extends HTMLElement>(
         () => new PresenceBinding<E>(motion, options, setEntered)
     )
     const applyInitial = context !== null && entered !== entranceOf(context)
-    binding.context = context
-    binding.groupClock = groupClock
-    binding.motion = motion
-    binding.options = options
+    // what the page shows, not what a render that waits for data would: told
+    // before the element is given to `ref`
+    useIsoInsertionEffect(() => {
+        binding.context = context
+        binding.groupClock = groupClock
+        binding.motion = motion
+        binding.options = options
+    })
 
     useIsoLayoutEffect(() => {
         if (!binding.context) return
@@ -101,7 +105,13 @@ export function usePresence<E extends HTMLElement>(
 
     useIsoLayoutEffect(() => {
         binding.start()
-    }, [binding, context?.present, context?.willEnter, context?.token])
+    }, [
+        binding,
+        context?.present,
+        context?.willEnter,
+        context?.token,
+        context?.popLayout,
+    ])
 
     // it enters once by the motion it has then
     const initialStyle = useMemo(

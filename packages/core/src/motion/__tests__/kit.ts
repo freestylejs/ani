@@ -167,8 +167,10 @@ function flush(): void {
 }
 
 /** A page whose time passes when it is told to. */
-export function host() {
+export function host({ copies = false } = {}) {
     const waapi = new WaapiFake()
+    // its effects are the browser's own: one may be made of another
+    waapi.copies = copies
     waapi.install()
     const alarms: Browser['alarms'] = []
     const page: Browser = { waapi, alarms, hidden: false }
@@ -188,6 +190,10 @@ export function host() {
     })
     return {
         engine: ani.browser,
+        /** How many effects were made, copies included. */
+        get effects() {
+            return waapi.effects
+        },
         /** Lets `ms` pass, waking whoever asked to be. */
         pass(ms: number) {
             flush()
@@ -205,6 +211,11 @@ export function host() {
         },
         /** One frame, and the browser has not started what it was given. */
         frame() {
+            waapi.frame()
+        },
+        /** Lets `ms` pass and draws one frame; the browser starts nothing by itself. */
+        step(ms: number) {
+            waapi.advance(ms)
             waapi.frame()
         },
         /** Lets `ms` pass while the page is busy. */
@@ -227,6 +238,7 @@ export interface Played {
     readonly frames: Keyframe[]
     readonly duration: number
     readonly iterations: number | undefined
+    readonly options: KeyframeEffectOptions
     readonly live: boolean
 }
 
@@ -260,6 +272,7 @@ export function box(): Box {
                 frames: animation.keyframes,
                 duration: animation.duration,
                 iterations: animation.effect.options.iterations,
+                options: animation.effect.options,
                 live: animation.playState !== 'idle',
             }))
         },
@@ -288,12 +301,30 @@ export function drawn(element: Box, name: string): number[] {
         if (playState === 'idle' || startTime === null) continue
         // another animation of the element draws that one
         if (!(name in keyframes[0]!)) continue
-        const { delay = 0, duration, iterations = 1, fill } = effect.options
+        const {
+            delay = 0,
+            duration,
+            endDelay = 0,
+            iterations = 1,
+            fill,
+            easing = 'linear',
+        } = effect.options
         const length = duration as number
         const time = browser!.waapi.now - startTime - delay
         if (time < 0 && fill !== 'both' && fill !== 'backwards') continue
-        const turns = Math.min(iterations, Math.max(0, time / length))
-        shown = between(keyframes, name, iterations === 1 ? turns : turns % 1)
+        // an end delay less than 0 cuts it short there
+        const active = length * iterations + Math.min(0, endDelay)
+        if (time > active && fill !== 'both' && fill !== 'forwards') continue
+        const turns = Math.min(
+            iterations,
+            Math.max(0, Math.min(time, active) / length)
+        )
+        // the effect's own easing first, then each keyframe's
+        shown = between(
+            keyframes,
+            name,
+            eased(easing, iterations === 1 ? turns : turns % 1)
+        )
     }
     return shown
 }
@@ -323,6 +354,7 @@ const NAMED: Record<string, number[]> = {
 /** A CSS easing at `x`, by halving. */
 function eased(easing: string, x: number): number {
     if (easing === 'linear') return x
+    if (easing.startsWith('linear(')) return linearAt(easing, x)
     const [x1, y1, x2, y2] =
         NAMED[easing] ?? numbers(easing.slice('cubic-bezier'.length))
     const at = (u: number, a: number, b: number) =>
@@ -335,4 +367,44 @@ function eased(easing: string, x: number): number {
         else high = middle
     }
     return at((low + high) / 2, y1!, y2!)
+}
+
+/** CSS `linear()` at `x`: its points, each at the percent it names or spread between those that do. */
+function linearAt(easing: string, x: number): number {
+    const points = easing
+        .slice('linear('.length, -1)
+        .split(',')
+        .map((point) => {
+            const [output, percent] = point.trim().split(/\s+/)
+            return {
+                y: Number(output),
+                x:
+                    percent === undefined
+                        ? Number.NaN
+                        : Number.parseFloat(percent) / 100,
+            }
+        })
+    points[0]!.x = Number.isNaN(points[0]!.x) ? 0 : points[0]!.x
+    const last = points.at(-1)!
+    last.x = Number.isNaN(last.x) ? 1 : last.x
+    // those that name none are spread evenly between those that do
+    for (let i = 1; i < points.length - 1; i++) {
+        if (!Number.isNaN(points[i]!.x)) continue
+        let j = i
+        while (Number.isNaN(points[j]!.x)) j++
+        const from = points[i - 1]!.x
+        for (let k = i; k < j; k++)
+            points[k]!.x =
+                from + ((points[j]!.x - from) * (k - i + 1)) / (j - i + 1)
+    }
+    if (x <= points[0]!.x) return points[0]!.y
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!
+        const b = points[i]!
+        if (x <= b.x)
+            return b.x === a.x
+                ? b.y
+                : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x)
+    }
+    return last.y
 }

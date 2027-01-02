@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     carriesDrawnVelocity,
     type DrawnMotionState,
+    isStill,
     originVelocity,
 } from '../drawn_velocity'
 
@@ -22,6 +23,14 @@ describe('drawn velocity: one source for plan, handoff and take (§4.2, §5.10)'
             x: 10,
             y: -2,
         })
+    })
+
+    it('a box that moves no faster than 0.001 px/s on any channel stands still', () => {
+        const box = { x: 0, y: 0, w: 0, h: 0 }
+        expect(isStill({ x: 0.001, y: -0.001, w: 0.001, h: -0.001 })).toBe(true)
+        for (const key of ['x', 'y', 'w', 'h'] as const)
+            for (const rate of [0.0011, -0.0011])
+                expect(isStill({ ...box, [key]: rate })).toBe(false)
     })
 
     it.each<[string, Partial<DrawnMotionState>, boolean]>([

@@ -3,9 +3,9 @@ title: clock
 description: The frame loop that moves values. One is shared by the page. Make your own for tests, slow motion or a part that pauses alone.
 ---
 
-A **clock** runs one `requestAnimationFrame` loop and tells everything on it how much time has passed. A [value](/en/docs/core-api/value) is on it while it moves, and leaves when it rests. The loop stops when nobody is left.
+A **clock** runs one frame loop, the page's `requestAnimationFrame` unless you give it other frames, and tells everything on it how much time has passed. A [value](/en/docs/core-api/value) is on it while it moves, and leaves when it rests. The loop stops when nobody is left.
 
-Values use one clock for the whole page, `ani.clock`, unless you give them another. It is also exported as `defaultClock`.
+Values use one clock for the whole page, `defaultClock`, unless you give them another.
 
 ### Example
 
@@ -57,6 +57,28 @@ defaultClock.subscribe(meter);
 
 For a renderer that sleeps when nothing moves, start from a [`FrameEngine`](/en/docs/core-api/channels-and-engines).
 
+### One draw a frame
+
+`clock.onFrame(fn)` runs `fn` once a frame, after every value on the clock moved and drew. Draw a canvas or a scene there. It never keeps the loop running by itself, and while one is given, a change made between frames (`set()`, a `to()` that jumps) asks for one frame, so it is drawn. Returns what removes it.
+
+A hook that throws is reported, as a subscriber's error, and taken off after three frames in a row that throw.
+
+A clock with an `onFrame` keeps its values to itself: they are not handed to the browser to draw, which would move them where `fn` cannot see.
+
+### Frames from elsewhere
+
+`frames` says who gives the frames:
+
+| `frames` | Frames from | For |
+| :--- | :--- | :--- |
+| `'auto'` (default) | the page's `requestAnimationFrame`; a timer in a worker without it; none on a server | a page |
+| `'timer'` | a `setTimeout` at `fps` (default 60), corrected for drift | Node, a worker, a device loop |
+| `'manual'` | you, with `clock.frame(timestamp)` | a video export, an XR or engine loop |
+
+A `'manual'` clock counts from 0, does not shorten long gaps (`lagThreshold` is `Infinity`) and does not watch the page's visibility, unless you say so. `frame(timestamp)` takes the time in milliseconds on your own timeline and returns whether anything ran. Time never goes back: an earlier timestamp counts as the last one ([`ANI_DEV_FRAME_BACK`](/en/docs/errors#ani_dev_frame_back)). A `'timer'` clock keeps Node running while something moves, and lets it end when nothing does.
+
+See [Outside the page](/en/docs/core-api/engine) for canvas, WebGL, workers and exports.
+
 ### Slow frames and hidden tabs
 
 | Between two frames | Motion advances by |
@@ -79,11 +101,11 @@ Change `lagThreshold` and `maxDeltaTime` of any clock later, the shared one too,
 A callback that throws stops neither the others nor the next frame. Its error goes to `onError`, or is reported as an uncaught one. After **three frames in a row** that throw, the callback is taken off the clock, and one more error says so, with the code `ANI_SUBSCRIBER_QUARANTINED` and the last error as its `cause`.
 
 ```ts
-import { createClock, isAniError } from "@freestylejs/ani-core";
+import { AniError, createClock } from "@freestylejs/ani-core";
 
 createClock({
   onError(error) {
-    if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if (error instanceof AniError && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn("taken off the clock:", error.cause);
     }
   },
@@ -94,18 +116,20 @@ A wrong option throws at once and changes nothing.
 
 ### On the server
 
-Without `requestAnimationFrame`, a clock takes nobody and runs nothing. See [SSR](/en/docs/guides/ssr).
+On a server (no `requestAnimationFrame`, not a worker), a clock with `frames: 'auto'` takes nobody and runs nothing, and says so once in development ([`ANI_DEV_NO_FRAMES`](/en/docs/errors#ani_dev_no_frames)). See [SSR](/en/docs/guides/ssr). Worker threads of Node and Deno count as servers: give them `frames: 'timer'`.
 
 ### `createClock(options?)`
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `frames` | `'auto' \| 'timer' \| 'manual'` | `'auto'` | Who gives the frames. See [Frames from elsewhere](#frames-from-elsewhere). |
+| `fps` | `number` | `60` | Frames a second of a timer. |
 | `timeScale` | `number` | `1` | How fast time passes. `0` or more. |
 | `lagThreshold` | `number` | `0.5` | The longest gap, in seconds, that counts in full. |
 | `maxDeltaTime` | `number` | `Infinity` | The most one frame may advance, in seconds. |
 | `reducedMotion` | `'system' \| boolean \| { matches }` | `'system'` | Whether the user prefers [reduced motion](/en/docs/guides/reduced-motion): asked of the system, fixed, or read from an object like a `MediaQueryList`. |
 | `visibility` | `boolean \| VisibilitySource` | `true` | What tells that the page is hidden. `true` is the document. |
-| `requestFrame`, `cancelFrame` | functions | those of the window | Where frames come from. |
+| `requestFrame`, `cancelFrame` | functions | those of the window | Where frames come from. Not with `frames`. |
 | `now` | `() => number` | `performance.now` | The time in milliseconds, the same as the frames'. |
 | `onError` | `(error) => void` | an uncaught error | Gets what a callback throws. |
 
@@ -115,6 +139,8 @@ Without `requestAnimationFrame`, a clock takes nobody and runs nothing. See [SSR
 | :--- | :--- |
 | `subscribe(animatable)`, `unsubscribe(animatable)` | On and off the clock. An `Animatable` is `{ read?(), update(dt), commit?(), dropped?() }`; `dropped` tells it that the clock let go of it by itself. These two are all that the `clock` option of a value needs. |
 | `read(fn)` | Calls `fn` once, at the start of the next frame. |
+| `onFrame(fn)` | Calls `fn` after every frame. Returns what removes it. |
+| `frame(timestamp)` | Of a `'manual'` clock: one frame at that time. |
 | `pause()`, `resume()`, `paused` | Stops the loop and keeps everything on it. |
 | `timeScale` | Read or set it. |
 | `configure({ lagThreshold?, maxDeltaTime? })` | Changes how gaps count. |

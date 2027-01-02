@@ -202,8 +202,9 @@ jobs:
         run: pnpm test:artifacts-browser
 
   # What the choice between the clock and the browser gains (an experiment): the
-  # same motions by `ani.frames`, by the choice and by `ani.browser`. Numbers
-  # advise; it fails only when the browser does not draw on beside a busy page.
+  # same motions by `ani.frames`, by the choice, by `ani.browser`, and by Motion
+  # for reference. Numbers advise; it fails only when the browser does not draw
+  # on beside a busy page.
   engine-gain:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04

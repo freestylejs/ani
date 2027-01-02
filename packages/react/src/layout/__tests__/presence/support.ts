@@ -111,6 +111,8 @@ export function fakeStyle(
         borderTopWidth: '0px',
         borderBottomWidth: '0px',
         transformOrigin: '',
+        direction: 'ltr',
+        writingMode: 'horizontal-tb',
         ...partial,
     } as CSSStyleDeclaration
 }

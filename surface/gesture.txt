@@ -55,7 +55,7 @@ type Slop = number | { touch?: number; pen?: number; mouse?: number; };
 function snapTarget(position: number, velocity: number, points: readonly number[], rate?: number | undefined): number
 class Tap extends Recognizer<GestureEvent, TapOptions>
   constructor(options?: TapOptions);
-interface TapOptions extends RecognizerOptions<GestureEvent> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
+interface TapOptions extends Omit<RecognizerOptions<GestureEvent>, 'onBegin' | 'onChange' | 'onEnd' | 'onCancel'> { taps?: number; slop?: number; maxDuration?: number; interval?: number; timers?: Timers; onRecognize?(event: GestureEvent): void; }
 interface Timers { now(): number; setTimeout(callback: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; }
 type Velocity = Point;
 reached type AnyRecognizer = Recognizer<any, any>;

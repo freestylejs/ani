@@ -1,0 +1,59 @@
+---
+title: animate
+description: ani.animate(element, goal, how) puts a motion straight on elements, with no value to make or dispose. A second call goes on from where the first one left the element, at the speed it has.
+---
+
+`ani.animate(target, goal, how?)` moves elements with no value of yours. Each element is given a value of its own, kept as long as the element is, so a second call goes on from where the first one left it, at the speed it has.
+
+### Example
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const box = document.querySelector<HTMLElement>(".card")!;
+
+await ani.animate(box, { translateX: 200, opacity: 0.5 });
+// goes on from there
+ani.animate(box, { rotate: 45 }, ani.spring({ duration: 0.4, bounce: 0.3 }));
+```
+
+### What it takes
+
+-   **`target`**: an element, a list of them, or a selector.
+-   **`goal`**: transform functions (`translateX`, `scale`, `rotate` and the rest) and styles, by name, as numbers. Every transform function goes into one `transform`, in a fixed order.
+-   **`how`**: a [transition](/en/docs/core-api/transition), or `{ transition, delay, stagger, from }`.
+
+| Option | Description |
+| :--- | :--- |
+| `transition` | How it moves. By default the value's own spring. |
+| `delay` | Seconds before it starts. |
+| `stagger` | Seconds between one element of a list and the next. |
+| `from` | Where keys start that the element was never asked to move. By default its inline style, its own style for what is not a transform, or nothing moved. |
+
+It writes only the keys it was asked to move, on this call or one before, and names no engine: the browser draws what it moves by itself, as [it chooses](/en/docs/core-api/browser#what-is-chosen). Every element is read before any is written.
+
+### What it gives
+
+An `AniAnimation`: await it, or its `finished`, for how it ended, once every element is there. `stop()` leaves every element this call moves where it is, and a call still waiting for its delay moves nothing. What another call moves goes on.
+
+```ts
+import { ani } from "@freestylejs/ani-core";
+
+const rows = document.querySelectorAll<HTMLElement>(".card");
+const enter = ani.animate(
+  rows,
+  { translateY: 0, opacity: 1 },
+  { delay: 0.1, stagger: 0.05, from: { translateY: 16, opacity: 0 } }
+);
+const result = await enter; // 'ended', or 'interrupted' where it was stopped
+```
+
+### `animate` or `value`
+
+`ani.animate` is for a motion put on an element and forgotten. A [value](/en/docs/core-api/value) is for one your code reads, follows, scrubs, draws with a function or binds to many elements; it is disposed by whoever makes it.
+
+### Related
+
+-   [value](/en/docs/core-api/value)
+-   [transition](/en/docs/core-api/transition)
+-   [stagger](/en/docs/core-api/stagger)

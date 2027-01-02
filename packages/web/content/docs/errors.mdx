@@ -23,8 +23,7 @@ try {
 
 | Member | Description |
 | :--- | :--- |
-| `error instanceof AniError` | `true` for every error of Ani. |
-| `isAniError(value)` | The same as a type guard, for a value of any type. |
+| `error instanceof AniError` | `true` for every error of the core, layout and framework packages, from any copy of Ani on the page, and a type guard for a value of any type. Gesture errors are their own (see below). |
 | `error.code` | One of the codes below. Switch on it, never on the message. |
 | `error.docs` | The link to its section. |
 
@@ -119,11 +118,11 @@ Something of your own on a clock, such as an [engine](/en/docs/core-api/channels
 It goes to the `onError` of the clock, or is an uncaught error without one. Correct the error in `cause`.
 
 ```ts
-import { createClock, isAniError } from "@freestylejs/ani-core";
+import { AniError, createClock } from "@freestylejs/ani-core";
 
 const clock = createClock({
   onError: (error) => {
-    if (isAniError(error) && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
+    if (error instanceof AniError && error.code === "ANI_SUBSCRIBER_QUARANTINED") {
       console.warn(error.cause);
     }
   },
@@ -199,7 +198,7 @@ A flush had no valid capture of what was presented (none was taken, or it aged p
 
 ## ANI_DEV_LAYOUT_UNSUPPORTED
 
-A participant cannot be animated exactly and jumped with reason `'unsupported'`; the message names the cause: a rotation, skew or 3D transform, a non-translating transform on a non-participant ancestor, a CSS transition or animation on `translate`/`scale` (use a `transition-property` without `translate`, `scale` or `all`), zero size, `display: contents`/`inline`, or a size change beyond 50×. Remove the cause, or accept the jump. Printed once per element.
+A participant cannot be animated exactly and jumped with reason `'unsupported'`; the message names the cause: a rotation, skew or 3D transform, a `zoom`, a non-translating transform on a non-participant ancestor, a CSS transition or animation on `translate`/`scale` (use a `transition-property` without `translate`, `scale` or `all`), zero size, `display: contents`/`inline`, or a size change beyond 50×. Inside a parent that changes its size it is stretched with the parent instead. Remove the cause, for a rotation by putting it on an element inside, or accept it. Printed once per element.
 
 ## ANI_DEV_LAYOUT_SPRING_TIMEOUT
 
@@ -264,6 +263,18 @@ A child of an `AnimatePresence` was removed, but nothing in it called `usePresen
 ## ANI_DEV_VIEW_TRANSITION_SLOW_UPDATE
 
 The `update` callback of `viewTransition` took more than 100 ms. The browser freezes the page during the update, so the user saw a frozen frame for that long. Load data before starting the transition and keep the update a synchronous DOM change. Printed once per update callback.
+
+## ANI_DEV_NO_FRAMES
+
+A clock was asked to run where it has no frames: there is no `requestAnimationFrame`, and this is not a worker (a server render, Node, Deno). Nothing moves, and a timeline stays `PLAYING`. That is right for a server render. To animate here, make a clock with `createClock({ frames: 'timer' })`, or drive one with `createClock({ frames: 'manual' })` and `clock.frame(time)`, and pass it as the value's `clock`. Printed once per process.
+
+## ANI_DEV_FRAME_BACK
+
+`clock.frame(time)` was given a time earlier than the frame before it. A clock's time never goes back, so the frame counts as the last one and nothing moves. To show an earlier moment (scrubbing an export), `seek` a timeline that is not playing. Printed once per process.
+
+## ANI_DEV_LATE_FRAME_READ
+
+The frame an `onUpdate` listener was given was read after the listener returned. Its value is made when it is first read, so read late it shows the value as it is then, not at that frame. Read `frame.value` during the call, or read the value itself (`value.get(key)`, `readInto`) when you need it. Printed once per process.
 
 ## ANI_DEV_GESTURE_DUPLICATE_COPY
 
