@@ -1,12 +1,7 @@
 import { cornerOf, type PopStyle } from '../pop_geometry'
 
 /** How a block draws what is set in it: the scale of both axes, and from where. */
-export type Block = readonly [
-    sx: number,
-    sy: number,
-    left: number,
-    top: number,
-]
+export type Block = readonly [sx: number, sy: number, left: number, top: number]
 
 /**
  * The browser's part, in a DOM without layout: `element` is drawn at `drawn`

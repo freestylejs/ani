@@ -715,9 +715,16 @@ export async function runSequence(
                 checks.splice(i, 1)
                 continue
             }
+            const off = (want: Box) =>
+                check.originOnly
+                    ? Math.max(
+                          Math.abs(centre(box).x - centre(want).x),
+                          Math.abs(centre(box).y - centre(want).y)
+                      )
+                    : diff(box, want)
             if (check.or) {
-                const other = diff(box, predict(check.or, now))
-                if (diff(box, predict(check.seg, now)) > TOL) {
+                const other = off(predict(check.or, now))
+                if (off(predict(check.seg, now)) > TOL) {
                     // it was the other one
                     check.seg = check.or
                     segments.set(check.name, check.or)
@@ -725,12 +732,7 @@ export async function runSequence(
                 } else if (other > TOL) check.or = undefined
             }
             const want = predict(check.seg, now)
-            const e = check.originOnly
-                ? Math.max(
-                      Math.abs(centre(box).x - centre(want).x),
-                      Math.abs(centre(box).y - centre(want).y)
-                  )
-                : diff(box, want)
+            const e = off(want)
             if (!(e <= TOL))
                 fail(
                     'I2',
@@ -1072,8 +1074,7 @@ export async function runSequence(
         v: { x: number; y: number }
     ): number {
         const it = items.get(name)!
-        const from =
-            lastPainted.get(name) ?? heldResized.get(name) ?? it.layout
+        const from = lastPainted.get(name) ?? heldResized.get(name) ?? it.layout
         const dist = Math.max(
             Math.abs(centre(from).x - centre(it.layout).x),
             Math.abs(centre(from).y - centre(it.layout).y),
@@ -1586,6 +1587,13 @@ export async function runSequence(
                         })
                     }
                 }
+                // the size channels keep the track they had through the hold
+                const sized = busyUntil.get(it.name) ?? 0
+                if (mc.now <= sized)
+                    sizing.set(
+                        it.name,
+                        Math.max(sized, sizing.get(it.name) ?? 0)
+                    )
                 // R10 (5.A ruling): the release's read adopts a held resize in
                 // place, which no frame drew: from this task the node is
                 // presented at its CSS box under the pose last painted (a
@@ -1816,6 +1824,8 @@ export async function runSequence(
                 mc.setHidden(world.hidden)
                 // the clock is suspended by a page that hides while it runs
                 if (world.hidden && mc.pending > 0) resumed = true
+                // and a landing loses the time of the frame after it
+                for (const d of drives.values()) d.deadline += FRAME_MS.jank
                 segments.clear()
                 checks.length = 0
                 return
@@ -1895,6 +1905,10 @@ export async function runSequence(
         keyed.clear()
         if (!animate || scaled) {
             segments.clear()
+            // a new identity snaps (§4.7), in a hidden page too
+            for (const name of rekeyed)
+                if (world.ps.get(name)?.hold !== 'held')
+                    lastPainted.set(name, item(name).layout)
             return
         }
         const busy =

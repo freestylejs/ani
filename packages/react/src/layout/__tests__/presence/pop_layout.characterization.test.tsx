@@ -523,11 +523,7 @@ async function runPopCase(row: GeometryCase) {
 
         const rowRect = row.rowRect ?? ([160, 90, 80, 40] as const)
         const blockRect = row.blockRect ?? ([100, 50, 400, 200] as const)
-        standIn(
-            element,
-            () => fakeRect(...rowRect),
-            frameOf(row, blockRect)
-        )
+        standIn(element, () => fakeRect(...rowRect), frameOf(row, blockRect))
         const count = view.container.querySelectorAll('*').length
 
         await view.rerender(<App show={false} />)

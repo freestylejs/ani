@@ -65,7 +65,7 @@ export class DriveRelease {
         velocity: LayoutDriveVector,
         reason: 'released' | 'cancelled'
     ): void {
-        const { heldReads, config, diagnostics, stepper } = this.#ports
+        const { heldReads, config, diagnostics } = this.#ports
         const p = hold.owner
         const d = p.drive
         let g = p.geometry
@@ -129,7 +129,7 @@ export class DriveRelease {
                         element: p.element,
                         reason: 'unsupported',
                     })
-                    stepper.finishHold(hold, 'invalidated')
+                    this.#finish(hold, 'invalidated')
                     return
                 }
                 // H13-02R: release/landing target from the take read
@@ -174,7 +174,7 @@ export class DriveRelease {
             hold.size.settleAt(target.w, target.h)
             hold.releaseTrack = null
             hold.releaseTarget = target
-            stepper.finishHold(hold, 'ended')
+            this.#finish(hold, 'ended')
         }
         if (reduced === 'jump') {
             land()
@@ -270,33 +270,48 @@ export class DriveRelease {
         this.#startLanding(track)
     }
 
-    #startLanding(track: Track): void {
-        if (
-            trackEnded(track, 0) &&
-            !this.#ports.runs.deferring &&
-            !this.#ports.config.clock.inFrame
-        ) {
-            // An explicit jump needs no clock time. Re-solve the scene so
-            // live ancestors and descendant residuals keep their projection;
-            // finishing the entire hold here would incorrectly erase them.
-            this.#ports.runs.defer()
-            try {
-                const running = this.#ports.transaction.frameBoundary(
-                    () => {
-                        const active = this.#ports.stepper.step(null)
-                        this.#ports.writes.commit()
-                        return active
-                    },
-                    false,
-                    null
-                )
-                if (running) this.#ports.realizer.start()
-                else this.#ports.realizer.stop()
-            } finally {
-                if (this.#ports.runs.undefer()) this.#ports.runs.flushDeferred()
-            }
-        } else {
-            this.#ports.realizer.start()
+    /**
+     * Ends a hold in this task. Under an ancestor that still animates its
+     * nodes go on in the frame, at rest: they are drawn there now, and not
+     * where a flush drew the pointer. A take in this task would read that.
+     */
+    #finish(hold: DriveHold, result: 'ended' | 'invalidated'): void {
+        this.#ports.stepper.finishHold(hold, result)
+        if (hold.owner.drive && this.#outside) this.#drawNow()
+    }
+
+    /** Whether no flush or frame is on its way, which would draw it itself. */
+    get #outside(): boolean {
+        const { runs, config } = this.#ports
+        return !runs.deferring && !config.clock.inFrame
+    }
+
+    /** Solves the scene as it stands in this task, and writes it. */
+    #drawNow(): void {
+        const { runs, transaction, stepper, writes, realizer } = this.#ports
+        runs.defer()
+        try {
+            const running = transaction.frameBoundary(
+                () => {
+                    const active = stepper.step(null)
+                    writes.commit()
+                    return active
+                },
+                false,
+                null
+            )
+            if (running) realizer.start()
+            else realizer.stop()
+        } finally {
+            if (runs.undefer()) runs.flushDeferred()
         }
+    }
+
+    #startLanding(track: Track): void {
+        // An explicit jump needs no clock time. Re-solve the scene so
+        // live ancestors and descendant residuals keep their projection;
+        // finishing the entire hold here would incorrectly erase them.
+        if (trackEnded(track, 0) && this.#outside) this.#drawNow()
+        else this.#ports.realizer.start()
     }
 }

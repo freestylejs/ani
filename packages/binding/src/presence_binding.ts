@@ -120,14 +120,7 @@ function measuredFrame(
     const [x, y] = cornerOf(turned, read.style(node), width, height)
     style.cssText = was
     placed(node)
-    return [
-        turned[0],
-        turned[1],
-        turned[2],
-        turned[3],
-        o.left - x,
-        o.top - y,
-    ]
+    return [turned[0], turned[1], turned[2], turned[3], o.left - x, o.top - y]
 }
 
 /**
@@ -231,7 +224,9 @@ const PLACE =
  */
 function placed(element: HTMLElement): void {
     for (const one of element.getAnimations?.() ?? [])
-        if (PLACE.test((one as Partial<CSSTransition>).transitionProperty ?? ''))
+        if (
+            PLACE.test((one as Partial<CSSTransition>).transitionProperty ?? '')
+        )
             one.cancel()
 }
 

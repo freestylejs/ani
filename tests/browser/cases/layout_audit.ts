@@ -979,9 +979,10 @@ export async function LA18(): Promise<string> {
     const bar = make('')
     bar.className = 'la18-bar'
     const Inner = () => {
-        const { ref, style, isPresent } = usePresence({
-            exit: ani.to({ opacity: 0 }, ani.curve({ duration: 5 })),
-        })
+        const { ref, style, isPresent } = usePresence(
+            { enter: { opacity: 1 }, exit: { opacity: 0 } },
+            { transition: ani.curve({ duration: 5, ease: 'linear' }) }
+        )
         return createElement('i', {
             ref,
             className: `la18-in${isPresent ? '' : ' out'}`,
