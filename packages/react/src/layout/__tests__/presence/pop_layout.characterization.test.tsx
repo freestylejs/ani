@@ -412,17 +412,17 @@ const baseExpected: Record<string, PopStyle> = {
         width: '40px',
         height: '20px',
     },
-    // base 4d917f4
+    // no longer a containing block by itself: this page's browser says so
+    // (`sizesContain`; both answers are in binding's pop_geometry.test.ts)
     'contain container size': {
-        left: '30px',
-        top: '20px',
+        left: '160px',
+        top: '90px',
         width: '40px',
         height: '20px',
     },
-    // base 4d917f4
     'contain container inline-size': {
-        left: '30px',
-        top: '20px',
+        left: '160px',
+        top: '90px',
         width: '40px',
         height: '20px',
     },

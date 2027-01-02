@@ -33,6 +33,10 @@ describe("an element's own map (§4.2)", () => {
         ).toBeTypeOf('string')
     })
 
+    it('reads nothing of an element out of the document: empty strings', () => {
+        expect(readTransform(style({ translate: '' }))).toBeTypeOf('string')
+    })
+
     it('owns no zoom: WebKit shows it in no measurement', () => {
         expect(readTransform(style({ zoom: '1.25' }))).toBe('zoom 1.25')
         for (const zoom of ['1', 'normal', ''])

@@ -153,8 +153,11 @@ function cssComponents(value: string): string[] {
     return parts
 }
 
-/** A computed length, including linear calc(px ± %). */
-function parseCalcLen(token: string): Len | null {
+/**
+ * A computed length, including linear calc(px ± %). An element out of the
+ * document computes to empty strings, which have no component: `null`.
+ */
+function parseCalcLen(token = ''): Len | null {
     const direct = parseLen(token)
     if (direct) return direct
     if (!token.startsWith('calc(') || !token.endsWith(')')) return null
@@ -182,7 +185,7 @@ function parseTranslate(value: string): readonly [Len, Len] | null {
     // a length with a percentage is said as `calc(5% + 10px)`
     const parts = cssComponents(value)
     if (parts.length > 3) return null
-    const x = parseCalcLen(parts[0]!)
+    const x = parseCalcLen(parts[0])
     const y = parts[1] === undefined ? ZERO : parseCalcLen(parts[1])
     const z = parts[2] === undefined ? ZERO : parseCalcLen(parts[2])
     if (!x || !y || !z || z.px !== 0 || z.pct !== 0) return null
@@ -250,7 +253,7 @@ function radiiFromStyle(style: CSSStyleDeclaration): Len[] {
     const radii: Len[] = []
     for (const property of RADIUS_PROPERTIES) {
         const parts = cssComponents(style.getPropertyValue(property))
-        const x = parseCalcLen(parts[0]!) ?? ZERO
+        const x = parseCalcLen(parts[0]) ?? ZERO
         const y = parts[1] === undefined ? x : (parseCalcLen(parts[1]) ?? ZERO)
         radii.push(x, y)
     }

@@ -1,7 +1,5 @@
 ---
 "@freestylejs/ani-react": patch
-"@freestylejs/ani-vue": patch
-"@freestylejs/ani-svelte": patch
 "@freestylejs/ani-solid": patch
 ---
 
