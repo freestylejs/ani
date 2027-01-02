@@ -6,6 +6,7 @@ Where a layout animation starts from, and at what speed, in the cases a run of 4
 
 - An element that stands still when a change comes starts from rest, though its track has time left or only what is inside it moves. It could set off with a speed nobody saw.
 - An element taken in flight and let go, or taken again, no longer jumps by what the author resized it, or by a `layoutKey` that changed, in between.
+- An element that the author resizes on its way, with no capture, and that is then taken keeps the size it is drawn with. It went back to the size it had before for as long as it was held, and one taken again on its way home jumped.
 - What is inside a held element stays where it is drawn when a change resizes that element.
 - An element let go always lands. In Firefox, which rounds what it lays out to 1/60 px, a change on the way could leave it a hundredth of a pixel short for good: its promise never resolved, and the frames went on.
 - An element on its way to a much smaller size no longer jumps when that size changes by less than a pixel on the way, as with a width in percent whose parent resizes. What changed was drawn as many times larger as the element still was.

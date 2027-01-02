@@ -667,6 +667,19 @@ export async function runSequence(
             for (const side of ['w', 'h'] as const) {
                 const far = Math.abs(was[side] - layout[side])
                 const moved = Math.abs(step[side])
+                // one that is home already stays there in the hand, but for
+                // what the speed it came with takes it past
+                if (
+                    hold === 'held' &&
+                    far <= TOL &&
+                    Math.abs(box[side] - layout[side]) > TOL &&
+                    moved > 3 * Math.abs(before?.[side] ?? 0)
+                )
+                    fail(
+                        'I8',
+                        name,
+                        `held ${side} left home ${layout[side]} for ${box[side].toFixed(2)}`
+                    )
                 if (
                     far > 5 &&
                     // a duration that is nearly over, or one that starts

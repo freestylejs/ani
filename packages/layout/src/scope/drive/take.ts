@@ -552,6 +552,13 @@ export class DriveTake {
                 targetH: g.a.h,
             })
         size.retarget(g.a.w, g.a.h)
+        if (resized) {
+            // the presented size is the state: a track that still ends at the
+            // size the author left would draw it back there on the next frame
+            size.w = rect.w
+            size.h = rect.h
+            if (size.near(g.a.w, g.a.h)) size.settleAt(g.a.w, g.a.h)
+        }
         // §5.10: the size channels keep a track aimed at the take read's A; a
         // continuation that ends elsewhere (5.A R1) or a kept timeline's size
         // (R7) continues toward it, ending when its motion would have ended

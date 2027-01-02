@@ -1839,6 +1839,21 @@ describe('the failing seeds of 400 000, shrunk', () => {
     it.each(SEEDS)('%s %s', (ctx, _seeds, ops) => row(ctx, ops))
 })
 
+describe('a held size', () => {
+    it('stays home where the author resized it with no capture (K2 8006569)', () =>
+        row('K2', [
+            ['capture'],
+            ['c.move', 'r1'],
+            ['flush'],
+            ['f60'],
+            ['c.bare', 'r1'],
+            ['f60'],
+            ['take', 'r1'],
+            ['f60'],
+            ['f60'],
+        ]))
+})
+
 describe('oracle independence', () => {
     it('oracle_seq.ts imports only the independent oracle (no solver, motion, plan, geometry or scope)', () => {
         const source = readFileSync(

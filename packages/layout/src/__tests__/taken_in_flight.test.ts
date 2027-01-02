@@ -150,3 +150,63 @@ describe('an element taken in flight and given another size', () => {
             expect(wrong).toEqual([])
         })
 })
+
+describe('an element given another size that no capture saw, and taken', () => {
+    it.each(FLIGHTS)('goes on from the size drawn: %s', (flight) => {
+        const wrong: string[] = []
+        for (const again of [false, true])
+            for (const width of [40, 90, 240]) {
+                const model = createRectModel()
+                const { clock, frame } = createManualClock()
+                const e = document.createElement('div')
+                document.body.append(e)
+                e.style.transformOrigin = '50% 50%'
+                model.place(e, { x: 100, y: 100, w: 100, h: 80 })
+                const group = createLayoutGroup({
+                    clock,
+                    transition: SPEEDS.curve,
+                    reducedMotion: 'ignore',
+                })
+                group.add(e, { radius: false })
+                const x = flight === 'move' ? 170 : 100
+                const w =
+                    flight === 'grow' ? 160 : flight === 'shrink' ? 50 : 100
+                group.capture()
+                model.place(e, { x, y: 100, w, h: 80 })
+                void group.flush()
+                frame(1000 / 60)
+                if (again) {
+                    const first = group.take(e)
+                    first.move({ x: 20, y: 0 })
+                    frame(1000 / 60)
+                    first.release({ x: 0, y: 0 })
+                    frame(1000 / 60)
+                }
+                model.place(e, { x, y: 100, w: width, h: 80 })
+                const sizes = [model.rect(e).w]
+                group.take(e)
+                for (let i = 0; i < 30; i++) {
+                    sizes.push(model.rect(e).w)
+                    frame(1000 / 60)
+                }
+                sizes.push(model.rect(e).w)
+                const name = `${again ? 'again, ' : ''}to ${width}`
+                // an even share of the way for each of some 20 frames, and
+                // the speed it came with
+                const most = Math.abs(sizes[0]! - width) / 15 + 2
+                sizes.forEach((size, i) => {
+                    const was = sizes[i - 1] ?? size
+                    if (Math.abs(size - was) > most)
+                        wrong.push(
+                            `${name}: ${was.toFixed(2)} to ${size.toFixed(2)} in frame ${i}`
+                        )
+                })
+                if (Math.abs(sizes.at(-1)! - width) > 0.05)
+                    wrong.push(`${name}: stays ${sizes.at(-1)!.toFixed(2)}`)
+                group.dispose()
+                e.remove()
+                vi.restoreAllMocks()
+            }
+        expect(wrong).toEqual([])
+    })
+})

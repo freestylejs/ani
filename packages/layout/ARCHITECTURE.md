@@ -1069,6 +1069,7 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   frame baselines from its own take read, and the next held read of every live hold in its
   subtree takes no camera shift from it (a re-layout there is still taken in), nor does a release.
   The same holds for a take of a node that the author resized since the last frame without a capture.
+  Its size channel goes on from the presented size too, and ends there when that is its home.
 - **Held read cost.** One rect per held element per frame. When that rect moved by more than
   0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
   (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset
