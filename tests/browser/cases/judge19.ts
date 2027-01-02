@@ -398,6 +398,70 @@ export async function P_RANDOM() {
 }
 
 
+const AROUND: Record<
+    string,
+    { css: string; top?: number; left?: number; wide?: boolean; outer?: string }
+> = {
+    plain: { css: '' },
+    relative: { css: 'position: relative' },
+    scrolled: {
+        css: 'position: relative; overflow: auto; height: 150px',
+        top: 60,
+    },
+    'scrolled, static': { css: 'overflow: auto; height: 150px', top: 60 },
+    'right to left, scrolled': {
+        css: 'position: relative; overflow: auto; height: 150px; direction: rtl',
+        top: 60,
+    },
+    'right to left, scrolled sideways': {
+        css: 'position: relative; overflow: auto; height: 150px; direction: rtl',
+        top: 20,
+        left: -40,
+        wide: true,
+    },
+    table: { css: 'display: table; border-spacing: 4px; position: relative' },
+    grid: {
+        css: 'display: grid; grid-template-columns: 1fr 2fr; gap: 7px; position: relative; align-items: center; justify-items: end',
+    },
+    flex: {
+        css: 'display: flex; position: relative; align-items: flex-end; justify-content: center; gap: 9px; flex-wrap: wrap',
+    },
+    zoomed: { css: 'position: relative; zoom: 1.5' },
+    'zoomed, static': { css: 'zoom: 1.5' },
+    'in a zoomed page': { css: 'position: relative', outer: 'zoom: 0.8' },
+    // of one height, or it would move about its middle as the exit leaves it
+    scaled: { css: 'scale: 1.3 0.7; height: 200px' },
+    rotated: { css: 'rotate: 15deg; position: relative; height: 200px' },
+    fixed: { css: 'position: fixed; left: 30px; top: 40px' },
+    contents: { css: 'display: contents; position: relative' },
+    'size container': {
+        css: 'container-type: size; width: 260px; height: 190px',
+    },
+    'inline size container': { css: 'container-type: inline-size' },
+    vertical: { css: 'position: relative; writing-mode: vertical-rl' },
+    bordered: {
+        css: 'position: relative; border: 3px solid; border-left-width: 11px; padding: 6px',
+    },
+    columns: { css: 'columns: 2; position: relative' },
+    inline: { css: 'display: inline; position: relative' },
+    'inline block': { css: 'display: inline-block; position: relative' },
+}
+/** The style an exit has of its own. */
+const LEAVING: Record<string, string> = {
+    box: 'width: 60px; height: 30px; margin: 4px 0 0 6px',
+    auto: 'padding: 3px; border: 1px solid',
+    scaled: 'width: 60px; height: 30px; scale: 1.2; transform-origin: 0 0',
+    turned: 'width: 60px; height: 30px; rotate: 20deg',
+    fixed: 'position: fixed; left: 200px; top: 90px; width: 50px; height: 30px',
+    absolute:
+        'position: absolute; right: 12px; bottom: 9px; width: 50px; height: 30px',
+    sticky: 'position: sticky; top: 0; width: 60px; height: 30px',
+    inline: 'display: inline-block; width: 60px; height: 30px; vertical-align: middle',
+    percent: 'width: 50%; height: 30px; max-width: 80px',
+    limited: 'min-width: 120px; width: 40px; max-height: 25px; height: 60px',
+    ratio: 'width: 60px; aspect-ratio: 2 / 1',
+}
+
 /** LA9's kinds through a real exit (React commit and layout effect), alone and as a swap. */
 export async function P_AROUND() {
     const hs = hush()
