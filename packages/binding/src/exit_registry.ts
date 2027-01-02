@@ -4,7 +4,8 @@ import { settlePresence } from '@freestylejs/ani-layout/adapter'
 interface ExitBindings<T> {
     entries(): readonly PresenceEntry<T>[]
     commit(next: readonly PresenceEntry<T>[]): void
-    onExitComplete(key: PresenceKey): void
+    /** `shown`: the page showed the child, so there was an exit. */
+    onExitComplete(key: PresenceKey, shown: boolean): void
 }
 
 export class ExitRegistry<T> {
@@ -52,13 +53,13 @@ export class ExitRegistry<T> {
         this.#maybeSettle(key)
     }
 
-    settle(key: PresenceKey, token: number): void {
+    settle(key: PresenceKey, token: number, shown = true): void {
         const entries = this.#bindings.entries()
         const next = settlePresence(entries, key, token)
         if (next === entries) return
         this.#completed.delete(key)
         this.#bindings.commit(next)
-        this.#bindings.onExitComplete(key)
+        this.#bindings.onExitComplete(key, shown)
     }
 
     registrantCount(key: PresenceKey): number {

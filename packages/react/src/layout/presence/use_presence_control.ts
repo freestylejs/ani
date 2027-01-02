@@ -29,15 +29,24 @@ export function usePresenceControl(options?: { maxExit?: number }): {
     })
     const exit = useRef<{ token: number; watchdog: ExitWatchdog } | null>(null)
 
+    // StrictMode replays the effects of mounted and moved fibers: one that
+    // leaves and comes back in the same task stays registered, with the exit
+    // it has reported
     const registration = useRef<number | null>(null)
+    const leaving = useRef(false)
     useIsoLayoutEffect(() => {
         const current = contextRef.current
         if (!current) return
-        const id = current.register()
-        registration.current = id
+        leaving.current = false
+        registration.current ??= current.register()
         return () => {
-            current.unregister(id)
-            registration.current = null
+            leaving.current = true
+            queueMicrotask(() => {
+                const id = registration.current
+                if (!leaving.current || id === null) return
+                registration.current = null
+                current.unregister(id)
+            })
         }
     }, [])
 

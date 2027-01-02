@@ -60,7 +60,7 @@ export class PresenceList<T> {
     constructor(
         /** An exit ended: the entries are now these. */
         update: (entries: readonly PresenceEntry<T>[]) => void,
-        onExitComplete: (key: PresenceKey) => void
+        onExitComplete: (key: PresenceKey, shown: boolean) => void
     ) {
         this.registry = new ExitRegistry<T>({
             entries: () => this.#entries,
@@ -129,7 +129,9 @@ export class PresenceList<T> {
         const { registry } = this
         for (const { key, token, present } of entries) {
             if (present || registry.registrantCount(key) > 0) continue
-            if (DEV && this.#committedKeys.has(key)) {
+            // one that waited for its turn in `wait` mode and never got it
+            const shown = this.#committedKeys.has(key)
+            if (DEV && shown) {
                 // once per (AnimatePresence, departing key)
                 devWarn(
                     'ANI_DEV_PRESENCE_NO_REGISTRANT',
@@ -142,7 +144,7 @@ export class PresenceList<T> {
                     )
                 )
             }
-            registry.settle(key, token)
+            registry.settle(key, token, shown)
         }
     }
 

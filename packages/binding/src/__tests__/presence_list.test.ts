@@ -2,6 +2,7 @@ import type { PresenceEntry } from '@freestylejs/ani-layout'
 import { describe, expect, it } from 'vitest'
 import {
     PresenceList,
+    type PresenceMode,
     type PresencePairs,
     retainForWait,
 } from '../presence_list'
@@ -42,18 +43,18 @@ describe('retainForWait', () => {
 })
 
 /** A page that shows what `show` renders; `render` alone is a render thrown away. */
-function page(initial?: boolean) {
+function page(initial?: boolean, mode: PresenceMode = 'sync') {
     const exits: string[] = []
     let shown: readonly PresenceEntry<string>[] = []
     const list = new PresenceList<string>(
         (next) => {
             shown = next
         },
-        (key) => exits.push(String(key))
+        (key, seen) => exits.push(seen ? String(key) : `${String(key)} unseen`)
     )
     const render = (keys: string) => {
         const pairs = [...keys].map((key) => [key, key] as const)
-        return list.render(shown, pairs, 'sync', initial)
+        return list.render(shown, pairs, mode, initial)
     }
     const look = () =>
         shown.map(({ key, present }) => `${key}${present ? '' : '-'}`).join(' ')
@@ -64,11 +65,16 @@ function page(initial?: boolean) {
         look,
         enters: (keys: string) => Object.fromEntries(render(keys).enters),
         show(keys: string) {
-            const { entries } = render(keys)
+            // as a framework does, until a render changes nothing
+            let { entries, waiting } = render(keys)
+            while (entries !== shown) {
+                shown = entries
+                ;({ entries, waiting } = render(keys))
+            }
             shown = list.entries = entries
             list.commit(entries)
             list.shown()
-            list.settled(entries)
+            if (!waiting) list.settled(entries)
         },
     }
 }
@@ -87,6 +93,21 @@ describe('PresenceList', () => {
         list.registry.reportExit('b', id, 1)
         expect(look()).toBe('a')
         expect(exits).toEqual(['b'])
+    })
+
+    it('tells of no exit of a child that waited its turn and was never shown', () => {
+        const { list, exits, look, show } = page(false, 'wait')
+        show('a')
+        const id = list.registry.register('a')
+        show('b')
+        expect(look()).toBe('a- b')
+        show('c')
+        expect(look()).toBe('a- c')
+        expect(exits).toEqual(['b unseen'])
+        list.registry.reportExit('a', id, 1)
+        show('c')
+        show('')
+        expect(exits).toEqual(['b unseen', 'a', 'c'])
     })
 
     it('says who enters from what the page shows, whatever was rendered since', () => {

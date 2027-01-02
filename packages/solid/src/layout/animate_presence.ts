@@ -117,11 +117,11 @@ export function AnimatePresence<T>(
             current = next
             leave(undefined)
         },
-        (key) => {
+        (key, shown) => {
             const item = items.get(key) as T
             items.delete(key)
             places.delete(key)
-            untrack(() => props.onExitComplete)?.(item)
+            if (shown) untrack(() => props.onExitComplete)?.(item)
         }
     )
 

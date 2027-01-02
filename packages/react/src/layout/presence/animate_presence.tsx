@@ -53,9 +53,9 @@ export function AnimatePresence(props: AnimatePresenceProps): ReactNode {
     })
     const [list] = useState(
         () =>
-            new PresenceList<ReactNode>(setEntries, (key) =>
-                onExitComplete.current?.(keyGiven(key))
-            )
+            new PresenceList<ReactNode>(setEntries, (key, shown) => {
+                if (shown) onExitComplete.current?.(keyGiven(key))
+            })
     )
     const [values] = useState(() => new PresenceValues(list))
     // render: the before-boxes of the scopes its children live in (§4.1),

@@ -120,6 +120,15 @@ export function List() {
 
 The row that leaves takes no room, so the others close up at once, moved by layout. It stands where it stood, counted from the nearest positioned ancestor: give the list `position: relative` if it scrolls or clips.
 
+### Styles of your own beside it
+
+Solid writes a constant of a `style={{ ... }}` once, with the element. If `usePresence` writes the same property for a while, as `popLayout` does with the size, nothing brings the constant back. Keep it in a class, or make the object in a function, so that Solid compares all of it:
+
+```tsx
+const look = () => ({ height: "20px", ...row.style });
+return <li ref={row.ref} style={look()} />;
+```
+
 ### Options
 
 -   **`mode`**: `sync` (default), `popLayout` (a child that leaves takes no room) or `wait` (one leaves before the next comes).
