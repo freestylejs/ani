@@ -179,7 +179,7 @@ ends; it only animates the visual difference back to that truth.
   viewport is a uniform camera. Toolbars and the on-screen keyboard that move fixed elements are
   browser layout changes, which measurement captures.
 - **`scrollend`** is in Chromium, in Firefox and in Safari from 26.2. The design uses it only to clear the
-  "actively scrolling" state, and has a rule for a browser without it (§5.8).
+  "actively scrolling" state, and does not wait for one that does not come (§5.8).
 
 ### 3.2 Spaces and maps
 
@@ -249,7 +249,7 @@ follower, §5.8) keeps those matrices, its own and its ancestors', but not its C
 | Hold per held node: take point, offset, handle state | Scope (drive) | Until a terminal state |
 | Pose per node per frame | Solver output | One frame |
 | Registry: element → options and `layoutKey`; `layoutId` → lead and exiting follower; retained boxes; the scope's document | Scope | Until removal (+ `retain`) |
-| Active scroll containers (event targets between `scroll` and `scrollend`) | Scope | While the scope has a shared participant at the end of a task; cleared by a real disarm (§5.8) |
+| Active scroll containers (event targets from `scroll` to `scrollend`, or to 150 ms without another) | Scope | While the scope has a shared participant at the end of a task; cleared by a real disarm (§5.8) |
 | Presence state: present / entering / exiting / exited | Presence handle | Until exit settles |
 
 ### 3.4 Invariants
@@ -865,12 +865,13 @@ the same keep test applies (§10).
   of the group's clock after its removal, in view space as measured. The next flush uses them as they are: the new lead
   flies from where the old one was last seen on screen.
 - **Actively scrolling source.** A scroll container (or the document) is **active** from its first
-  `scroll` event until its `scrollend`. A handoff, or a reparent of a participant, whose departing
+  `scroll` event until its `scrollend`, or until it has sent no `scroll` event for 150 ms: a scroll
+  under way sends one a frame, and a `scrollend` does not always come. Safari before 26.2 has none,
+  and no browser sends one for a scroll position that changed because the content became shorter or
+  the container stopped scrolling. A handoff, or a reparent of a participant, whose departing
   node is inside an active container while the new lead is outside it, does not fly: the lead
   enters as a presence enter (or appears at A when it has no presence), with diagnostic
-  `handoff-scroll-active`. Time never clears the state; only `scrollend` does. Where `scrollend` is
-  unavailable (Safari before 26.2), a container is active until it has sent no `scroll` event for
-  150 ms: a scroll under way sends one a frame. The listeners are one passive capture-phase `scroll` and `scrollend` pair
+  `handoff-scroll-active`. The listeners are one passive capture-phase `scroll` and `scrollend` pair
   per event root: the `Document` and every `ShadowRoot` on a participant's flat-ancestor chain
   (each walked node's root and each assigned slot's root, collected by the walks of the capture and
   the flush, with no reads). They are armed while the scope has a shared participant. Disarming is
@@ -1976,7 +1977,7 @@ once, failing-first, when the row lands.
 | L-MEAS-13 an earlier rAF callback moves an ancestor; a later callback calls `update()` (via Ani's clock) | Aged at once, §4.4, never the intermediate box as B |
 | L-MEAS-14 scroll anchoring during a run, in a scrolled column: (a) cards driven from a commit that also scrolls (the L-MEAS-2 shape) for 24 frames, also with `overflow: hidden` cards, with the WAAPI engine, and in Firefox with classic scrollbars; (b) a banner above grows mid-run, with non-driven content visible between the cards, and with only driven cards visible; (c) a deletion above mid-run | (a) `scrollTop` never moves by layout's writes in any engine, and every frame is on the oracle. (b) With non-driven content visible, the browser's compensation holds; with only driven cards, the shift is presented uncompensated (§12) and the cards follow content. (c) As (b). The S2 fallback is applied only where the probe says so: none in Chromium and WebKit |
 | L-HAND-1 list item → fixed detail and back (in a scroller) | Shared handoff; coverage 1 at every frame |
-| L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend` | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
+| L-HAND-2 handoff while the source scroller is active (the document; a scroller inside an open root holding no participant, around a slot; a scroller in an outer root around the root holding the participant), with and without a presence on the new lead; a reparent into a viewport-fixed sheet while the document scrolls; after `scrollend`; after 150 ms with no event | Presence enter (or A without a presence) and diagnostic (from P3); then a normal flight |
 | L-SPRING-1 channels, b ∈ {−0.8, −0.3, 0, 0.2, 0.4, 0.9}, 60/120 Hz | `c(0) = B`, `c′(0) = v`, settle within ε, against the oracle |
 | L-SPRING-2 crossfade, radius and presence release on a spring lead | Coverage 1; fade, blend and release end at `t = D` |
 | L-SPRING-3 merge, validation, WAAPI spring acceptance, settle cap | Union semantics; invalid motion throws before any state change; flat WAAPI position springs accepted at group and participant level |
@@ -2140,7 +2141,7 @@ and table: `.trace/ani_production_grade/p2a_mutation_gate.py`, `mutants/`, `p2a_
 | S2 anchoring | The correction is applied before the flush's first rect read. Layout's writes never move a scroll offset, and a driven node is never the anchor. Measured: Chromium never re-anchors on a transform (it treats a pose change of the anchor as a suppression trigger); WebKit has no CSS anchoring; **Firefox counts the anchor node's transform**, so a pose write re-anchors (120 px at t = 0, drifting on every frame) | **Normative fallback, Firefox:** on an engine where the probe below shows that a transform moves the anchor, each driven participant, scroll containers included, gets `overflow-anchor: none` as an owned declaration, in the same mutation as its first pose write, restored byte for byte at settle (§6); the WAAPI engine carries it in every keyframe of the node's animation. **Probe:** once per document, at the start of the first flush that will write a pose (either engine) and before its first rect read, on a fixed, hidden 10 × 10 scroll container with no scrollbar (`scrollbar-width: none`, so classic scrollbars cannot empty its scrollport), `scrollTop` 10 and one child: one `translate` write, a 1 px reflow of the container, one `scrollTop` read. It is removed in the same task and counted in `stats.probes` |
 | S3 React | Every L-MEAS-5 sequence in 18.3 and 19 gives a fresh capture or a reported aged one | None needed: aging is the conservative path |
 | S4 held read | A per-frame rect read before writes is exact and costs ≤ 0.1 ms per held element | None needed for the rect. The re-layout test's integer offsets add the named `HOLD_OFFSET_QUANTUM` bound of §5.10 |
-| S5 `scrollend` | Fires after momentum and smooth scroll | §5.8's conservative rule |
+| S5 `scrollend` | Fires after momentum and smooth scroll; not where the content became shorter | §5.8's 150 ms |
 
 Each spike's outcome is recorded with the checkpoint judgment that accepted it, and is reproduced
 by its rows.

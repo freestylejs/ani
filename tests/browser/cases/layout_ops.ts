@@ -2497,13 +2497,11 @@ export async function FUZZ(): Promise<string> {
                                         'handoff-scroll-active not reported'
                                     )
                                 }
-                                if ('onscrollend' in window) {
-                                    fuzzRun(() =>
-                                        scroller.dispatchEvent(
-                                            new Event('scrollend')
-                                        )
+                                fuzzRun(() =>
+                                    scroller.dispatchEvent(
+                                        new Event('scrollend')
                                     )
-                                }
+                                )
                             }
                         } else if (pick < 0.82) {
                             // H12-11: reduced motion has an exact outcome
@@ -3188,11 +3186,8 @@ export async function MUTATION(): Promise<string> {
             details.push('M4 size check -> §9.1 size-limit (synthetic)')
         }
 
-        // 5. ignore scrollend -> L-HAND-2 (real: scrollend support removed)
-        const scrollObservation = async (support: boolean, suffix: string) => {
-            const had = Object.getOwnPropertyDescriptor(window, 'onscrollend')
-            if (!support)
-                delete (window as { onscrollend?: unknown }).onscrollend
+        // 5. ignore scrollend -> L-HAND-2 (real: it is not sent)
+        const scrollObservation = async (ends: boolean, suffix: string) => {
             const h = harness({ transition: motion })
             try {
                 const scroller = node(h.root, boxAt(0, 300, 500, 200))
@@ -3229,7 +3224,9 @@ export async function MUTATION(): Promise<string> {
                     opacity: card.style.opacity,
                     translate: detailA.style.translate,
                 }
-                scroller.dispatchEvent(new Event('scrollend'))
+                scroller.dispatchEvent(
+                    new Event(ends ? 'scrollend' : 'scroll')
+                )
                 void secondPresence.exit()
                 h.group.capture()
                 const detailB = node(document.body, boxAt(500, 300, 300, 200))
@@ -3256,13 +3253,10 @@ export async function MUTATION(): Promise<string> {
                 return observation
             } finally {
                 h.group.dispose()
-                if (had) Object.defineProperty(window, 'onscrollend', had)
-                else delete (window as { onscrollend?: unknown }).onscrollend
             }
         }
         {
-            const native = 'onscrollend' in window
-            const real = await scrollObservation(native, 'real')
+            const real = await scrollObservation(true, 'real')
             const checkScroll = (o: Observation) => {
                 if (o.beforeTracks !== 0)
                     throw new Error('L-HAND-2: an active scroller handed off')
@@ -3275,34 +3269,15 @@ export async function MUTATION(): Promise<string> {
                 if (o.opacity === '' || o.translate === '')
                     throw new Error('L-HAND-2: no flight after scrollend')
             }
-            if (native) {
-                const mutant = await scrollObservation(false, 'mut')
-                expectMutation(
-                    'ignore scrollend (real: support removed)',
-                    'L-HAND-2',
-                    checkScroll,
-                    real,
-                    mutant
-                )
-                details.push('M5 scrollend -> L-HAND-2 (real support removed)')
-            } else {
-                // §5.8/§11.4 S5: without `scrollend` the state is never
-                // cleared by time; every handoff out of a scroller that has
-                // scrolled degrades the same way. WebKit 26 has no event, so
-                // the fallback is asserted instead of the mutation.
-                if (
-                    real.beforeTracks !== 0 ||
-                    real.tracks !== 0 ||
-                    real.opacity !== '' ||
-                    real.translate !== ''
-                )
-                    throw new Error(
-                        'L-HAND-2: no-scrollend fallback did not degrade'
-                    )
-                details.push(
-                    'M5 scrollend -> L-HAND-2 (no scrollend: conservative fallback)'
-                )
-            }
+            const mutant = await scrollObservation(false, 'mut')
+            expectMutation(
+                'ignore scrollend (real: not sent)',
+                'L-HAND-2',
+                checkScroll,
+                real,
+                mutant
+            )
+            details.push('M5 scrollend -> L-HAND-2 (real: not sent)')
         }
 
         // 6. skip cleanup on abort -> L-OPS-2 (real: inert removal blocked)

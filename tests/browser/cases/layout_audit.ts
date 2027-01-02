@@ -218,92 +218,104 @@ export async function LA4(): Promise<void> {
 
 /** A scroll that ends with no word of it does not keep a shared element from flying. */
 export async function LA5(): Promise<void> {
-    for (const how of ['page shrinks', 'scroller shrinks', 'scroller opens']) {
-        const { group, snaps } = linearGroup()
-        const inner = how.startsWith('scroller')
-        const around = make(
-            inner
-                ? 'position: absolute; left: 0; top: 0; width: 400px; height: 400px; overflow: auto;'
-                : ''
-        )
-        const tall = make('height: 5000px; position: relative;', around)
-        const card = make(
-            'position: absolute; left: 10px; top: 20px; width: 80px; height: 80px;',
-            tall
-        )
-        const removeCard = group.add(card, { layoutId: 'la5' })
-        await group.update(() => undefined)
-        const scroller = inner ? around : window
-        if (how === 'scroller opens') {
-            scroller.scrollTo({ top: 420, behavior: 'smooth' })
-            await sleep(50)
-            around.style.overflow = 'visible'
-        } else {
-            scroller.scrollTo(0, 3000)
-            await sleep(300)
-            tall.style.height = '1500px'
+    // the card is moved back into view outside an update, which is warned of
+    const said = silenceWarnings()
+    try {
+        for (const how of ['page shrinks', 'scroller shrinks', 'scroller opens']) {
+            const { group, snaps } = linearGroup()
+            const inner = how.startsWith('scroller')
+            const around = make(
+                inner
+                    ? 'position: absolute; left: 0; top: 0; width: 400px; height: 400px; overflow: auto;'
+                    : ''
+            )
+            const tall = make('height: 5000px; position: relative;', around)
+            const card = make(
+                'position: absolute; left: 10px; top: 20px; width: 80px; height: 80px;',
+                tall
+            )
+            const removeCard = group.add(card, { layoutId: 'la5' })
+            await group.update(() => undefined)
+            const scroller = inner ? around : window
+            if (how === 'scroller opens') {
+                scroller.scrollTo({ top: 420, behavior: 'smooth' })
+                await sleep(50)
+                around.style.overflow = 'visible'
+            } else {
+                scroller.scrollTo(0, 3000)
+                await sleep(300)
+                tall.style.height = '1500px'
+            }
+            await sleep(600)
+            card.style.top = `${(inner ? around.scrollTop : window.scrollY) + 60}px`
+            await frame()
+            const was = boxOf(card)
+            const sheet = document.createElement('div')
+            sheet.style.cssText = `position: fixed; ${SHEET}`
+            const done = group.update(() => {
+                removeCard()
+                card.remove()
+                document.body.append(sheet)
+                group.add(sheet, { layoutId: 'la5' })
+            })
+            expectBox(sheet, was, 1, how)
+            await done
+            expectEqual(snaps, [], how)
+            group.dispose()
+            sheet.remove()
+            around.remove()
+            window.scrollTo(0, 0)
+            await sleep(200)
         }
-        await sleep(600)
-        card.style.top = `${(inner ? around.scrollTop : window.scrollY) + 60}px`
-        await frame()
-        const was = boxOf(card)
-        const sheet = document.createElement('div')
-        sheet.style.cssText = `position: fixed; ${SHEET}`
-        const done = group.update(() => {
-            removeCard()
-            card.remove()
-            document.body.append(sheet)
-            group.add(sheet, { layoutId: 'la5' })
-        })
-        expectBox(sheet, was, 1, how)
-        await done
-        expectEqual(snaps, [], how)
-        group.dispose()
-        sheet.remove()
-        around.remove()
-        window.scrollTo(0, 0)
-        await sleep(200)
+    } finally {
+        said.restore()
     }
 }
 
 /** An element handed over from one of no size comes in where it is. */
 export async function LA6(): Promise<void> {
-    for (const [how, gone] of [
-        ['display: none', true],
-        ['width: 0; height: 0', true],
-        ['display: none', false],
-    ] as const) {
-        const { group } = linearGroup()
-        const card = make(
-            'position: absolute; left: 500px; top: 300px; width: 80px; height: 80px;'
-        )
-        const removeCard = group.add(card, { layoutId: 'la6' })
-        await group.update(() => undefined)
-        await group.update(() => {
-            card.style.cssText += how
-        })
-        const sheet = make(`position: absolute; ${SHEET} display: none;`)
-        const child = make(
-            'position: absolute; left: 10px; top: 10px; width: 50px; height: 50px;',
-            sheet
-        )
-        const done = group.update(() => {
-            if (gone) {
-                removeCard()
-                card.remove()
-            }
-            sheet.style.display = ''
-            group.add(sheet, { layoutId: 'la6' })
-            group.add(child)
-        })
-        const what = `${how}, ${gone ? 'removed' : 'kept'}`
-        expectBox(sheet, [300, 100, 200, 200], 1, what)
-        expectBox(child, [310, 110, 50, 50], 1, `its child, ${what}`)
-        await done
-        expectBox(sheet, [300, 100, 200, 200], 1, `${what}, at the end`)
-        group.dispose()
-        card.remove()
-        sheet.remove()
+    // nothing was on screen to fly from, which is warned of
+    const said = silenceWarnings()
+    try {
+        for (const [how, gone] of [
+            ['display: none', true],
+            ['width: 0; height: 0', true],
+            ['display: none', false],
+        ] as const) {
+            const { group } = linearGroup()
+            const card = make(
+                'position: absolute; left: 500px; top: 300px; width: 80px; height: 80px;'
+            )
+            const removeCard = group.add(card, { layoutId: 'la6' })
+            await group.update(() => undefined)
+            await group.update(() => {
+                card.style.cssText += how
+            })
+            const sheet = make(`position: absolute; ${SHEET} display: none;`)
+            const child = make(
+                'position: absolute; left: 10px; top: 10px; width: 50px; height: 50px;',
+                sheet
+            )
+            const done = group.update(() => {
+                if (gone) {
+                    removeCard()
+                    card.remove()
+                }
+                sheet.style.display = ''
+                group.add(sheet, { layoutId: 'la6' })
+                group.add(child)
+            })
+            const what = `${how}, ${gone ? 'removed' : 'kept'}`
+            expectBox(sheet, [300, 100, 200, 200], 1, what)
+            expectBox(child, [310, 110, 50, 50], 1, `its child, ${what}`)
+            await done
+            expectBox(sheet, [300, 100, 200, 200], 1, `${what}, at the end`)
+            group.dispose()
+            card.remove()
+            sheet.remove()
+        }
+    } finally {
+        said.restore()
     }
 }
 
