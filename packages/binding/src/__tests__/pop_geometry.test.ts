@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+    type Affine,
     type PopReaders,
     type PopRect,
     type PopStyle,
-    type PopView,
     popBox,
 } from '../pop_geometry'
 
@@ -11,6 +11,7 @@ type Box = readonly [left: number, top: number, width: number, height: number]
 
 interface GeometryCase {
     name: string
+    /** The containing block; without one, the page. */
     blockStyle?: Partial<PopStyle>
     rowStyle?: Partial<PopStyle>
     rowRect?: Box
@@ -18,8 +19,6 @@ interface GeometryCase {
     scrollLeft?: number
     scrollTop?: number
     pageScroll?: readonly [x: number, y: number]
-    viewNull?: boolean
-    omitContainerType?: boolean
 }
 
 const containingBlockBase = {
@@ -35,94 +34,7 @@ const rowBase = {
     transformOrigin: '0px 0px',
 } satisfies Partial<PopStyle>
 
-const triggerCases: GeometryCase[] = [
-    { name: 'contain position', blockStyle: { position: 'relative' } },
-    {
-        name: 'contain transform',
-        blockStyle: { transform: 'matrix(1, 0, 0, 1, 0, 0)' },
-    },
-    { name: 'contain translate', blockStyle: { translate: '0px' } },
-    { name: 'contain scale', blockStyle: { scale: '1' } },
-    { name: 'contain rotate', blockStyle: { rotate: '0deg' } },
-    { name: 'contain filter', blockStyle: { filter: 'blur(0px)' } },
-    {
-        name: 'contain backdropFilter',
-        blockStyle: { backdropFilter: 'blur(0px)' },
-    },
-    { name: 'contain perspective', blockStyle: { perspective: '1000px' } },
-    { name: 'contain layout', blockStyle: { contain: 'layout' } },
-    { name: 'contain paint', blockStyle: { contain: 'paint' } },
-    { name: 'contain strict', blockStyle: { contain: 'strict' } },
-    { name: 'contain content', blockStyle: { contain: 'content' } },
-    { name: 'contain container size', blockStyle: { containerType: 'size' } },
-    {
-        name: 'contain container inline-size',
-        blockStyle: { containerType: 'inline-size' },
-    },
-    {
-        name: 'contain will-change transform',
-        blockStyle: { willChange: 'transform' },
-    },
-    {
-        name: 'contain will-change translate',
-        blockStyle: { willChange: 'translate' },
-    },
-    { name: 'contain will-change scale', blockStyle: { willChange: 'scale' } },
-    {
-        name: 'contain will-change rotate',
-        blockStyle: { willChange: 'rotate' },
-    },
-    {
-        name: 'contain will-change filter',
-        blockStyle: { willChange: 'filter' },
-    },
-    {
-        name: 'contain will-change perspective',
-        blockStyle: { willChange: 'perspective' },
-    },
-]
-
 const geometryCases: GeometryCase[] = [
-    ...triggerCases,
-    {
-        name: 'non-trigger static',
-        blockStyle: {
-            position: 'static',
-            transform: 'none',
-            translate: 'none',
-            scale: 'none',
-            rotate: 'none',
-            filter: 'none',
-            backdropFilter: 'none',
-            perspective: 'none',
-        },
-    },
-    {
-        name: 'non-trigger none',
-        blockStyle: {
-            position: '',
-            transform: 'none',
-            translate: 'none',
-            scale: 'none',
-            rotate: 'none',
-            filter: 'none',
-            backdropFilter: 'none',
-            perspective: 'none',
-        },
-    },
-    {
-        name: 'non-trigger empty',
-        blockStyle: {
-            position: '',
-            transform: '',
-            translate: '',
-            scale: '',
-            rotate: '',
-            filter: '',
-            backdropFilter: '',
-            perspective: '',
-        },
-    },
     {
         name: 'page coordinates with scroll',
         pageScroll: [17, 23],
@@ -130,15 +42,8 @@ const geometryCases: GeometryCase[] = [
         blockStyle: {},
     },
     {
-        name: 'zero-size containing block uses unit scale',
-        blockStyle: { position: 'relative', width: '0px', height: '0px' },
-        rowRect: [30, 10, 40, 20],
-        blockRect: [0, 0, 400, 200],
-    },
-    {
         name: 'border-box block size excludes padding from scale',
         blockStyle: {
-            position: 'relative',
             width: '200px',
             height: '100px',
             boxSizing: 'border-box',
@@ -159,7 +64,6 @@ const geometryCases: GeometryCase[] = [
     {
         name: 'content-box block size includes padding and border',
         blockStyle: {
-            position: 'relative',
             width: '160px',
             height: '70px',
             boxSizing: 'content-box',
@@ -334,194 +238,15 @@ const geometryCases: GeometryCase[] = [
         rowStyle: { width: '40px', height: '0px', scale: '0' },
         rowRect: [130, 80, 80, 40],
     },
-    {
-        name: 'null view page coordinates',
-        blockStyle: {},
-        rowRect: [30, 10, 40, 20],
-        viewNull: true,
-    },
-    {
-        name: 'missing containerType non-trigger',
-        blockStyle: {},
-        omitContainerType: true,
-    },
 ]
 
 type ExpectedStyle = Record<'left' | 'top' | 'width' | 'height', string>
 
 const baseExpected: Record<string, ExpectedStyle> = {
     // base 4d917f4
-    'contain position': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain transform': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain translate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain scale': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain rotate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain filter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain backdropFilter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain perspective': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain layout': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain paint': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain strict': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain content': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain container size': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain container inline-size': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change transform': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change translate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change scale': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change rotate': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change filter': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'contain will-change perspective': {
-        left: '30px',
-        top: '20px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger static': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger none': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'non-trigger empty': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
     'page coordinates with scroll': {
         left: '47px',
         top: '33px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'zero-size containing block uses unit scale': {
-        left: '30px',
-        top: '10px',
         width: '40px',
         height: '20px',
     },
@@ -564,8 +289,8 @@ const baseExpected: Record<string, ExpectedStyle> = {
     'rotate deg': { left: '55px', top: '15px', width: '40px', height: '40px' },
     // base 4d917f4
     'rotate grad': {
-        left: '55.00000000000001px',
-        top: '15.000000000000007px',
+        left: '55px',
+        top: '15px',
         width: '40px',
         height: '40px',
     },
@@ -734,45 +459,21 @@ const baseExpected: Record<string, ExpectedStyle> = {
         width: '40px',
         height: '20px',
     },
-    // base 4d917f4
-    'null view page coordinates': {
-        left: '30px',
-        top: '10px',
-        width: '40px',
-        height: '20px',
-    },
-    // base 4d917f4
-    'missing containerType non-trigger': {
-        left: '160px',
-        top: '90px',
-        width: '40px',
-        height: '20px',
-    },
 }
 
+/** An element, in where its containing block puts a box. */
 interface FakeNode {
-    label: string
-    parent: FakeNode | null
     style: PopStyle
     rect: PopRect
-    scrollLeft: number
-    scrollTop: number
-    view: PopView | null
+    frame: Affine
 }
 
 function fakeStyle(partial: Partial<PopStyle> = {}): PopStyle {
     return {
-        position: 'static',
         transform: 'none',
         translate: 'none',
         scale: 'none',
         rotate: 'none',
-        filter: 'none',
-        backdropFilter: 'none',
-        perspective: 'none',
-        contain: '',
-        containerType: '',
-        willChange: '',
         width: '0px',
         height: '0px',
         boxSizing: 'border-box',
@@ -798,139 +499,82 @@ function fakeRect(
     return { left, top, width, height }
 }
 
-function fakeNode(label: string, parent: FakeNode | null): FakeNode {
-    return {
-        label,
-        parent,
-        style: fakeStyle(),
-        rect: fakeRect(0, 0, 0, 0),
-        scrollLeft: 0,
-        scrollTop: 0,
-        view: null,
-    }
+const readers: PopReaders<FakeNode> = {
+    style: (node) => node.style,
+    rect: (node) => node.rect,
+    frame: (node) => node.frame,
 }
 
-function createReaders(
-    log?: string[],
-    sizesContain = true
-): PopReaders<FakeNode> {
-    return {
-        sizesContain: () => sizesContain,
-        zoom: () => 1,
-        parent: (node) => {
-            log?.push(`parent:${node.label}`)
-            return node.parent
-        },
-        style: (node) => {
-            log?.push(`style:${node.label}`)
-            return node.style
-        },
-        rect: (node) => {
-            log?.push(`rect:${node.label}`)
-            return node.rect
-        },
-        scrollLeft: (node) => {
-            log?.push(`scrollLeft:${node.label}`)
-            return node.scrollLeft
-        },
-        scrollTop: (node) => {
-            log?.push(`scrollTop:${node.label}`)
-            return node.scrollTop
-        },
-        view: (node) => {
-            log?.push(`view:${node.label}`)
-            return node.view
-        },
-    }
+/** The frame of a block that is scaled, and no more: what its rect says. */
+function scaledFrame(row: GeometryCase): Affine {
+    const [pageX, pageY] = row.pageScroll ?? [0, 0]
+    if (row.blockStyle && Object.keys(row.blockStyle).length === 0)
+        return [1, 0, 0, 1, -pageX, -pageY]
+    const style = { ...containingBlockBase, ...row.blockStyle }
+    const [left, top, width, height] = row.blockRect ?? [100, 50, 400, 200]
+    const of = (...names: (keyof PopStyle)[]) =>
+        names.reduce(
+            (sum, name) =>
+                sum + (Number.parseFloat((style as PopStyle)[name]) || 0),
+            0
+        )
+    const outside = style.boxSizing !== 'border-box'
+    const sx =
+        width /
+        (of('width') +
+            (outside
+                ? of(
+                      'paddingLeft',
+                      'paddingRight',
+                      'borderLeftWidth',
+                      'borderRightWidth'
+                  )
+                : 0))
+    const sy =
+        height /
+        (of('height') +
+            (outside
+                ? of(
+                      'paddingTop',
+                      'paddingBottom',
+                      'borderTopWidth',
+                      'borderBottomWidth'
+                  )
+                : 0))
+    return [
+        sx,
+        0,
+        0,
+        sy,
+        left + (of('borderLeftWidth') - (row.scrollLeft ?? 0)) * sx,
+        top + (of('borderTopWidth') - (row.scrollTop ?? 0)) * sy,
+    ]
 }
 
 function geometryGraph(row: GeometryCase): FakeNode {
-    const html = fakeNode('html', null)
-    const body = fakeNode('body', html)
-    const container = fakeNode('container', body)
-    const block = fakeNode('block', container)
-    const near = fakeNode('near', block)
-    const element = fakeNode('row', near)
-
-    block.style = fakeStyle({
-        ...containingBlockBase,
-        ...(row.blockStyle ?? { position: 'relative' }),
-    })
-    if (row.omitContainerType) delete block.style.containerType
-    element.style = fakeStyle({ ...rowBase, ...row.rowStyle })
-    element.rect = fakeRect(...(row.rowRect ?? ([160, 90, 80, 40] as const)))
-    block.rect = fakeRect(...(row.blockRect ?? ([100, 50, 400, 200] as const)))
-    block.scrollLeft = row.scrollLeft ?? 0
-    block.scrollTop = row.scrollTop ?? 0
-    const [scrollX, scrollY] = row.pageScroll ?? [0, 0]
-    element.view = row.viewNull ? null : { scrollX, scrollY }
-
-    return element
-}
-
-function expectedStyle(box: PopRect): ExpectedStyle {
     return {
-        left: `${box.left}px`,
-        top: `${box.top}px`,
-        width: `${box.width}px`,
-        height: `${box.height}px`,
+        style: fakeStyle({ ...rowBase, ...row.rowStyle }),
+        rect: fakeRect(...(row.rowRect ?? ([160, 90, 80, 40] as const))),
+        frame: scaledFrame(row),
     }
 }
 
-function readOrderGraph(containingBlock: boolean): FakeNode {
-    const html = fakeNode('html', null)
-    const body = fakeNode('body', html)
-    const container = fakeNode('container', body)
-    const block = fakeNode('block', container)
-    const far = fakeNode('far', block)
-    const near = fakeNode('near', far)
-    const element = fakeNode('row', near)
-
-    element.style = fakeStyle(rowBase)
-    element.rect = fakeRect(160, 90, 80, 40)
-    block.style = fakeStyle(
-        containingBlock
-            ? {
-                  ...containingBlockBase,
-                  position: 'relative',
-              }
-            : {}
-    )
-    block.rect = fakeRect(100, 50, 400, 200)
-    element.view = { scrollX: 0, scrollY: 0 }
-    return element
+/** To a millionth of a px: what is asked is where, not how it is summed. */
+function expectedStyle(box: PopRect): ExpectedStyle {
+    const px = (value: number) => `${Number(value.toFixed(6)) + 0}px`
+    return {
+        left: px(box.left),
+        top: px(box.top),
+        width: px(box.width),
+        height: px(box.height),
+    }
 }
 
 describe('pop geometry', () => {
     it.each(geometryCases)('$name', (row) => {
         const element = geometryGraph(row)
-        expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+        expect(expectedStyle(popBox(element, readers))).toEqual(
             baseExpected[row.name]
-        )
-    })
-
-    it.each<Partial<PopStyle>>([
-        { contentVisibility: 'auto' },
-        { transformStyle: 'preserve-3d' },
-        { willChange: 'position' },
-        { willChange: 'contain' },
-    ])('counts from a block of %j', (blockStyle) => {
-        const row = { name: '', blockStyle }
-        expect(popBox(geometryGraph(row), createReaders())).toEqual(
-            popBox(
-                geometryGraph({
-                    name: '',
-                    blockStyle: { position: 'relative' },
-                }),
-                createReaders()
-            )
-        )
-    })
-
-    it('passes a size container by, in a browser that does', () => {
-        const row = { name: '', blockStyle: { containerType: 'inline-size' } }
-        expect(popBox(geometryGraph(row), createReaders([], false))).toEqual(
-            popBox(geometryGraph({ name: '', blockStyle: {} }), createReaders())
         )
     })
 
@@ -950,88 +594,52 @@ describe('pop geometry', () => {
                 height,
             ] as const
         }
-        const row = {
-            name: '',
-            blockStyle: {
-                position: 'relative',
-                rotate: '30deg',
-                width: '200px',
-                height: '100px',
-                borderLeftWidth: '2px',
-                borderTopWidth: '2px',
-                paddingLeft: '0px',
-                paddingTop: '0px',
-                transformOrigin: '100px 50px',
+        const [left, top] = [2 - 100, 2 - 50]
+        const box = popBox(
+            {
+                style: fakeStyle({ width: '40px', height: '20px' }),
+                rect: fakeRect(
+                    ...drawn(40, 20, left + 30 + 20, top + 10 + 10)
+                ),
+                frame: [
+                    cos,
+                    sin,
+                    -sin,
+                    cos,
+                    150 + left * cos - top * sin,
+                    100 + left * sin + top * cos,
+                ],
             },
-            blockRect: drawn(200, 100, 0, 0),
-            rowStyle: { width: '40px', height: '20px' },
-            rowRect: drawn(40, 20, 2 + 30 + 20 - 100, 2 + 10 + 10 - 50),
-        }
-        const box = popBox(geometryGraph(row), createReaders())
+            readers
+        )
         expect(box.left).toBeCloseTo(30, 9)
         expect(box.top).toBeCloseTo(10, 9)
         expect([box.width, box.height]).toEqual([40, 20])
     })
 
-    it.each([
-        [
-            'with containing block',
-            true,
-            // base 4d917f4 style/rect order, with the injected reads made explicit
-            [
-                'rect:row',
-                'parent:row',
-                'style:near',
-                'parent:near',
-                'style:far',
-                'parent:far',
-                'style:block',
-                'rect:block',
-                'scrollLeft:block',
-                'scrollTop:block',
-                'style:row',
-            ],
-        ],
-        [
-            'without containing block',
-            false,
-            // base 4d917f4 style/rect order, with the injected reads made explicit
-            [
-                'rect:row',
-                'parent:row',
-                'style:near',
-                'parent:near',
-                'style:far',
-                'parent:far',
-                'style:block',
-                'parent:block',
-                'style:container',
-                'parent:container',
-                'style:body',
-                'parent:body',
-                'style:html',
-                'parent:html',
-                'view:row',
-                'style:row',
-            ],
-        ],
-    ] as const)('reader order %s', (_name, containing, expected) => {
-        const log: string[] = []
-        const element = readOrderGraph(containing)
-        popBox(element, createReaders(log))
-        expect(log).toEqual(expected)
+    it('has a place where nothing is drawn: in a block of scale 0', () => {
+        const box = popBox(
+            {
+                style: fakeStyle({ width: '40px', height: '20px' }),
+                rect: fakeRect(10, 20, 0, 0),
+                frame: [0, 0, 0, 0, 10, 20],
+            },
+            readers
+        )
+        expect(Object.values(box).every(Number.isFinite)).toBe(true)
+        expect([box.width, box.height]).toEqual([40, 20])
     })
 })
 
 it('handles a containing block scaled 2x horizontally and 1x vertically', () => {
     const element = geometryGraph({
         name: 'handles a containing block scaled 2x horizontally and 1x vertically',
-        blockStyle: { position: 'relative' },
+        blockStyle: containingBlockBase,
         blockRect: [100, 50, 400, 100],
         rowStyle: { width: '0px', height: '0px' },
         rowRect: [160, 90, 80, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '30px', top: '40px', width: '40px', height: '40px' }
     )
@@ -1040,12 +648,12 @@ it('handles a containing block scaled 2x horizontally and 1x vertically', () => 
 it('handles a containing block scaled 1x horizontally and 2x vertically', () => {
     const element = geometryGraph({
         name: 'handles a containing block scaled 1x horizontally and 2x vertically',
-        blockStyle: { position: 'relative' },
+        blockStyle: containingBlockBase,
         blockRect: [100, 50, 200, 200],
         rowStyle: { width: '0px', height: '0px' },
         rowRect: [160, 90, 80, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '60px', top: '20px', width: '80px', height: '20px' }
     )
@@ -1058,7 +666,7 @@ it('unscales zero CSS size with non-uniform own scale 2 3', () => {
         rowStyle: { width: '0px', height: '0px', scale: '2 3' },
         rowRect: [130, 80, 80, 60],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '130px', top: '80px', width: '40px', height: '20px' }
     )
@@ -1071,7 +679,7 @@ it('unscales zero CSS width through a negative own scale', () => {
         rowStyle: { width: '0px', height: '20px', scale: '-2' },
         rowRect: [130, 80, 80, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '210px', top: '120px', width: '40px', height: '20px' }
     )
@@ -1088,7 +696,7 @@ it('unscales zero CSS width through a negative transform matrix', () => {
         },
         rowRect: [130, 80, 40, 20],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '40px', height: '20px' }
     )
@@ -1101,7 +709,7 @@ it('lifts a 90deg rotation with explicit CSS size', () => {
         rowStyle: { width: '40px', height: '20px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '150px', top: '80px', width: '40px', height: '20px' }
     )
@@ -1114,7 +722,7 @@ it('lifts a 90deg rotation with zero CSS width and height', () => {
         rowStyle: { width: '0px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '20px', height: '40px' }
     )
@@ -1127,7 +735,7 @@ it('lifts a 90deg rotation with zero CSS height', () => {
         rowStyle: { width: '40px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '40px', height: '40px' }
     )
@@ -1145,7 +753,7 @@ it('keeps the unique minimum corner of a 90deg rotated authored matrix', () => {
         },
         rowRect: [130, 80, 40, 40],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '130px', top: '120px', width: '40px', height: '20px' }
     )
@@ -1163,7 +771,7 @@ it('keeps the off-diagonal zero-height fallback after a 90deg rotation', () => {
         },
         rowRect: [130, 80, 80, 80],
     })
-    expect(expectedStyle(popBox(element, createReaders()))).toEqual(
+    expect(expectedStyle(popBox(element, readers))).toEqual(
         // base 4d917f4
         { left: '250px', top: '80px', width: '40px', height: '80px' }
     )

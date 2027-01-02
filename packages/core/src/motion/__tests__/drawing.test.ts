@@ -27,7 +27,7 @@ describe('drawing', () => {
             )
         m.bind(
             e,
-            ani.style<{ c: string; y: number; b: number }>({
+            ani.style({
                 color: ani.css`${'c'}`,
                 borderColor: ani.css`${'c'}`,
                 boxShadow: ani.css`${'c'} 0px ${'y'}px ${'b'}px`,
@@ -68,7 +68,7 @@ describe('drawing', () => {
             m = ani.value({ width: 300, b: 10 }, { clock: b.clock })
         m.bind(
             plain,
-            ani.style<{ width: number; b: number }>({
+            ani.style({
                 width: ani.css`${'width'}px`,
                 filter: ani.css`blur(${'b'}px)`,
                 opacity: ani.css`${'width'}%`,
@@ -76,7 +76,7 @@ describe('drawing', () => {
         )
         m.bind(
             text,
-            ani.style<{ width: number; b: number }>({
+            ani.style({
                 // the sum is what CSS has to take, and not its parts
                 width: ani.css`calc(400px - ${'b'}px)`,
                 translate: ani.css`-${'b'}px 0`,
