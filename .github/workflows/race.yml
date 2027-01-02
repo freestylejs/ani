@@ -1,0 +1,25 @@
+name: Typecheck race
+
+on:
+  push:
+    branches: ['rehearsal/**']
+    paths: ['.github/workflows/race.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: How often next typegen leaves the generated source empty
+        working-directory: packages/web
+        run: |
+          n=0; for i in $(seq 40); do pnpm exec fumadocs-mdx >/dev/null; pnpm exec next typegen >/dev/null 2>&1; [ "$(tail -n 1 .source/index.ts | grep -c '^export')" = 1 ] || n=$((n+1)); done; echo "BEFORE broken $n of 40"
+          n=0; for i in $(seq 40); do pnpm exec next typegen >/dev/null 2>&1; pnpm exec fumadocs-mdx >/dev/null; [ "$(tail -n 1 .source/index.ts | grep -c '^export')" = 1 ] || n=$((n+1)); done; echo "AFTER broken $n of 40"
