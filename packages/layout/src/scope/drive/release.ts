@@ -31,7 +31,7 @@ interface ReleasePorts {
         | 'readLayoutOffset'
         | 'heldRectSupported'
         | 'adoptPresented'
-        | 'heldCameraShift'
+        | 'readCamera'
     >
     readonly capture: { readonly current: object | null }
     readonly runs: Pick<
@@ -77,7 +77,6 @@ export class DriveRelease {
         // current A and a final support check (outside a frame, so no write
         // precedes it)
         let presented: Box | null = null
-        const was = { fx: g.fx, fy: g.fy }
         if (p.element.isConnected) {
             const rect = viewRect(p.element)
             this.#ports.stats.rects += 1
@@ -111,11 +110,11 @@ export class DriveRelease {
                 Math.abs(rect.w - g.a.w),
                 Math.abs(rect.h - g.a.h)
             )
-            if (
+            const adopts =
                 sizeMoved ||
                 layoutMoved ||
                 (!hold.size.track && layoutDelta > 0.01)
-            ) {
+            if (adopts) {
                 const measured = heldReads.heldRectSupported(p, rect)
                 if (measured === null) {
                     dropHold(hold, 'unsupported')
@@ -133,22 +132,11 @@ export class DriveRelease {
                     return
                 }
                 // H13-02R: release/landing target from the take read
-                g = heldReads.adoptPresented(p, hold, rect, measured)
-            }
-            if (last) {
-                // camera motion since the last write
-                const shift = heldReads.heldCameraShift(
-                    p,
-                    rect,
-                    last,
+                g = heldReads.adoptPresented(p, hold, rect, measured, rebase, [
                     dx,
                     dy,
-                    was,
-                    g
-                )
-                hold.shiftX = rebase ? 0 : shift.x
-                hold.shiftY = rebase ? 0 : shift.y
-            }
+                ])
+            } else heldReads.readCamera(p, hold, rect, rebase, dx, dy, g, g)
         }
         hold.state = reason
         const reduced = config.reducedMode
@@ -158,16 +146,18 @@ export class DriveRelease {
         // continuation starts in step with it.
         const origin: TimeOrigin = hold.painted ? null : config.clock.now()
         // H18-E, §4.5: the release starts at the presented origin of the last
-        // painted frame, moved by the camera since, not at the last finger
-        // target H and not at a pose written since without a frame (a flush,
-        // a resize in place in this task): neither was ever on screen. `H` is
-        // only the fallback when the element could not be read.
+        // painted frame, not at the last finger target H and not at a pose
+        // written since without a frame (a flush, a resize in place in this
+        // task): neither was ever on screen. Its box and A are in the view
+        // space the frame was planned in, so the camera since carries the
+        // whole landing and enters none of its boxes. `H` is a point of the
+        // screen, and only the fallback when the element could not be read.
         const painted = presented ? hold.paintedBox : null
         const originX = painted
-            ? painted.x + g.fx * painted.w + hold.shiftX
+            ? painted.x + g.fx * painted.w
             : hold.hx - hold.shiftX
         const originY = painted
-            ? painted.y + g.fy * painted.h + hold.shiftY
+            ? painted.y + g.fy * painted.h
             : hold.hy - hold.shiftY
         /** Lands at A with no motion; the size snaps too. */
         const land = () => {

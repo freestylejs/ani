@@ -166,25 +166,37 @@ function fixture() {
             }
         ),
         adoptPresented: vi.fn(
-            (_p: Participant, _h: DriveHold, _rect: Box, _m: Measured) => {
-                events.push('adopt')
-                expect(hold.state).toBe('held')
-                return p.geometry!
-            }
-        ),
-        heldCameraShift: vi.fn(
             (
                 _p: Participant,
+                h: DriveHold,
+                rect: Box,
+                _m: Measured,
+                rebase: boolean,
+                [dx, dy]: readonly [number, number]
+            ): Geometry => {
+                events.push('adopt')
+                expect(hold.state).toBe('held')
+                const g = p.geometry!
+                heldReads.readCamera(p, h, rect, rebase, dx, dy, g, g)
+                return g
+            }
+        ),
+        readCamera: vi.fn(
+            (
+                _p: Participant,
+                h: DriveHold,
                 _rect: Box,
-                _last: Box,
+                rebase: boolean,
                 _dx: number,
                 _dy: number,
                 _was: { readonly fx: number; readonly fy: number },
                 _g: { readonly fx: number; readonly fy: number }
-            ) => {
+            ): void => {
+                if (rebase || h.lastDrawn === null) return
                 events.push('shift')
                 expect(hold.state).toBe('held')
-                return state.shift
+                h.shiftX = state.shift.x
+                h.shiftY = state.shift.y
             }
         ),
     }
@@ -381,7 +393,7 @@ describe('DriveRelease (§5.10)', () => {
         expect(f.hold.releaseTrack!.b).toEqual([295, 407, 80, 40])
     })
 
-    it('reads the rect once, skips unchanged offsets and support, then uses the last painted origin plus the camera shift', () => {
+    it('reads the rect once, skips unchanged offsets and support, then uses the last painted origin in the view space of its frame', () => {
         const f = fixture()
         f.hold.paintedBox = { x: -20, y: 3, w: 60, h: 30 }
         f.release.release(f.hold, velocity, 'released')
@@ -393,13 +405,14 @@ describe('DriveRelease (§5.10)', () => {
             'motion',
             'start',
         ])
-        expect(f.heldReads.heldCameraShift).toHaveBeenCalledExactlyOnceWith(
+        expect(f.heldReads.readCamera).toHaveBeenCalledExactlyOnceWith(
             f.p,
+            f.hold,
             drawn,
-            drawn,
+            false,
             0,
             0,
-            { fx: 0.25, fy: 0.75 },
+            f.p.geometry,
             f.p.geometry
         )
         expect(f.stats.rects).toBe(1)
@@ -414,7 +427,7 @@ describe('DriveRelease (§5.10)', () => {
             shiftY: -7,
         })
         const track = f.hold.releaseTrack!
-        expect(track.b).toEqual([0, 18.5, 80, 40])
+        expect(track.b).toEqual([-5, 25.5, 80, 40])
         expect(track.a).toEqual([120, 80, 80, 40])
         expect(track.delay).toBe(0)
         const at = trackOrigin(track, 0)
@@ -433,18 +446,16 @@ describe('DriveRelease (§5.10)', () => {
         expect(f.hold.releaseTarget).toBe(a)
     })
 
-    it('adopts the measured layout before the camera read, using the original d and g snapshots and the live policy', () => {
+    it('adopts the measured layout and its camera in one call, using the original d snapshot and the live policy', () => {
         const f = fixture()
         const original = f.p.drive!
         original.track = trackTo()
         original.timeline = { done: false } as Drive['timeline']
         const replacement = drive()
-        const oldGeometry = f.p.geometry!
         const adopted = geometry({ x: 140, y: 75, w: 90, h: 60 }, 0.5, 0.2)
         f.state.rect = { x: 13, y: 25, w: 90, h: 60 }
         f.state.offsets = [14, 9]
         f.state.capture = {}
-        f.state.shift = { x: 8, y: -3 }
         f.hold.painted = false
         f.heldReads.readLayoutOffset.mockImplementation(() => {
             f.events.push('offset')
@@ -461,12 +472,10 @@ describe('DriveRelease (§5.10)', () => {
         f.heldReads.adoptPresented.mockImplementation(() => {
             f.events.push('adopt')
             f.hold.size.settleAt(90, 60)
-            return adopted
-        })
-        f.heldReads.heldCameraShift.mockImplementation(() => {
-            f.events.push('shift')
+            f.hold.shiftX = 8
+            f.hold.shiftY = -3
             f.state.reduced = 'clamp'
-            return f.state.shift
+            return adopted
         })
         f.release.release(f.hold, velocity, 'cancelled')
         expect(f.events).toEqual([
@@ -475,7 +484,6 @@ describe('DriveRelease (§5.10)', () => {
             'capture',
             'support',
             'adopt',
-            'shift',
             'reduced',
             'now',
             'motion',
@@ -489,19 +497,13 @@ describe('DriveRelease (§5.10)', () => {
             f.p,
             f.hold,
             f.state.rect,
-            measured
+            measured,
+            false,
+            [10, 3]
         )
-        expect(f.heldReads.heldCameraShift).toHaveBeenCalledExactlyOnceWith(
-            f.p,
-            f.state.rect,
-            drawn,
-            10,
-            3,
-            { fx: oldGeometry.fx, fy: oldGeometry.fy },
-            adopted
-        )
+        expect(f.heldReads.readCamera).not.toHaveBeenCalled()
         expect(f.config.motionOf).toHaveBeenCalledExactlyOnceWith(f.p, 'clamp')
-        expect(f.hold.releaseTrack!.b).toEqual([58, 25, 90, 60])
+        expect(f.hold.releaseTrack!.b).toEqual([50, 28, 90, 60])
         expect(f.hold).toMatchObject({
             state: 'cancelled',
             releaseOrigin: 42,
@@ -592,13 +594,14 @@ describe('DriveRelease (§5.10)', () => {
             'motion',
             'start',
         ])
-        expect(f.heldReads.heldCameraShift).toHaveBeenCalledExactlyOnceWith(
+        expect(f.heldReads.readCamera).toHaveBeenCalledExactlyOnceWith(
             f.p,
+            f.hold,
             f.state.rect,
-            drawn,
+            false,
             0,
             3,
-            { fx: 0.25, fy: 0.75 },
+            f.p.geometry,
             f.p.geometry
         )
         expect(f.hold.layoutTop).toBe(9)
@@ -677,7 +680,7 @@ describe('DriveRelease (§5.10)', () => {
                 'motion',
                 'start',
             ])
-            expect(f.hold.releaseTrack!.b).toEqual([35, 43, 80, 40])
+            expect(f.hold.releaseTrack!.b).toEqual([30, 50, 80, 40])
         }
     })
 
@@ -705,17 +708,18 @@ describe('DriveRelease (§5.10)', () => {
             return new DOMRect(drawn.x, drawn.y, drawn.w, drawn.h)
         })
         f.release.release(f.hold, velocity, 'released')
-        expect(f.heldReads.heldCameraShift).toHaveBeenCalledExactlyOnceWith(
+        expect(f.heldReads.readCamera).toHaveBeenCalledExactlyOnceWith(
             f.p,
+            f.hold,
             drawn,
-            drawn,
+            false,
             0,
             0,
-            { fx: 0.25, fy: 0.75 },
+            initial,
             initial
         )
         expect(f.hold.releaseTarget).toBe(initial.a)
-        expect(f.hold.releaseTrack!.b).toEqual([35, 43, 80, 40])
+        expect(f.hold.releaseTrack!.b).toEqual([30, 50, 80, 40])
     })
 
     it('jumps under the live reduced policy and settles the size, without planning or starting a frame', async () => {
@@ -848,7 +852,7 @@ describe('DriveRelease (§5.10)', () => {
             kind: 'timing',
             duration: 1.5,
         })
-        expect(f.hold.releaseTrack!.b).toEqual([35, 43, 65, 30])
+        expect(f.hold.releaseTrack!.b).toEqual([30, 50, 65, 30])
         expect(f.hold.releaseTrack!.delay).toBe(0)
         expect(f.hold.releaseOrigin).toBe(42)
         expect(f.hold.releaseTrack).not.toBe(f.hold.size.track)

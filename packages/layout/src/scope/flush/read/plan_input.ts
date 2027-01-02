@@ -220,6 +220,7 @@ export class PlanInput {
             node.path = moving
                 ? ((skipsKeeps ? null : reexpress[i]?.path) ?? 'retarget')
                 : null
+            node.astray = !skipsKeeps && reexpress[i]?.astray === true
             node.mode = options.layout ?? true
             node.anchor = options.layoutAnchor ?? null
             node.motion = config.motionOf(p, reduced)

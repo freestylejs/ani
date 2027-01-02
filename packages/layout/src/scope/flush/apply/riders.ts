@@ -109,10 +109,19 @@ function updateRidersOf(
         // equal, so keep the residual's remaining time; the new h still
         // carries the child with the parent's t = 0 write. A held node whose
         // own origin at A moved (a commit resized it about its centre)
-        // measures h from elsewhere: the residual re-plans from what is drawn
+        // measures h from elsewhere: the residual re-plans from what is drawn.
+        // So does one whose box was resized in place since it was planned: its
+        // size channels end at the old size
+        const resized =
+            d.track !== null &&
+            Math.max(
+                Math.abs(d.track.a[2] - g.a.w),
+                Math.abs(d.track.a[3] - g.a.h)
+            ) >= config.threshold
         if (
             running &&
             !shifted &&
+            !resized &&
             !jump &&
             !optionsChanged &&
             (presented === null ||

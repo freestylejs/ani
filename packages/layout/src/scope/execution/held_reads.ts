@@ -38,6 +38,9 @@ type HeldFrame = Pick<
     'nodes' | 'holding' | 'replace' | 'solveNodes' | 'engineState'
 >
 type HeldParticipants = Pick<Participants, 'closed' | 'document'>
+type OriginFractions = Pick<Geometry, 'fx' | 'fy'>
+
+const CENTRED: OriginFractions = { fx: 0.5, fy: 0.5 }
 
 /** Reads held geometry and adopts it in the live frame without writing the DOM. */
 export class HeldReads {
@@ -118,15 +121,28 @@ export class HeldReads {
      * presented size are taken from that one read, through the geometry the
      * flush uses, so a release lands at the re-laid-out box. Every held read
      * that adopts a layout (a re-layout move, a resize in place, the read
-     * before a release) goes through here.
+     * before a release) goes through here. The rect is this instant's; A is
+     * kept in the view space the frame was planned in, as every other box of
+     * it is, so the camera since (`shift`, which this read sets) is taken out.
      */
     adoptPresented(
         p: Participant,
         hold: DriveHold,
         rect: Box,
-        measured: Measured
+        measured: Measured,
+        rebase: boolean,
+        [dx, dy]: readonly [number, number]
     ): Geometry {
-        const g = this.#heldTakeGeometry(p, rect, measured)
+        const was = p.geometry ?? CENTRED
+        let g = this.#heldTakeGeometry(p, rect, measured)
+        this.readCamera(p, hold, rect, rebase, dx, dy, was, g)
+        const { shiftX, shiftY } = hold
+        if (shiftX !== 0 || shiftY !== 0)
+            g = this.#heldTakeGeometry(
+                p,
+                { ...rect, x: rect.x - shiftX, y: rect.y - shiftY },
+                measured
+            )
         this.adoptHeldGeometry(p, g)
         // §5.10: the presented layout box is the rect with the written pose
         // divided out (g.a), not the rect, which still shows the new layout
@@ -151,7 +167,29 @@ export class HeldReads {
     }
 
     /**
-     * Camera motion since the last write, from one held read (§5.10). The
+     * Sets a hold's `shift` from one read of its rect. After a key restore
+     * the rect says nothing of the camera: the last shift stands.
+     */
+    readCamera(
+        p: Participant,
+        hold: DriveHold,
+        rect: Box,
+        rebase: boolean,
+        dx: number,
+        dy: number,
+        was: OriginFractions,
+        now: OriginFractions
+    ): void {
+        const last = hold.lastDrawn
+        if (rebase || last === null) return
+        const shift = this.heldCameraShift(p, rect, last, dx, dy, was, now)
+        hold.shiftX = shift.x
+        hold.shiftY = shift.y
+    }
+
+    /**
+     * Camera motion since the frame was planned, from one held read (§5.10):
+     * `last` is the box the last write drew, in that frame's view space. The
      * rect's origin point moved by the camera and by the element's own
      * re-layout as drawn through the pose it was written with. The drawn
      * origin is fixed under any scale about it, so the re-layout moves it by
@@ -166,8 +204,8 @@ export class HeldReads {
         last: Box,
         dx: number,
         dy: number,
-        was: { readonly fx: number; readonly fy: number },
-        now: { readonly fx: number; readonly fy: number }
+        was: OriginFractions,
+        now: OriginFractions
     ): { x: number; y: number } {
         const d = p.drive
         const pose = writtenPose(d)
@@ -229,17 +267,23 @@ export class HeldReads {
             hold.shiftY = 0
             return
         }
-        const was = p.geometry ?? { fx: 0.5, fy: 0.5 }
-        /** Takes in the element's re-layout; returns its offset's move, or `null` when unsupported. */
-        const adopt = (offset?: [number, number]) => {
+        /** Takes in the element's re-layout and the camera; `false` when unsupported. */
+        const adopt = (offset?: [number, number]): boolean => {
             const measured = this.heldRectSupported(p, rect)
-            if (measured === null) return null
+            if (measured === null) return false
             // H13-02R: A too, not only the presented size: a release must
             // land at the re-laid-out box and restore it
-            this.adoptPresented(p, hold, rect, measured)
-            return rebaseLayout(hold, offset ?? this.readLayoutOffset(element))
+            this.adoptPresented(
+                p,
+                hold,
+                rect,
+                measured,
+                rebase,
+                rebaseLayout(hold, offset ?? this.readLayoutOffset(element))
+            )
+            return true
         }
-        let moved: [number, number] | null = null
+        let adopted = false
         // H18-C: a pending `move` changes H, not the presented rect, so
         // the presented screen delta is the only thing that can have
         // changed. A layout offset is read only when the screen moved: a
@@ -252,15 +296,15 @@ export class HeldReads {
         ) {
             const offset = this.readLayoutOffset(element)
             if (offset[0] !== hold.layoutLeft || offset[1] !== hold.layoutTop)
-                moved = adopt(offset)
+                adopted = adopt(offset)
         }
-        if (moved === null && !hold.size.near(rect.w, rect.h)) {
-            moved = adopt()
-            if (moved === null) {
+        if (!adopted && !hold.size.near(rect.w, rect.h)) {
+            adopted = adopt()
+            if (!adopted) {
                 dropHold(hold, 'unsupported')
                 return
             }
-        } else if (moved === null && !hold.size.track) {
+        } else if (!adopted && !hold.size.track) {
             // one hold size tolerance: a sub-threshold presented size is
             // snapped into the state (A stays the target, so a size
             // frozen at the take keeps its continuation for the release)
@@ -272,15 +316,13 @@ export class HeldReads {
                 Math.abs(rect.w - last.w) > 0.01 ||
                 Math.abs(rect.h - last.h) > 0.01
             )
-                moved = adopt()
+                adopted = adopt()
         }
         // only the camera shift is removed from H: the drawn origin stays at
         // H through a re-layout
-        const [dx, dy] = moved ?? [0, 0]
-        const now = p.geometry ?? was
-        const shift = this.heldCameraShift(p, rect, last, dx, dy, was, now)
-        hold.shiftX = rebase ? 0 : shift.x
-        hold.shiftY = rebase ? 0 : shift.y
+        if (adopted) return
+        const g = p.geometry ?? CENTRED
+        this.readCamera(p, hold, rect, rebase, 0, 0, g, g)
     }
 
     /**

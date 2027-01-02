@@ -305,6 +305,7 @@ describe('PlanInput', () => {
             presented: null,
             parentPresented: null,
             path: null,
+            astray: false,
             mode: true,
             anchor: null,
             motion,
@@ -423,7 +424,13 @@ describe('PlanInput', () => {
         f.view.geometry[1] = geometry(a)
         f.view.beforeRects[1] = before
         f.view.planned[1] = { own, parent, presented, parentPresented }
-        f.view.reexpress[1] = { dx: 4, dy: 5, exact: true, path: 'translate' }
+        f.view.reexpress[1] = {
+            dx: 4,
+            dy: 5,
+            exact: true,
+            path: 'translate',
+            astray: true,
+        }
         f.view.velocity.set(p, rate)
         f.view.focusChain.add(p.element)
         f.view.lateRegisteredNow[1] = true
@@ -453,6 +460,7 @@ describe('PlanInput', () => {
                 presented,
                 parentPresented,
                 path: 'translate',
+                astray: true,
                 mode: 'position',
                 anchor,
                 motion,
@@ -520,6 +528,7 @@ describe('PlanInput', () => {
                 presented: null,
                 parentPresented: null,
                 path: null,
+                astray: false,
                 mode: true,
                 anchor: null,
                 motion: nextMotion,

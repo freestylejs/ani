@@ -294,18 +294,20 @@ describe('scope/held_reads', () => {
         expect(f.model.log).toEqual([])
     })
 
-    it('takes a screen-only shift with two counted offsets and suppresses only the key-restored frame', () => {
+    it('takes a screen-only shift with two counted offsets; a key-restored frame leaves the last one standing', () => {
         const f = fixture()
         const p = f.add()
         const h = f.addHold(p)
         const last = h.lastDrawn
         f.place(p, { ...box, x: 17, y: 16 }, [box.x, box.y])
         h.keyRebase = true
+        const standing = [h.shiftX, h.shiftY]
         f.reads.readHolds()
-        expect([h.shiftX, h.shiftY]).toEqual([0, 0])
+        expect([h.shiftX, h.shiftY]).toEqual(standing)
         expect(h.keyRebase).toBe(false)
         f.reads.readHolds()
         expect([h.shiftX, h.shiftY]).toEqual([7, -4])
+        expect(standing).not.toEqual([7, -4])
         expect(h.lastDrawn).toBe(last)
         expect(f.stats).toEqual({
             rects: 2,
@@ -334,7 +336,9 @@ describe('scope/held_reads', () => {
         const next = { x: 45, y: 32, w: 120, h: 60 }
         f.place(p, next, [40, 35])
         f.reads.readHolds()
-        expect(p.geometry!.a).toEqual(next)
+        // A joins the view space of the frame it is replaced in: the camera's
+        // (5, -3) since is not in it
+        expect(p.geometry!.a).toEqual({ ...next, x: 40, y: 35 })
         expect(h.size).toMatchObject({
             w: 120,
             h: 60,
@@ -535,10 +539,16 @@ describe('scope/held_reads', () => {
         ])
         const parentFull: Map2 = { x: { k: 2, b: 30 }, y: { k: 2, b: 40 } }
         const rect = mapBox(parentFull, { x: -40, y: -5, w: 200, h: 100 })
-        const g = f.reads.adoptPresented(p, h, rect, {
-            ...measured,
-            scale: [2, 2],
-        })
+        h.shiftX = 0
+        h.shiftY = 0
+        const g = f.reads.adoptPresented(
+            p,
+            h,
+            rect,
+            { ...measured, scale: [2, 2] },
+            true,
+            [0, 0]
+        )
         expect(g.a).toEqual(box)
         expect(h.size.track).toBe(track)
         expect(h.size.targetW).toBe(100)
@@ -587,7 +597,16 @@ describe('scope/held_reads', () => {
             ]
         })
         const full: Map2 = { x: { k: 2, b: 30 }, y: { k: 2, b: 40 } }
-        const g = f.reads.adoptPresented(p, h, mapBox(full, box), measured)
+        h.shiftX = 0
+        h.shiftY = 0
+        const g = f.reads.adoptPresented(
+            p,
+            h,
+            mapBox(full, box),
+            measured,
+            true,
+            [0, 0]
+        )
         expect(g.a).toEqual(box)
         expect(f.frame.nodes[0]!.geometry).toBe(g)
         expect(f.frame.nodes[1]).toBe(parentNode)

@@ -49,6 +49,7 @@ export interface FlushReadState {
         dy: number
         exact: boolean
         path: KeepPath | null
+        astray?: true
     } | null)[]
     readonly unowned: readonly (string | null)[]
     readonly nodes: (PlanNode | null)[]

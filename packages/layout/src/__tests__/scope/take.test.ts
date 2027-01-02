@@ -1047,7 +1047,7 @@ describe('DriveTake (§5.10)', () => {
         parent.element.append(f.p.element)
         parent.geometry = geometry()
         const { p } = f
-        p.geometry = geometry(b)
+        p.geometry = geometry({ ...a, x: 10, y: 20 })
         const d = drive()
         p.drive = d
         d.written.set('translate', '30px -10px')
@@ -1071,7 +1071,14 @@ describe('DriveTake (§5.10)', () => {
         f.state.engine.rates.set(p, rate)
         const handle = f.take.take(p.element)
         const h = p.hold!
-        expect(p.geometry?.a).toEqual(a)
+        // what is read now joins the view space the frame was planned in
+        const last = baseline === 'analytic' ? analytic : presented
+        const camera = { x: presented.x - last.x, y: presented.y - last.y }
+        expect(p.geometry?.a).toEqual({
+            ...a,
+            x: a.x - camera.x,
+            y: a.y - camera.y,
+        })
         expect(f.heldReads.adoptHeldGeometry).toHaveBeenCalledExactlyOnceWith(
             p,
             p.geometry
@@ -1080,11 +1087,10 @@ describe('DriveTake (§5.10)', () => {
             p,
             parent,
         ])
-        const last = baseline === 'analytic' ? analytic : presented
         expect(h.lastDrawn).toEqual(last)
         expect(h.paintedBox).toEqual(last)
-        expect(h.shiftX).toBe(presented.x - last.x)
-        expect(h.shiftY).toBe(presented.y - last.y)
+        expect(h.shiftX).toBe(camera.x)
+        expect(h.shiftY).toBe(camera.y)
         expect(h.takeX).toBe(presented.x + 0.25 * presented.w)
         expect(h.takeY).toBe(presented.y + 0.75 * presented.h)
         expect(handle.velocity).toEqual({ x: 17, y: -5 })

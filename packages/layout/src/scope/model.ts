@@ -204,7 +204,13 @@ interface DriveHold {
     readonly takeY: number
     /** The drawn origin velocity at take (px/s), also `handle.velocity`. */
     readonly velocity: LayoutDriveVector
-    /** The last measured screen shift (scroll, sticky, toolbars) for the held read. */
+    /**
+     * How far the screen has shifted (scroll, sticky, toolbars) since the frame
+     * was planned, as the last held read measured it. Every box of the hold
+     * (A, `lastDrawn`, `paintedBox`, the release path) is in the view space the
+     * frame was planned in, as its other nodes' are; only `H` and the take
+     * point are where the screen is now.
+     */
     shiftX: number
     shiftY: number
     /** The last solved drawn box, view space (the frame the shift is measured against). */

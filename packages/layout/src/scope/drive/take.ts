@@ -46,7 +46,7 @@ import type {
     RetakeState,
     TrackTime,
 } from '../model'
-import { measureGeometry, measureNow } from '../read/geometry'
+import { measureGeometry, measureNow, NO_CAMERA } from '../read/geometry'
 import type { TreeReader } from '../read/tree'
 import {
     isLiveHold,
@@ -62,6 +62,7 @@ import { aimHeldSize } from './held_size_aim'
 import type { ResidualPlanner } from './residual'
 import { descendantsOf } from './residual'
 
+type Origin = Pick<Geometry, 'fx' | 'fy'>
 type TakeEngine = Pick<EngineState, 'poses' | 'rates'>
 
 interface TakePorts {
@@ -102,6 +103,22 @@ interface TakePorts {
 
 function refused(why: string): Error {
     return invalidOptions('type', DEV ? `take: ${why}` : '')
+}
+
+const sameSize = (a: Box, b: Box): boolean =>
+    Math.abs(a.w - b.w) <= HOLD_SIZE_TOL && Math.abs(a.h - b.h) <= HOLD_SIZE_TOL
+
+/** How far a box's origin point moved from `last` to `now`. */
+function originMotion(
+    last: Box,
+    was: Origin,
+    now: Box,
+    at: Origin
+): LayoutDriveVector {
+    return {
+        x: now.x + at.fx * now.w - (last.x + was.fx * last.w),
+        y: now.y + at.fy * now.h - (last.y + was.fy * last.h),
+    }
 }
 
 /** Owns the ordered transition from a presented element to a drive hold. */
@@ -227,14 +244,53 @@ export class DriveTake {
         // participant has none): its A and frame maps are exact without
         // adding a read to any frame
         const { parent } = p
-        const g = presentedGeometry(
-            p,
-            rect,
-            measured,
-            (parent && frame.nodes.some((node) => node.p === parent)
-                ? frameMaps.get(parent)
-                : parent?.geometry?.rest) ?? IDENTITY_MAP
-        )
+        const geometryAt = (box: Box) =>
+            presentedGeometry(
+                p,
+                box,
+                measured,
+                (parent && frame.nodes.some((node) => node.p === parent)
+                    ? frameMaps.get(parent)
+                    : parent?.geometry?.rest) ?? IDENTITY_MAP
+            )
+        let g = geometryAt(rect)
+        // the camera since the frame was planned (§5.10): its nodes' boxes and
+        // maps are all in that view space, so what the take reads now joins
+        // them there. It is how far the element's origin is from where the last
+        // solve drew it, unless a key restore since the last frame moved it or
+        // an ancestor, which is not camera motion (5.A R6).
+        const chain = chainOf(p)
+        const solved = frame.isKeyRestored([p, ...chain])
+            ? undefined
+            : drawnMap.get(p)
+        /** The author resized it since the last solve, without a capture. */
+        const resized = solved !== undefined && !sameSize(solved, rect)
+        let camera = NO_CAMERA
+        if (solved) {
+            const own = originMotion(solved, p.geometry ?? g, rect, g)
+            if (!resized) camera = own
+            // a re-layout of its own since then, with no capture, looks the
+            // same: an ancestor drawn by the frame tells the two apart
+            const root = chain.find((q) => drawnMap.has(q))
+            if (root && (resized || own.x !== 0 || own.y !== 0)) {
+                const seen = viewRect(root.element)
+                stats.rects += 1
+                const last = drawnMap.get(root)!
+                if (sameSize(last, seen))
+                    camera = originMotion(
+                        last,
+                        root.geometry!,
+                        seen,
+                        root.geometry!
+                    )
+            }
+        }
+        const planned = {
+            ...rect,
+            x: rect.x - camera.x,
+            y: rect.y - camera.y,
+        }
+        if (camera.x !== 0 || camera.y !== 0) g = geometryAt(planned)
 
         // Everything validated: now the old landing may be settled. Its
         // presented state is captured first so the new hold starts exactly
@@ -258,18 +314,6 @@ export class DriveTake {
         // geometry of the flush that planned it, and its landing would aim at
         // an A the release does not use (§5.10)
         heldReads.adoptHeldGeometry(p, g)
-        // the baseline the first held read measures camera motion against:
-        // the last solve's analytic drawn box, unless none is current (the
-        // node is not in the frame, a key restore since the last frame changed it
-        // or an ancestor, or the author resized it since without a capture;
-        // none of these is camera motion): then the take's own read (5.A R6)
-        const restored = frame.isKeyRestored([p, ...chainOf(p)])
-        const solved = drawnMap.get(p)
-        const resized =
-            solved !== undefined &&
-            (Math.abs(solved.w - rect.w) > HOLD_SIZE_TOL ||
-                Math.abs(solved.h - rect.h) > HOLD_SIZE_TOL)
-        const analytic = (restored || resized ? undefined : solved) ?? rect
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
@@ -295,10 +339,10 @@ export class DriveTake {
             takeX,
             takeY,
             velocity,
-            shiftX: retake ? 0 : rect.x - analytic.x,
-            shiftY: retake ? 0 : rect.y - analytic.y,
-            lastDrawn: { ...(retake ? rect : analytic) },
-            paintedBox: { ...(retake ? rect : analytic) },
+            shiftX: camera.x,
+            shiftY: camera.y,
+            lastDrawn: planned,
+            paintedBox: planned,
             layoutLeft: holdLayoutLeft,
             layoutTop: holdLayoutTop,
             size,
@@ -326,8 +370,8 @@ export class DriveTake {
         heldReads.ensureFrameFor(p)
         // descendants ride one common displacement from the take (§5.10)
         const h = {
-            x: takeX - (g.a.x + g.fx * g.a.w),
-            y: takeY - (g.a.y + g.fy * g.a.h),
+            x: takeX - camera.x - (g.a.x + g.fx * g.a.w),
+            y: takeY - camera.y - (g.a.y + g.fy * g.a.h),
         }
         const drawn = retake ? retake.drawn : drawnMap
         const rates = retake ? retake.rates : engine.rates
@@ -338,7 +382,7 @@ export class DriveTake {
                 ? ((retake && drawn.get(p)) ?? rect)
                 : (drawn.get(parent) ?? restSize(parent))
         for (const q of descendantsOf(element, participants)) {
-            const qg = measureGeometry(stats, q, frameMaps)
+            const qg = measureGeometry(stats, q, frameMaps, camera)
             if (!qg) continue
             if (!q.drive) startStatic(this.#ports.starter, config, q, qg)
             q.ride = hold

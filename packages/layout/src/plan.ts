@@ -107,6 +107,12 @@ export interface PlanNode {
     readonly parentPresented: Box | null
     /** The re-expression path of a running track (§5.7); `null` at rest. */
     readonly path: KeepPath | null
+    /**
+     * What is presented of it is not its own track's box carried to its A now
+     * (a scroll under a live ancestor scale, a pose timeline that outlived its
+     * parent's): the track cannot draw it on through another parent map.
+     */
+    readonly astray?: boolean
     readonly mode: LayoutMode
     readonly anchor: LayoutAnchor | null
     readonly motion: Motion
@@ -471,16 +477,24 @@ function targetMoved(node: PlanNode, parentAfter: Box | undefined): number {
  * matrices it was planned with: its new A equals its presented layout box
  * `L_k` (1), its size and offset targets are unchanged (2), and its options
  * are unchanged (3), each within `threshold`; and its re-expression is not a
- * retarget. Without a measurement of what was presented there is nothing to
- * retarget from, so the track is kept whatever moved (§4.4).
+ * retarget. One whose ancestor is re-planned goes on along its own track
+ * (H18-B), so that has to be what is presented. Without a measurement of what
+ * was presented there is nothing to retarget from, so the track is kept
+ * whatever moved (§4.4).
  */
 function keeps(
     node: PlanNode,
     parentAfter: Box | undefined,
-    threshold: number
+    threshold: number,
+    replannedAbove: boolean
 ): boolean {
     if (!node.measured || node.before === null) return true
-    if (node.optionsChanged || node.path === 'retarget' || !node.presented) {
+    if (
+        node.optionsChanged ||
+        node.path === 'retarget' ||
+        !node.presented ||
+        (replannedAbove && node.astray)
+    ) {
         return false
     }
     if (targetMoved(node, node.parentPlanned ?? parentAfter) >= threshold) {
@@ -786,6 +800,15 @@ export function plan(input: PlanInput): Plan {
         )
     }
 
+    /** An ancestor of node `i` is re-planned in this flush. */
+    function replannedAbove(i: number): boolean {
+        for (let p = nodes[i]!.parent; p >= 0; p = nodes[p]?.parent ?? -1) {
+            const { kind } = actions[p]!
+            if (kind === 'track' || kind === 'follow') return true
+        }
+        return false
+    }
+
     /** The action of node `i`; `rest` when it draws no movement of its own. */
     function decide(node: PlanNode, i: number, rest: Action): Action {
         // most nodes: at rest, on their own, and nothing is handed over
@@ -857,7 +880,7 @@ export function plan(input: PlanInput): Plan {
             node.moving &&
             node.track &&
             node.trackTarget &&
-            keeps(node, parentAfter, threshold)
+            keeps(node, parentAfter, threshold, replannedAbove(i))
         ) {
             own = KEEP
             // a kept track with no measured B cannot be shown to be outside
