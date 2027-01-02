@@ -2,13 +2,13 @@
 import { ani } from '@freestylejs/ani-core'
 import { createManualClock } from '@freestylejs/ani-core/testing'
 import { AnimatePresence, LayoutGroup, useLayout, usePresence } from '@freestylejs/ani-react/layout'
-import { createElement as h, useState } from 'react'
+import { createElement as h, startTransition, Suspense, use, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { P_SOLID: 60000, P_KEEP: 60000, P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
+export const caseTimeouts = { P_RENDER: 60000, P_DRIFT: 60000, P_RANDOM: 90000, P_SOLID: 60000, P_KEEP: 60000, P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
 const lines = (o) => `\n${Object.entries(o).map(([k, v]) => `  ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}`
 const sheetOf = (text, into = document.head) => { const s = document.createElement('style'); s.textContent = text; into.append(s); return s }
 function Row({ id, css, tag, kid, clock, cls }) {
@@ -297,4 +297,102 @@ export async function P_KEEP() {
     }
     hs.restore()
     say(lines(out))
+}
+
+/** A render in which one leaves and that never reaches the page, as it waits for data. */
+export async function P_RENDER() {
+    const hs = hush()
+    const out = {}
+    const never = new Promise(() => {})
+    function Wait() { use(never); return null }
+    for (const mode of ['sync', 'popLayout']) {
+        const host = make('position:absolute;left:0;top:0;width:300px')
+        const ids = Array.from({ length: 12 }, (_, i) => `k${i}`)
+        let go
+        function App() {
+            const [state, set] = useState({ ids, wait: false })
+            go = set
+            return h('div', { className: 'sc', style: { position: 'relative', height: 200, overflow: 'auto' } }, h(AnimatePresence, { mode, initial: false }, state.ids.map((id) => h(Row, { key: id, id, css: { height: 40 } }))), state.wait ? h(Wait) : null)
+        }
+        const root = createRoot(host)
+        flushSync(() => root.render(h(Suspense, { fallback: 'wait' }, h(App))))
+        const sc = host.querySelector('.sc')
+        sc.scrollTop = 9999
+        await raf(); await raf()
+        const was = sc.scrollTop
+        let events = 0; sc.addEventListener('scroll', () => events++)
+        startTransition(() => go({ ids: ids.filter((x) => x !== 'k11' && x !== 'k3'), wait: true }))
+        await sleep(200)
+        out[mode] = `rows ${host.querySelectorAll('.row').length} scroll ${was} -> ${sc.scrollTop} events ${events}`
+        root.unmount(); host.remove()
+    }
+    hs.restore()
+    say(lines(out))
+}
+
+/** Items that layout moves too: where one that leaves is drawn all the way of its exit. */
+export async function P_DRIFT() {
+    const hs = hush()
+    const out = {}
+    function Both({ id, clock, css }) {
+        const p = usePresence({ enter: ani.to({ opacity: 1 }, linear(0.6)), exit: ani.to({ opacity: 0 }, linear(0.6)) }, { clock })
+        const l = useLayout()
+        const [ref] = useState(() => (e) => { const c = p.ref(e), d = l(e); return () => { typeof c === 'function' ? c() : p.ref(null); typeof d === 'function' ? d() : l(null) } })
+        return h('div', { 'data-id': id, ref, style: { ...css, ...p.style } })
+    }
+    for (const [name, s] of Object.entries(SCENES)) for (const [how, first, next, who] of [['swap', ['a'], ['b'], 'a'], ['swapOf3', ['a', 'b', 'c'], ['a', 'd', 'c'], 'b'], ['one', ['a', 'b', 'c'], ['a', 'c'], 'b'], ['two', ['a', 'b', 'c'], ['a'], 'c']]) {
+        const host = make(s.host ?? 'position:absolute;left:0;top:0;width:400px;height:400px')
+        const mc = createManualClock()
+        let set
+        function App() { const [ids, go] = useState(first); set = go; return h(LayoutGroup, { clock: mc.clock, transition: linear(0.3) }, h('div', { style: s.card }, h(AnimatePresence, { mode: 'popLayout', initial: false }, ids.map((id) => h(Both, { key: id, id, clock: mc.clock, css: s.css ?? { width: 200, height: 100 } }))))) }
+        const root = createRoot(host)
+        flushSync(() => root.render(h(App)))
+        await raf(); await raf()
+        const e = host.querySelector(`[data-id=${who}]`), was = rect(e), seen = []
+        flushSync(() => set(next)); await null; await null; await null
+        for (let i = 0; i < 24; i++) { if (e.isConnected) seen.push(off(was, rect(e))); mc.frame(1000 / 60); await null }
+        out[`${name} ${how}`] = `start ${seen[0]} middle ${seen[9]} end ${seen.at(-1)}`
+        root.unmount(); host.remove()
+    }
+    hs.restore()
+    say(lines(out))
+}
+
+/** Random pages: cards of any kind in any place, scrolled or not, a random change; where each that leaves is drawn and what was scrolled. */
+export async function P_RANDOM() {
+    const { rng } = await import('./kit_j')
+    const hs = hush()
+    const bad = {}, n = {}, first = {}
+    const t0 = performance.now()
+    let runs = 0
+    for (let seed = 1; performance.now() - t0 < 40000 && seed < 3000; seed++) {
+        const r = rng(seed * 13 + 5)
+        const pick = (l) => l[Math.floor(r() * l.length)]
+        const outer = pick(['display:grid;place-items:center', 'display:flex;justify-content:center;align-items:flex-end', 'display:flex;flex-direction:column;justify-content:center', 'text-align:center', '', 'direction:rtl', 'display:flex;align-items:center', 'writing-mode:vertical-rl'])
+        const card = { ...pick([{}, { display: 'flex', flexDirection: 'column' }, { display: 'flex', gap: 5 }, { display: 'grid' }, { display: 'inline-block' }, { display: 'flex', flexDirection: 'column-reverse' }]), ...pick([{ position: 'relative' }, { position: 'relative', padding: 9 }, { position: 'absolute', right: 10, bottom: 12 }, { position: 'absolute', left: '50%', top: '50%', translate: '-50% -50%' }, {}, { transform: 'scale(0.8)' }, { position: 'relative', border: '3px solid', marginBottom: 20 }]), ...pick([{}, {}, { maxHeight: 130, overflow: 'auto' }, { maxWidth: 150, overflow: 'auto' }]) }
+        const ids = ['a', 'b', 'c', 'd', 'e'].slice(0, 1 + Math.floor(r() * 5))
+        const size = Object.fromEntries([...ids, 'x', 'y'].map((id) => [id, { width: 40 + Math.floor(r() * 80), height: 20 + Math.floor(r() * 50), flexShrink: 0 }]))
+        const same = r() < 0.5
+        let next = ids.filter(() => r() < 0.5)
+        const gone = ids.filter((x) => !next.includes(x))
+        const swap = r() < 0.6
+        if (swap) { next = ids.map((x) => x); gone.slice(0, 2).forEach((g, i) => { const t = ['x', 'y'][i]; if (same) size[t] = size[g]; next[next.indexOf(g)] = t }); next = next.filter((x) => !gone.includes(x)) }
+        if (gone.length === 0) continue
+        const p = page(ids, { host: `position:absolute;left:0;top:0;width:400px;height:300px;${outer}`, card, css: (id) => size[id] })
+        const end = r() < 0.6
+        if (end) { p.card.scrollTop = pick([9999, -9999, 30]); p.card.scrollLeft = pick([9999, -9999, 20]) }
+        const was = gone.map((id) => rect(p.row(id))), sc = [p.card.scrollTop, p.card.scrollLeft]
+        // where it would be by the page alone: the change without an exit
+        p.show(next); await null; await null; await null
+        runs++
+        const now = gone.map((id) => rect(p.row(id)))
+        const miss = Math.max(...was.map((w, i) => Math.max(Math.abs(w[0] - now[i][0]), Math.abs(w[1] - now[i][1]))))
+        const kind = `${swap && same && gone.length <= 2 ? 'swap of one size' : swap ? 'swap' : gone.length > 1 ? 'some leave' : 'one leaves'}`
+        n[kind] = (n[kind] ?? 0) + 1
+        if (miss > 0.6) { bad[kind] = (bad[kind] ?? 0) + 1; (first[kind] ??= []).push(`#${seed} ${r1(miss)}`) }
+        if (kind === 'swap of one size') { const now2 = [p.card.scrollTop, p.card.scrollLeft]; if (Math.max(Math.abs(now2[0] - sc[0]), Math.abs(now2[1] - sc[1])) > 1) { bad.scrolled = (bad.scrolled ?? 0) + 1; (first.scrolled ??= []).push(`#${seed} ${sc} -> ${now2}`) } }
+        p.end()
+    }
+    hs.restore()
+    say(`runs ${runs} of ${JSON.stringify(n)} off ${JSON.stringify(bad)} ${JSON.stringify(Object.fromEntries(Object.entries(first).map(([k, v]) => [k, v.slice(0, 5)])))}`)
 }

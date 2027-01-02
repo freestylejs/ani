@@ -1,2 +1,0 @@
-git checkout -q --detach 5922a336 && git clean -fdq -e node_modules tests .audit; git status --short | head -5; echo "OBS clean at $(git log -1 --format=%h)"
-for c in check test:spec test:reference test:source-link ts:typecheck build surface:check test:surface test:coverage test:react18 test:size test:bench test:bench-layout test:release test:browser-harness; do pnpm run $c > /tmp/o.txt 2>&1; r=$?; echo "OBS $c exit $r"; [ $r = 0 ] || tail -40 /tmp/o.txt | sed 's/^/OBS /'; grep -E "Tests  |Test Files|^# (pass|fail)" /tmp/o.txt | sed 's/^/OBS /'; done; exit 0
