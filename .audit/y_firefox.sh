@@ -1,2 +1,2 @@
 pnpm exec playwright install --with-deps firefox >/dev/null 2>&1
-for c in head fix2; do [ $c = fix2 ] && git apply .audit/fix2.diff; for k in judge14:M_TIME judge7:R_BARS judge14:M_KIDS judge17:E_RACE judge17:E_PAGE; do echo "OBS ===== $c $k"; pnpm test:browser --browser firefox --case $k 2>&1 | grep -v console.error; done; done; exit 0
+for c in new prev base; do [ $c = prev ] && git checkout -q 60c71ef7 -- packages; [ $c = base ] && git checkout -q da5f736b -- packages; for k in P_SWAP P_SCROLL P_3D P_BARS P_SIDE P_STYLE; do [ $c$k = baseP_STYLE ] && continue; [ $c$k = prevP_STYLE ] && continue; echo "OBS ===== $c $k"; pnpm test:browser --browser firefox --case judge19:$k 2>&1 | grep -v console.error; done; done; exit 0

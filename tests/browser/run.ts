@@ -76,6 +76,7 @@ const MODULES = [
     'judge16',
     'judge17',
     'judge18',
+    'judge19',
     'judge_fuzz',
     'motion_bindings',
     'final_gate',
