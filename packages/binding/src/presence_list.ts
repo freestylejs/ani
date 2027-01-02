@@ -136,7 +136,7 @@ export class PresenceList<T> {
                 devWarn(
                     'ANI_DEV_PRESENCE_NO_REGISTRANT',
                     DEV
-                        ? `Nothing in the child "${String(key)}" of an AnimatePresence calls usePresence, so there is no exit to wait for and it is removed at once. Call usePresence(motion) in the element that should exit.`
+                        ? `Nothing in the child "${String(key).split('\0', 1)[0]}" of an AnimatePresence calls usePresence, so there is no exit to wait for and it is removed at once. Call usePresence(motion) in the element that should exit.`
                         : '',
                     devKey(
                         registry,
