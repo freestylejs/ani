@@ -1,0 +1,153 @@
+--- a/packages/binding/src/presence_binding.ts
++++ b/packages/binding/src/presence_binding.ts
+@@ -37,6 +37,10 @@
+ const nameOf = ({ animationName, transitionProperty }: RuleAnimation) =>
+     animationName ?? transitionProperty
+ 
++/** One that follows a scroller is where that is: it has no time of its own to keep. */
++const scrolled = ({ timeline }: Animation): boolean =>
++    timeline !== null && 'source' in timeline
++
+ /** One of them as it was before a measure, which may end it. */
+ function snapshot(one: RuleAnimation) {
+     const { target, pseudoElement } = one.effect as KeyframeEffect
+@@ -85,7 +89,7 @@
+             (animationName ?? propertyName) !== nameOf(one)
+         )
+             return
+-        view.removeEventListener(event.type, stop, true)
++        from.removeEventListener(event.type, stop, true)
+         // the page itself ended one that runs no more
+         const runs = target
+             ?.getAnimations({ subtree: true })
+@@ -98,11 +102,14 @@
+         if (runs || !event.type.endsWith('cancel'))
+             event.stopImmediatePropagation()
+     }
+-    for (const type of types) view.addEventListener(type, stop, true)
++    // these events do not leave a shadow tree
++    const tree = target.getRootNode()
++    const from = tree === target.ownerDocument ? view : tree
++    for (const type of types) from.addEventListener(type, stop, true)
+     // they are sent as the next frame begins
+     view.requestAnimationFrame(() =>
+         view.requestAnimationFrame(() => {
+-            for (const type of types) view.removeEventListener(type, stop, true)
++            for (const type of types) from.removeEventListener(type, stop, true)
+         })
+     )
+ }
+@@ -126,7 +133,8 @@
+         const effect = one.effect as KeyframeEffect
+         let past = known.get(one)
+         // WebKit starts the same one anew where another rule had it for a moment
+-        if (past && past.currentTime === one.currentTime) continue
++        if (past && (scrolled(one) || past.currentTime === one.currentTime))
++            continue
+         if (!past) {
+             const at = was.findIndex(
+                 ({ one: old, target, pseudoElement }) =>
+@@ -138,7 +146,7 @@
+             if (at >= 0) [past] = was.splice(at, 1)
+         }
+         if (!past) {
+-            one.cancel()
++            if (!scrolled(one)) one.cancel()
+             continue
+         }
+         // Chromium keeps one that a script has paused, beside the new one
+@@ -151,7 +159,7 @@
+             effect.updateTiming(timing as OptionalEffectTiming)
+         }
+         const time = past.currentTime
+-        one.currentTime = time
++        if (!scrolled(one)) one.currentTime = time
+         if (one.playbackRate !== past.playbackRate)
+             one.playbackRate = past.playbackRate
+         // one that a rule pauses is, and goes on as soon as the rule says
+@@ -311,6 +319,9 @@
+ const spelled = (x: number) => `${x.toFixed(4)}px`
+ const NONE = /*@__PURE__*/ spelled(0)
+ 
++/** The order of the sides in the `style` of what is lifted. */
++const sides = /*@__PURE__*/ new WeakMap<Element, readonly string[]>()
++
+ /**
+  * The style that lifts an exiting element out of the flow where it is
+  * (`popLayout`). One inside another that is lifted with it stays where it is
+@@ -319,6 +330,7 @@
+  */
+ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
+     if (carried(element, context)) return {}
++    if (!sides.has(element)) sides.set(element, sidesOf(element))
+     const { left, top, width, height } = popBox(element, popReaders())
+     const x = spelled(left)
+     const y = spelled(top)
+@@ -331,6 +343,11 @@
+         left: x,
+         width,
+         height,
++        // those in percent count from another block now
++        minWidth: NONE,
++        minHeight: NONE,
++        maxWidth: 'none',
++        maxHeight: 'none',
+         margin: NONE,
+         marginTop: NONE,
+         marginRight: NONE,
+@@ -355,6 +372,27 @@
+             one.cancel()
+ }
+ 
++/** What the element's own `style` says of its margins and insets, in its order. */
++function sidesOf({ style }: HTMLElement): string[] {
++    return Array.from(style).filter((name) =>
++        /^(?:margin|inset|top|right|bottom|left)/.test(name)
++    )
++}
++
++/**
++ * Of a margin and a `margin-inline` the later one counts. What was taken away
++ * and written again came last.
++ */
++function inOrder({ style }: HTMLElement, names: readonly string[]): void {
++    for (const name of names) {
++        const value = style.getPropertyValue(name)
++        const priority = style.getPropertyPriority(name)
++        if (!value) continue
++        style.removeProperty(name)
++        style.setProperty(name, value, priority)
++    }
++}
++
+ /** The phase an element came in with: the one of now, or the one before an exit. */
+ export const entranceOf = ({ token, present }: PresenceContextValue): number =>
+     present ? token : token - 1
+@@ -446,12 +484,23 @@
+         // the page changed
+         forget()
+         const { element } = this
+-        if (element && (context.present ? this.#lifted : context.popLayout)) {
+-            placed(element)
++        const lifts =
++            !context.present &&
++            context.popLayout &&
++            element !== null &&
++            !carried(element, context)
++        if (element && (context.present ? this.#lifted : lifts)) {
++            const order = context.present ? sides.get(element) : undefined
++            if (order) sides.delete(element)
++            const settle = () => {
++                if (order) inOrder(element, order)
++                placed(element)
++            }
++            settle()
+             // a framework that writes the style after this is done by then
+-            queueMicrotask(() => placed(element))
++            queueMicrotask(settle)
+         }
+-        this.#lifted = !context.present && context.popLayout
++        this.#lifted = lifts
+         this.#started = phase
+         if (this.#phaseClock)
+             this.#phaseClock.current = this.groupClock ?? defaultClock

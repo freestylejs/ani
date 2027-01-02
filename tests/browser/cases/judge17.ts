@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, rng, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_ENDS: 60000, B_SET: 60000 }
+export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_MODEL3: 90000, E_ENDS: 60000, B_SET: 60000 }
 
 /** A list on its own manual clock; `css(id)` and `cls(id, present)` of a row. */
 function page(host, mode, first, o = {}) {
@@ -443,6 +443,87 @@ export async function E_MODEL2() {
             const rules = []
             for (let k = 0, m = int(1, 3); k < m; k++) rules.push(`.${c} > ${pick(sel)}${r() < 0.25 ? '::before' : ''} { animation: ${Array.from({ length: pick([1, 1, 2]) }, one).join(', ')} }`)
             if (r() < 0.5) rules.push(`.${c} > * { transition: margin-left ${pick([300, 900])}ms linear ${pick([0, 0, 200])}ms } .${c}.t > ${pick(sel)} { margin-left: 50px } .${c}.u > ${pick(sel)} { margin-left: 90px }`)
+            const s = sheetOf(`@keyframes ux { from { translate: 0px } to { translate: 100px } } @keyframes uy { from { text-indent: 0px } to { text-indent: 100px } } @keyframes uz { from { color: red } } .${c} > *::before { content: 'x'; display: block; height: 3px } .${c}.held > *, .${c}.held > *::before { animation-play-state: paused !important } ${rules.join('\n')}`)
+            const ids = Array.from({ length: int(3, 8) }, (_, i) => `k${i}`)
+            const host = make('position:absolute;left:0;top:0;width:900px')
+            const mc = createManualClock()
+            const strict = r() < 0.2
+            const mk = (mode) => {
+                const box = make('', host)
+                const p = page(box, mode, ids, { list: c, mc, strict, exit: 0.08 })
+                const got = []
+                for (const t of KINDS) box.addEventListener(t, (e) => got.push(`${t} ${e.target.dataset.id}${e.pseudoElement} ${e.animationName ?? e.propertyName}`))
+                return { p, box, got, list: box.firstChild }
+            }
+            batch.push({ sd, r, int, pick, s, ids, shown: [...ids], host, mc, both: [mk('sync'), mk('popLayout')], log: [], rules, stop: false, calm: 0 })
+        }
+        await raf(); await raf(); await raf(); await raf()
+        for (let t = 0; t < 8; t++) {
+            for (const b of batch) {
+                if (b.stop) continue
+                const { int, pick, r } = b
+                const act = (what, op) => { b.log.push(what); for (const x of b.both) op(x) }
+                if (r() < 0.65) for (let k = 0, m = pick([1, 1, 2, 3]); k < m; k++) {
+                    if (r() < 0.2) b.shown = b.ids.filter((x) => b.shown.includes(x) || r() < 0.4)
+                    else if (b.shown.length) { const gone = b.shown.filter(() => r() < 0.3); if (!gone.length) gone.push(pick(b.shown)); b.shown = b.shown.filter((x) => !gone.includes(x)) }
+                    const next = [...b.shown]
+                    act(`show ${next.map((x) => x.slice(1)).join('')}`, (x) => x.p.show(next)); commits++
+                }
+                else { const v = pick(['held', 't', 'u']); act(v, (x) => x.list.classList.toggle(v)) }
+                const look = (x) => Array.from(x.box.querySelectorAll('.row:not(.leaves)')).flatMap((e) => e.getAnimations({ subtree: true }).map((a) => ({ k: `${e.dataset.id}${a.effect.pseudoElement ?? ''} ${a.animationName ?? a.transitionProperty}`, t: a.currentTime, s: a.playState, left: a.effect.getComputedTiming().endTime - a.currentTime }))).sort((a, z) => (a.k < z.k ? -1 : a.k > z.k ? 1 : a.t - z.t))
+                const [a, z] = b.both.map(look)
+                const open = (l) => l.filter((x) => x.left > 70)
+                const A = open(a), Z = open(z)
+                looked += A.length
+                const wrong = []
+                for (const x of A) if (!z.some((y) => y.k === x.k && Math.abs(y.t - x.t) <= 60 && (y.s === x.s))) wrong.push(`sync ${x.k} ${Math.round(x.t)} ${x.s}`)
+                for (const y of Z) if (!a.some((x) => y.k === x.k && Math.abs(y.t - x.t) <= 60 && (y.s === x.s))) wrong.push(`pop ${y.k} ${Math.round(y.t)} ${y.s}`)
+                if (wrong.length) { bad.push(`TIME #${b.sd} ${b.log.slice(-8).join('; ')}\n        ${wrong.slice(0, 5).join(' & ')}\n        ${b.rules.join(' ')}`); b.stop = true }
+            }
+            const wait = 4 + batch[0].int(0, 12)
+            for (let f = 0; f < wait; f++) await raf()
+            for (const b of batch) b.mc.frames(b.int(0, 9))
+            await raf(); await raf(); await raf()
+        }
+        for (const b of batch) {
+            runs++
+            const [a, z] = b.both.map((x) => [...x.got].sort())
+            events += a.length
+            if (!b.stop && a.join() !== z.join()) {
+                const left = [...z]
+                const less = a.filter((g) => { const i = left.indexOf(g); if (i < 0) return true; left.splice(i, 1); return false })
+                // one that came to its end as the last look was made
+                for (const [w, l] of [['lost', less], ['more', left]]) for (const g of l) { const k = `${w} ${g.split(' ')[0]}`; kinds[k] = (kinds[k] ?? 0) + 1 }
+                bad.push(`EVENTS #${b.sd} ${b.log.join('; ')}\n        lost ${less.slice(0, 4).join(' & ')} more ${left.slice(0, 4).join(' & ')}\n        ${b.rules.join(' ')}`)
+            }
+            for (const x of b.both) x.p.end()
+            b.host.remove(); b.s.remove()
+        }
+    }
+    hs.restore()
+    const few = (k) => bad.filter((x) => x.startsWith(k))
+    say(`runs ${runs} commits ${commits} events ${events} looked at ${looked}; times wrong ${few('TIME').length}, events wrong ${few('EVENTS').length} ${JSON.stringify(kinds)}\n    ${[...few('TIME').slice(0, 6), ...few('EVENTS').slice(0, 6)].join('\n    ')}`)
+}
+
+export async function E_MODEL3() {
+    const hs = hush()
+    const bad = [], kinds = {}
+    let events = 0, runs = 0, commits = 0, looked = 0
+    const t0 = performance.now()
+    for (let seed = 1; performance.now() - t0 < 50000; seed += 8) {
+        const batch = []
+        for (let q = 0; q < 8; q++) {
+            const sd = seed + q
+            const r = rng(sd * 11 + 3)
+            const int = (a, b) => a + Math.floor(r() * (b - a + 1))
+            const pick = (l) => l[int(0, l.length - 1)]
+            const sel = [':last-child', ':nth-last-child(2)', ':nth-last-child(-n+3)', ':nth-last-child(odd)', ':only-child', ':nth-last-child(n+2)']
+            const c = `m${sd}`
+            const names = ['ux', 'uy', 'uz']
+            const one = () => `${pick(names)} ${pick([300, 1000, 2500])}ms linear ${pick([0, 0, 250, -130])}ms ${pick(['1', '3', 'infinite', '1.5'])} ${pick(['normal', 'alternate', 'reverse'])} ${pick(['none', 'both', 'forwards'])}`
+            const rules = []
+            for (let k = 0, m = int(1, 3); k < m; k++) rules.push(`.${c} > ${pick(sel)}${r() < 0.25 ? '::before' : ''} { animation: ${Array.from({ length: pick([1, 1, 2]) }, one).join(', ')} }`)
+            if (r() < 0.5) rules.push(`.${c} > * { transition: outline-offset ${pick([300, 900])}ms linear ${pick([0, 0, 200])}ms } .${c}.t > ${pick(sel)} { outline-offset: 50px } .${c}.u > ${pick(sel)} { outline-offset: 90px }`)
             const s = sheetOf(`@keyframes ux { from { translate: 0px } to { translate: 100px } } @keyframes uy { from { text-indent: 0px } to { text-indent: 100px } } @keyframes uz { from { color: red } } .${c} > *::before { content: 'x'; display: block; height: 3px } .${c}.held > *, .${c}.held > *::before { animation-play-state: paused !important } ${rules.join('\n')}`)
             const ids = Array.from({ length: int(3, 8) }, (_, i) => `k${i}`)
             const host = make('position:absolute;left:0;top:0;width:900px')
