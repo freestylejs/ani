@@ -74,8 +74,11 @@ function hush(one: RuleAnimation, types: readonly string[]): void {
     const view = target?.ownerDocument.defaultView
     if (!view) return
     const stop = (event: Event) => {
-        const { animationName, propertyName, pseudoElement: part } =
-            event as AnimationEvent & TransitionEvent
+        const {
+            animationName,
+            propertyName,
+            pseudoElement: part,
+        } = event as AnimationEvent & TransitionEvent
         if (
             event.target !== target ||
             part !== (pseudoElement ?? '') ||

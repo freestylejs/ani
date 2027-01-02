@@ -683,7 +683,9 @@ function exits(
     rowOf: (id: string, isPresent: boolean) => HTMLAttributes<HTMLDivElement>,
     className = ''
 ) {
-    const host = make('position: absolute; left: 30px; top: 20px; width: 300px;')
+    const host = make(
+        'position: absolute; left: 30px; top: 20px; width: 300px;'
+    )
     host.className = className
     const Row = ({ id }: { readonly id: string }) => {
         const { ref, style, isPresent } = usePresence<HTMLDivElement>(
@@ -743,9 +745,7 @@ export async function LA13(): Promise<string> {
         'la13'
     )
     const red = () =>
-        Number(
-            /\d+/.exec(getComputedStyle(list.row('b')).backgroundColor)?.[0]
-        )
+        Number(/\d+/.exec(getComputedStyle(list.row('b')).backgroundColor)?.[0])
     await frame()
     list.show('a', 'c')
     await frame()
@@ -805,11 +805,11 @@ export async function LA15(): Promise<string> {
         margin: 'margin: 12px 0 0 9px; width: 120px;',
         percent: 'width: 50%; padding: 7px;',
         offset: 'position: relative; left: 14px; top: 3px; width: 120px;',
-        important:
-            'width: 120px; transition: all 400ms linear 0s !important;',
+        important: 'width: 120px; transition: all 400ms linear 0s !important;',
     }
     const ids = Object.keys(own)
-    const sheet = sheetOf(`.la15 > * { height: 40px; transition: all 400ms linear; }
+    const sheet =
+        sheetOf(`.la15 > * { height: 40px; transition: all 400ms linear; }
         ${ids.map((id) => `.la15 > #${id} { ${own[id]} }`).join('\n')}`)
     const list = exits(ids, () => ({}), 'la15')
     const wrong: string[] = []
