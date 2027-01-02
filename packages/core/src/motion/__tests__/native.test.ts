@@ -450,7 +450,9 @@ describe('ani.browser', () => {
         for (const [from, to] of [
             [20, 0],
             [0, 3],
-            [18.088, 0.4],
+            [18.088, 0],
+            [7.4, 2.6],
+            [-3.3, 40.45],
         ] as const)
             for (const beside of [{}, { translateX: 200 }]) {
                 const h = host()
