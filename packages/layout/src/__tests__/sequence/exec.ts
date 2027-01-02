@@ -78,6 +78,10 @@ export interface RunOptions {
 }
 
 const TOL = 0.5
+/** The ops that change a box at once when no capture waits. */
+const MOVES_BOX = new Set<string>(['c.centred', 'c.class', 'c.style', 'c.move'])
+/** The ops after which a held size may be at home at once. */
+const SNAPS = new Set<string>(['c.resize', 'c.bare', 'key', 'reduced', 'mode', 'hide'])
 /** A landing's target origin moved by less is the same target (§5.7 on the origin track). */
 const LANDING_ORIGIN_TOL = 0.01
 /** Measurement switch: every drawn velocity from the painted-frame finite difference. */
@@ -296,6 +300,14 @@ export async function runSequence(
     let latestMs = 1000 / 60
     /** The most the frame being observed gives a track that starts. */
     let frameMs = 1000 / 60
+    /** How far the last frame took each size. */
+    const sizeStep = new Map<string, { w: number; h: number }>()
+    /** An op since that frame gave something a size at once. */
+    let sizeSnaps = false
+    /** A capture waits for its flush: a change now is one to play. */
+    let captured = false
+    /** Clock ms of the last frame. */
+    let paintedAt = mc.now
     /** Whether that frame is the first after a suspension. */
     let late = false
     let whole = false
@@ -625,6 +637,40 @@ export async function runSequence(
                 )
         }
 
+        // I8: nor does its size jump home, held or landing: one that is far
+        // from its own goes on at the rate it had
+        for (const [name, box] of painted) {
+            const was = lastPainted.get(name)
+            if (!was) continue
+            const step = { w: box.w - was.w, h: box.h - was.h }
+            const before = sizeStep.get(name)
+            sizeStep.set(name, step)
+            const hold = world.ps.get(name)!.hold
+            const { layout } = items.get(name)!
+            if (
+                !animate ||
+                !(hold === 'held' || (hold === 'landing' && landingLive(name))) ||
+                now - paintedAt > 17 ||
+                sizeSnaps
+            )
+                continue
+            for (const side of ['w', 'h'] as const) {
+                const far = Math.abs(was[side] - layout[side])
+                const moved = Math.abs(step[side])
+                if (
+                    far > 5 &&
+                    moved > far * 0.7 &&
+                    moved > 3 * Math.abs(before?.[side] ?? 0)
+                )
+                    fail(
+                        'I8',
+                        name,
+                        `held ${side} jumped from ${was[side].toFixed(2)} to ${box[side].toFixed(2)}, home at ${layout[side]}`
+                    )
+            }
+        }
+        sizeSnaps = false
+
         // I8 / I2 (§5.10): every rider of a held or landing parent paints at
         // its residual plus the parent's common displacement h, every frame
         for (const [name, rider] of [...riders]) {
@@ -828,6 +874,7 @@ export async function runSequence(
                 `stats.holds ${group.stats.holds} > live and landing holds ${bound}`
             )
         for (const [name, box] of painted) lastPainted.set(name, box)
+        paintedAt = now
         framePrev = frameNow
         framePrevAt = frameNowAt
         frameNow = painted
@@ -2315,6 +2362,11 @@ export async function runSequence(
             at = i
             const op = ops[i]!
             const isFrame = FRAME_OPS.has(op[0])
+            // (§5.10 R10: a resize in a hold is adopted in place; §4.7; snap)
+            if (SNAPS.has(op[0]) || (!captured && MOVES_BOX.has(op[0])))
+                sizeSnaps = true
+            if (op[0] === 'capture') captured = true
+            if (op[0] === 'flush') captured = false
             try {
                 await exec(op)
             } catch (error) {
