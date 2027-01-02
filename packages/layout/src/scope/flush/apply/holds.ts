@@ -329,6 +329,12 @@ export interface HoldDisplacement {
         readonly y: number
     }
     readonly dh: { readonly x: number; readonly y: number }
+    /**
+     * Whether the held node's own A origin moved in this flush (its size or
+     * place did): `h` is measured from it, so a residual kept as it was would
+     * carry its rider by that much.
+     */
+    readonly shifted: boolean
 }
 
 export function sampleDisplacements(
@@ -376,7 +382,15 @@ function displacementsOf(
             hold.state === 'held'
                 ? { x: hold.hx - originX, y: hold.hy - originY }
                 : measured
-        holdDisplacements.set(hold, { presented: measured, dh })
+        holdDisplacements.set(hold, {
+            presented: measured,
+            dh,
+            shifted:
+                Math.max(
+                    Math.abs(measured.x - hold.lastHX),
+                    Math.abs(measured.y - hold.lastHY)
+                ) >= HOLD_ORIGIN_TOL,
+        })
         hold.lastHX = display.x
         hold.lastHY = display.y
     }

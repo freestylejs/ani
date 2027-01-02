@@ -1708,9 +1708,14 @@ export async function runSequence(
                 keyed.add(it.name)
                 // the change restores owned styles in this task (§4.7): what the
                 // next paint shows is the restored box, not the last frame's,
-                // and what it holds under it
+                // and so what stands under it (a held one is put back at its
+                // held point)
                 for (const q of items.values())
-                    if (q === it || q.spec.parent === it.name)
+                    if (
+                        q === it ||
+                        (q.spec.parent === it.name &&
+                            world.ps.get(q.name)?.hold !== 'held')
+                    )
                         lastPainted.set(q.name, platform.painted(q.el, root))
                 return
             }
