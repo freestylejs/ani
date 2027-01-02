@@ -1,6 +1,0 @@
-pnpm exec playwright install --with-deps webkit >/dev/null 2>&1
-for k in judge18:L_CLEAN judge18:L_CLEAN2 judge18:L_CLEAN3 judge17:E_MODEL3; do
-echo "OBS ===== $k"
-pnpm test:browser --browser webkit --case $k 2>&1 | grep -v console.error
-done
-exit 0

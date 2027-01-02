@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, rng, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_MODEL3: 90000, E_ENDS: 60000, B_SET: 60000 }
+export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_MODEL3: 90000, E_PAUSED: 90000, E_ENDS: 60000, B_SET: 60000 }
 
 /** A list on its own manual clock; `css(id)` and `cls(id, present)` of a row. */
 function page(host, mode, first, o = {}) {
@@ -707,4 +707,49 @@ export async function B_SET() {
     flushSync(() => root.unmount()); host.remove(); s.remove()
     hs.restore()
     say(lines(out))
+}
+
+/** Whether an item that stays is left paused with no rule or script that pauses it. */
+export async function E_PAUSED() {
+    const hs = hush()
+    const out = []
+    const V = {
+        same2: '.pz > :nth-last-child(odd) { animation: ux 300ms linear -130ms 1 alternate none, ux 300ms linear -130ms infinite reverse none } .pz > :nth-last-child(2) { animation: ux 1000ms linear 0ms 1 reverse both }',
+        names2: '.pz > :nth-last-child(odd) { animation: ux 300ms linear -130ms 1 alternate none, uy 300ms linear -130ms infinite reverse none } .pz > :nth-last-child(2) { animation: ux 1000ms linear 0ms 1 reverse both }',
+        one: '.pz > :nth-last-child(odd) { animation: ux 300ms linear infinite } .pz > :nth-last-child(2) { animation: ux 1000ms linear 0ms 1 both }',
+        last: '.pz > :last-child { animation: ux 2000ms linear infinite } .pz > :nth-last-child(2) { animation: ux 300ms linear 1 both }',
+        spin: '.pz > :nth-last-child(odd) { animation: ux 2s linear infinite } .pz > :nth-last-child(even) { animation: ux 1s linear infinite reverse }',
+    }
+    for (const [name, css] of Object.entries(V)) for (const mode of ['sync', 'popLayout']) {
+        const s = sheetOf(`@keyframes ux { from { translate: 0px } to { translate: 100px } } @keyframes uy { from { text-indent: 0px } to { text-indent: 100px } } ${css}`)
+        let paused = 0, looks = 0, stuck = 0, first = ''
+        const runs = []
+        for (let k = 0; k < 12; k++) {
+            const host = make(`position:absolute;left:${k * 60}px;top:0;width:400px`)
+            const mc = createManualClock()
+            const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+            runs.push({ k, host, mc, r: rng(k * 7 + 1), ids, shown: [...ids], log: [], p: page(host, mode, ids, { list: 'pz', mc, exit: 0.08 }) })
+        }
+        for (let t = 0; t < 8; t++) {
+            for (let f = 0; f < 5 + (t * 5) % 9; f++) await raf()
+            for (const x of runs) {
+                x.shown = x.ids.filter((i) => (x.shown.includes(i) ? x.r() < 0.75 : x.r() < 0.4))
+                if (!x.shown.length) x.shown = ['a', 'f']
+                x.log.push(x.shown.join(''))
+                x.p.show([...x.shown])
+            }
+            for (let f = 0; f < 3; f++) await raf()
+            for (const x of runs) x.mc.frames(6)
+            await raf(); await raf()
+            for (const x of runs) for (const e of x.host.querySelectorAll('.row')) for (const a of e.getAnimations()) { looks++; if (a.playState === 'paused') { paused++; first ||= `#${x.k} ${x.log.join(' ')} ${e.dataset.id} ${a.animationName} ${r1(a.currentTime)}` } }
+        }
+        const at = runs.flatMap((x) => [...x.host.querySelectorAll('.row')].flatMap((e) => e.getAnimations().filter((a) => a.playState === 'paused').map((a) => [a, a.currentTime])))
+        await sleep(400)
+        for (const [a, was] of at) if (a.playState === 'paused' && a.currentTime === was) stuck++
+        out.push(`${name} ${mode}: looked ${looks} paused ${paused} still paused 400 ms later ${stuck} ${first}`)
+        for (const x of runs) { x.p.end(); x.host.remove() }
+        s.remove()
+    }
+    hs.restore()
+    say(`\n      ${out.join('\n      ')}`)
 }
