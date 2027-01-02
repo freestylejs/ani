@@ -21,6 +21,7 @@ import {
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
+    land,
     type PresenceContextValue,
     popStyle,
 } from '../../../packages/binding/src/presence_binding'
@@ -68,6 +69,7 @@ function popOut(element: HTMLElement): void {
     const style = element.style as unknown as Record<string, string>
     for (const [key, value] of Object.entries(given))
         style[key] = typeof value === 'number' ? `${value}px` : value
+    land(element)
 }
 function linearGroup() {
     const snaps: string[] = []
@@ -1047,4 +1049,92 @@ export async function LA18(): Promise<string> {
     for (const one of [tall, bar, sheet]) one.remove()
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return driven ? 'with a scroll-driven one' : 'without a scroll-driven one'
+}
+
+/**
+ * What leaves stays where it is drawn, in a parent that its children place too:
+ * as another comes in for it, as it goes alone, and as two go at once. What is
+ * scrolled to its end stays there.
+ */
+export async function LA19(): Promise<string> {
+    const parents: Record<string, string> = {
+        plain: 'width: 300px',
+        'centered by a transform':
+            'position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%)',
+        'centered by margins':
+            'position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content',
+        'at the end of the page': 'position: fixed; right: 10px; bottom: 10px',
+        'centered children':
+            'position: relative; width: 300px; height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center',
+        'centered and scaled':
+            'position: absolute; left: 50%; top: 50%; translate: -50% -50%; scale: 1.5 0.8',
+        'centered and turned':
+            'position: absolute; left: 50%; top: 50%; translate: -50% -50%; rotate: 30deg',
+        'centered lines': 'width: 300px; text-align: center; line-height: 1.5',
+    }
+    const wrong: string[] = []
+    const size = (id: string): CSSProperties =>
+        ['d', 'e'].includes(id)
+            ? { width: 120, height: 90 }
+            : { width: 80.4, height: 40.3 }
+    for (const [name, css] of Object.entries(parents))
+        for (const [how, shown, left] of [
+            ['one for one', ['a', 'x', 'c'], ['b']],
+            ['a larger one', ['a', 'd', 'c'], ['b']],
+            ['alone', ['a', 'c'], ['b']],
+            ['two', ['c'], ['a', 'b']],
+            ['all for one', ['e'], ['a', 'b', 'c']],
+            ['all', [], ['a', 'b', 'c']],
+        ] as const) {
+            const list = exits(['a', 'b', 'c'], (id) => ({ style: size(id) }))
+            list.host.style.cssText = css
+            const was = left.map((id) => boxOf(list.row(id)))
+            list.show(...shown)
+            for (const when of ['at once', 'a frame later']) {
+                for (const [i, id] of left.entries())
+                    try {
+                        expectBox(
+                            list.row(id),
+                            was[i]!,
+                            0.2,
+                            `${name}, ${how}, ${id} ${when}`
+                        )
+                    } catch (error) {
+                        wrong.push((error as Error).message)
+                    }
+                await frame()
+            }
+            list.dispose()
+        }
+
+    const ids = Array.from({ length: 12 }, (_, i) => `r${i}`)
+    for (const swapped of ['r11', 'r1']) {
+        const list = exits(ids, () => ({ style: { height: 40 } }))
+        const { host } = list
+        host.style.cssText =
+            'position: relative; width: 200px; height: 200px; overflow: auto'
+        host.scrollTop = 1000
+        const end = host.scrollTop
+        const box = boxOf(list.row(swapped))
+        // told of the scroll above
+        await frame()
+        await frame()
+        let scrolls = 0
+        host.addEventListener('scroll', () => scrolls++)
+        list.show(...ids.map((id) => (id === swapped ? 'new' : id)))
+        await frame()
+        await frame()
+        if (host.scrollTop !== end || scrolls > 0)
+            wrong.push(
+                `${swapped} for another: scrolled from ${end} to ${host.scrollTop}, ${scrolls} events`
+            )
+        try {
+            expectBox(list.row(swapped), box, 0.2, `${swapped} at the end`)
+        } catch (error) {
+            wrong.push((error as Error).message)
+        }
+        list.dispose()
+    }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${Object.keys(parents).length} parents`
 }

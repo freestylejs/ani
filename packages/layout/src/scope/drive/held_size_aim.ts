@@ -1,5 +1,5 @@
 import type { Box } from '../../geometry'
-import { HOLD_SIZE_TOL, type HeldSize, type TimeOrigin } from '../../held_size'
+import { type HeldSize, HOLD_SIZE_TOL, type TimeOrigin } from '../../held_size'
 import { createTrack } from '../../solve'
 import { ONE_FRAME_S } from '../constants'
 import type { ScopeConfig } from '../ledger/config'

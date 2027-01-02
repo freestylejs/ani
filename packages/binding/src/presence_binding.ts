@@ -9,9 +9,12 @@ import { PresencePhaseClock } from './phase_clock'
 import {
     type Affine,
     borderBox,
+    boxIn,
     cornerOf,
-    type PopReaders,
-    popBox,
+    type Drawn,
+    IDENTITY,
+    type PopRect,
+    type PopStyle,
 } from './pop_geometry'
 
 /** What `AnimatePresence` tells an element inside. */
@@ -31,120 +34,296 @@ export interface PresenceContextValue {
     readonly reportExit: (id: number, token: number) => void
 }
 
-/** How far apart a frame is measured, in px: far, as rects are rounded. */
-const SPAN = 1000
+/** What `boxIn` reads of a style. */
+const STYLES = [
+    'transform',
+    'translate',
+    'scale',
+    'rotate',
+    'width',
+    'height',
+    'boxSizing',
+    'paddingLeft',
+    'paddingRight',
+    'paddingTop',
+    'paddingBottom',
+    'borderLeftWidth',
+    'borderRightWidth',
+    'borderTopWidth',
+    'borderBottomWidth',
+    'transformOrigin',
+] as const satisfies readonly (keyof PopStyle)[]
 
 /**
- * The frames measured since the last change of the page, by parent and by what
- * of a child chooses its containing block. Many leave at once, and each measure
- * costs the browser a layout.
- */
-let frames: Map<ParentNode, Map<string, Affine>> | null = null
-const forget = () => {
-    frames = null
-}
-
-/**
- * Where the browser draws an absolute box that stands for `node`. What its
- * containing block is, where it starts and how it is scaled, zoomed, turned
- * and scrolled all show in the rects of the element itself, set at three
- * places in it. Nothing is added to the page for it: a rule that counts
- * children (`:last-child`) would start its animations anew.
- */
-function frameOf(
-    node: HTMLElement,
-    read: Pick<PopReaders<HTMLElement>, 'style' | 'rect'>
-): Affine {
-    const parent = node.parentNode
-    const { gridArea, zoom } = getComputedStyle(node)
-    // an inline box of several parts has a frame in each
-    const inline =
-        node.parentElement !== null &&
-        getComputedStyle(node.parentElement).display === 'inline'
-    if (!parent || inline) return measuredFrame(node, read)
-    if (!frames) {
-        frames = new Map()
-        queueMicrotask(forget)
-    }
-    const key = `${node.slot};${gridArea};${zoom}`
-    let of = frames.get(parent)
-    if (!of) {
-        of = new Map()
-        frames.set(parent, of)
-    }
-    let frame = of.get(key)
-    if (!frame) {
-        frame = measuredFrame(node, read)
-        of.set(key, frame)
-    }
-    return frame
-}
-
-function measuredFrame(
-    node: HTMLElement,
-    read: Pick<PopReaders<HTMLElement>, 'style' | 'rect'>
-): Affine {
-    const { style } = node
-    const was = style.cssText
-    const rect = node.getBoundingClientRect()
-    // its own size: one that scrolls stays where it was scrolled to
-    const own = borderBox(getComputedStyle(node))
-    const width = own.width || rect.width
-    const height = own.height || rect.height
-    // the way nothing scrolls, so that no container gets longer by it
-    const { direction, writingMode } = getComputedStyle(
-        node.parentElement ?? node
-    )
-    const span =
-        direction === 'rtl' || writingMode.endsWith('-rl') ? SPAN : -SPAN
-    const at = (left: number, top: number) => {
-        Object.assign(style, lifted(left, top, width, height), {
-            width: `${width}px`,
-            height: `${height}px`,
-        })
-        // a transition of the page would have it on its way there
-        placed(node)
-        return read.rect(node)
-    }
-    const o = at(0, 0)
-    const u = at(span, 0)
-    const v = at(0, -SPAN)
-    const turned: Affine = [
-        (u.left - o.left) / span,
-        (u.top - o.top) / span,
-        (o.left - v.left) / SPAN,
-        (o.top - v.top) / SPAN,
-        0,
-        0,
-    ]
-    const [x, y] = cornerOf(turned, read.style(node), width, height)
-    style.cssText = was
-    placed(node)
-    return [turned[0], turned[1], turned[2], turned[3], o.left - x, o.top - y]
-}
-
-/**
- * Reads of one moment. WebKit's rect of what its compositor moves is an old
- * one until the animation is set again, its computed style is always the
- * present one, and its time goes on between the two: each is read with the
+ * How an element is drawn now. WebKit's rect of what its compositor moves is an
+ * old one until the animation is set again, its computed style is always the
+ * present one, and its time goes on between the two: both are read with the
  * running animations set to the time they had at the first.
  */
-function popReaders(): PopReaders<HTMLElement> {
+function drawnNow(node: HTMLElement): Drawn {
     const times = new Map<Animation, CSSNumberish>()
-    const still = (node: HTMLElement): HTMLElement => {
+    const still = () => {
         for (const one of node.getAnimations?.() ?? []) {
             const time = times.get(one) ?? one.currentTime
             if (one.playState !== 'running' || time === null) continue
             times.set(one, time)
             one.currentTime = time
         }
-        return node
     }
-    const read = {
-        style: (node: HTMLElement) => getComputedStyle(still(node)),
-        rect: (node: HTMLElement) => still(node).getBoundingClientRect(),
+    still()
+    const rect = node.getBoundingClientRect()
+    still()
+    const now = getComputedStyle(node)
+    const style = {} as PopStyle
+    for (const key of STYLES) style[key] = now[key]
+    return { rect, style }
+}
+
+/** Where a box that is drawn as `drawn` starts, in a block as `frame` is turned. */
+function startOf(
+    frame: Affine,
+    { rect, style }: Drawn,
+    width: number,
+    height: number
+): readonly [number, number] {
+    const [x, y] = cornerOf(
+        [frame[0], frame[1], frame[2], frame[3], 0, 0],
+        style,
+        width,
+        height
+    )
+    return [rect.left - x, rect.top - y]
+}
+
+/** What is around an element, and how far it was scrolled. */
+type Scrolled = readonly (readonly [Element, number, number])[]
+
+function scrollsOf(node: HTMLElement): Scrolled {
+    const found: [Element, number, number][] = []
+    for (let at = node.parentElement; at; at = at.parentElement)
+        found.push([at, at.scrollLeft, at.scrollTop])
+    return found
+}
+
+/** How far what was in there has been scrolled since, in px of the screen. */
+function scrolledBy(scrolled: Scrolled): readonly [number, number] {
+    let x = 0
+    let y = 0
+    for (const [i, [at, left, top]] of scrolled.entries()) {
+        const dx = at.scrollLeft - left
+        const dy = at.scrollTop - top
+        if (dx !== 0 || dy !== 0) {
+            // what is fixed goes along with nothing around it
+            const fixed = ([one]: Scrolled[number]) =>
+                getComputedStyle(one).position === 'fixed'
+            if (scrolled.slice(0, i).some(fixed)) break
+            const { offsetWidth, offsetHeight } = at as HTMLElement
+            const rect = at.getBoundingClientRect()
+            // the page is scrolled in px of the screen
+            const own = at.parentElement !== null
+            x += dx * ((own && rect.width / offsetWidth) || 1)
+            y += dy * ((own && rect.height / offsetHeight) || 1)
+        }
     }
-    return { ...read, frame: (node) => frameOf(node, read) }
+    return [x, y]
+}
+
+/** An element that was lifted out of the flow. */
+interface Lifted {
+    readonly drawn: Drawn
+    readonly scrolled: Scrolled
+    /** Where it is set, and how large. */
+    left: number
+    top: number
+    width: number
+    height: number
+}
+
+const lifts = /*@__PURE__*/ new WeakMap<Element, Lifted>()
+
+/** How far apart a frame is measured, in px: far, as rects are rounded. */
+const SPAN = 1000
+
+/** How near to where it was an element has to be, in px. */
+const NEAR = 0.05
+
+/** Sets where a lifted element is, at once. */
+function put(element: HTMLElement, left: number, top: number): void {
+    element.style.left = spelled(left)
+    element.style.top = spelled(top)
+    // a transition of the page would have it on its way there
+    placed(element)
+}
+
+/**
+ * The frame that the lifted `element` is placed in. What its containing block
+ * is, where it starts and how it is scaled, zoomed and turned all show in the
+ * rects of the element itself, set at three places in it.
+ */
+function frameOf(element: HTMLElement, lifted: Lifted): Affine {
+    const { left, top, width, height } = lifted
+    // the way things scroll, so that no scroller gets shorter by it
+    const { direction, writingMode } = getComputedStyle(
+        element.parentElement ?? element
+    )
+    const span =
+        direction === 'rtl' || writingMode.endsWith('-rl') ? -SPAN : SPAN
+    const at = (x: number, y: number) => {
+        put(element, x, y)
+        return element.getBoundingClientRect()
+    }
+    const u = at(left + span, top)
+    const v = at(left, top + SPAN)
+    at(left, top)
+    const now = drawnNow(element)
+    const o = now.rect
+    const a = (u.left - o.left) / span
+    const b = (u.top - o.top) / span
+    const c = (v.left - o.left) / SPAN
+    const d = (v.top - o.top) / SPAN
+    const [x, y] = startOf([a, b, c, d, 0, 0], now, width, height)
+    return [a, b, c, d, x - a * left - c * top, y - b * left - d * top]
+}
+
+/**
+ * Puts a lifted element where it was drawn, if it is not there. Only the page
+ * as the commit left it says where that is: what the element is placed in may
+ * have moved without it, or may not, as another came in.
+ */
+export function land(element: HTMLElement): void {
+    const lifted = lifts.get(element)
+    const { style } = element
+    const at = (value: string, x: number) =>
+        Math.abs(Number.parseFloat(value) - x) < 1e-3
+    if (
+        !lifted ||
+        style.position !== 'absolute' ||
+        // the page has a place of its own for it
+        !at(style.left, lifted.left) ||
+        !at(style.top, lifted.top)
+    )
+        return
+    const { rect, style: was } = lifted.drawn
+    const [dx, dy] = scrolledBy(lifted.scrolled)
+    const wanted: Drawn = {
+        rect: {
+            left: rect.left - dx,
+            top: rect.top - dy,
+            width: rect.width,
+            height: rect.height,
+        },
+        style: was,
+    }
+    const set = (box: PopRect) => {
+        if (box.width !== lifted.width) style.width = `${box.width}px`
+        if (box.height !== lifted.height) style.height = `${box.height}px`
+        Object.assign(lifted, box)
+        put(element, box.left, box.top)
+    }
+    let least = Number.POSITIVE_INFINITY
+    let best: PopRect = lifted
+    for (let step = 0; ; step++) {
+        const { left, top, width, height } = lifted
+        const now = drawnNow(element)
+        // nothing of it is drawn
+        if (now.rect.width === 0 && now.rect.height === 0) return
+        // in a block that is scaled, and no more, its size tells by how much
+        const [l, t] = cornerOf(IDENTITY, now.style, width, height)
+        const [r, b] = cornerOf([-1, 0, 0, -1, 0, 0], now.style, width, height)
+        const sx = now.rect.width / (-r - l) || 1
+        const sy = now.rect.height / (-b - t) || 1
+        const scaled: Affine = [sx, 0, 0, sy, 0, 0]
+        const [x0, y0] = startOf(scaled, wanted, width, height)
+        const [x1, y1] = startOf(scaled, now, width, height)
+        const off = Math.max(Math.abs(x0 - x1), Math.abs(y0 - y1))
+        if (off < NEAR) return
+        if (off < least) {
+            least = off
+            best = { left, top, width, height }
+        } else set(best)
+        if (step === 0)
+            set({
+                left: left + (x0 - x1) / sx,
+                top: top + (y0 - y1) / sy,
+                width,
+                height,
+            })
+        else if (step === 1) {
+            const box = boxIn(frameOf(element, lifted), wanted)
+            if (!Object.values(box).every(Number.isFinite)) return
+            set(box)
+        } else return
+    }
+}
+
+/**
+ * Where the lifted element will be, as far as the page tells before it is: in
+ * the block its offsets are counted from, if that is only scaled.
+ */
+function guessed(element: HTMLElement, drawn: Drawn) {
+    const block = element.offsetParent
+    let frame = IDENTITY
+    const style = block && getComputedStyle(block)
+    if (block && style && style.position !== 'static') {
+        const { left, top, width, height } = block.getBoundingClientRect()
+        const size = borderBox(style)
+        const sx = width / size.width || 1
+        const sy = height / size.height || 1
+        const x = Number.parseFloat(style.borderLeftWidth) || 0
+        const y = Number.parseFloat(style.borderTopWidth) || 0
+        frame = [
+            sx,
+            0,
+            0,
+            sy,
+            left + (x - block.scrollLeft) * sx,
+            top + (y - block.scrollTop) * sy,
+        ]
+    } else {
+        const view = element.ownerDocument.defaultView
+        frame = [1, 0, 0, 1, -(view?.scrollX ?? 0), -(view?.scrollY ?? 0)]
+    }
+    const box = boxIn(frame, drawn)
+    // those of the browser, in whole px: 0 where there is no layout at all
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = element
+    const near = (x: number, whole: number) => !(Math.abs(x - whole) > 1)
+    const there = near(box.left, offsetLeft) && near(box.top, offsetTop)
+    const own = borderBox(drawn.style)
+    return {
+        left: there ? box.left : offsetLeft,
+        top: there ? box.top : offsetTop,
+        width: own.width
+            ? box.width + barOf(element, drawn.style, 'Width', 'Left', 'Right')
+            : near(box.width, offsetWidth || box.width)
+              ? box.width
+              : offsetWidth,
+        height: own.height
+            ? box.height +
+              barOf(element, drawn.style, 'Height', 'Top', 'Bottom')
+            : near(box.height, offsetHeight || box.height)
+              ? box.height
+              : offsetHeight,
+    }
+}
+
+/** The bar of one that scrolls, which its computed content size leaves out. */
+function barOf(
+    element: HTMLElement,
+    style: PopStyle,
+    size: 'Width' | 'Height',
+    start: 'Left' | 'Top',
+    end: 'Right' | 'Bottom'
+): number {
+    if (style.boxSizing === 'border-box') return 0
+    const border = (side: 'Left' | 'Top' | 'Right' | 'Bottom') =>
+        Number.parseFloat(style[`border${side}Width`]) || 0
+    const bar =
+        element[`offset${size}`] -
+        element[`client${size}`] -
+        border(start) -
+        border(end)
+    // of whole px all: less is how they were rounded
+    return bar > 2 ? Math.round(bar) : 0
 }
 
 /** What enters and leaves by a binding, by its element. */
@@ -176,18 +355,23 @@ const sides = /*@__PURE__*/ new WeakMap<Element, readonly string[]>()
 /**
  * The style that lifts an exiting element out of the flow where it is
  * (`popLayout`). One inside another that is lifted with it stays where it is
- * in there. Margins and insets are given by both their names: whichever of them
+ * in there. Where it is to the last bit, `land` finds out after the commit.
+ * Margins and insets are given by both their names: whichever of them
  * the page has is written again as it comes back, after the other is taken away.
  */
 export function popStyle(element: HTMLElement, context: PresenceContextValue) {
     if (carried(element, context)) return {}
     if (!sides.has(element)) sides.set(element, sidesOf(element))
-    const { left, top, width, height } = popBox(element, popReaders())
-    return lifted(left, top, width, height)
+    // nothing of the page is written before the commit: another child may come
+    // in with it, and a render may come to nothing
+    const drawn = drawnNow(element)
+    const box = guessed(element, drawn)
+    lifts.set(element, { drawn, scrolled: scrollsOf(element), ...box })
+    return lifted(box)
 }
 
 /** The style of an element out of the flow, its border box at `left` and `top`. */
-function lifted(left: number, top: number, width: number, height: number) {
+function lifted({ left, top, width, height }: PopRect) {
     const x = spelled(left)
     const y = spelled(top)
     return {
@@ -339,27 +523,31 @@ export class PresenceBinding<E extends HTMLElement> {
         if (!context || !handle) return
         const phase = `${context.token}:${context.present}:${context.willEnter}`
         if (this.#started === phase) return
-        // the page changed
-        forget()
         const { element } = this
-        const lifts =
+        const lifting =
             !context.present &&
             context.popLayout &&
             element !== null &&
             !carried(element, context)
-        if (element && (context.present ? this.#lifted : lifts)) {
+        this.#started = phase
+        if (element && (context.present ? this.#lifted : lifting)) {
             const order = context.present ? sides.get(element) : undefined
             if (order) sides.delete(element)
+            if (context.present) lifts.delete(element)
             const settle = () => {
                 if (order) inOrder(element, order)
                 placed(element)
+                if (lifting && this.#started === phase) land(element)
             }
             settle()
-            // a framework that writes the style after this is done by then
-            queueMicrotask(settle)
+            queueMicrotask(() => {
+                // a framework that writes the style after this is done by then
+                settle()
+                // and a layout group has what it is in where that starts from
+                if (lifting) queueMicrotask(settle)
+            })
         }
-        this.#lifted = lifts
-        this.#started = phase
+        this.#lifted = lifting
         if (this.#phaseClock)
             this.#phaseClock.current = this.groupClock ?? defaultClock
         const live = () => this.#handle === handle && this.#started === phase

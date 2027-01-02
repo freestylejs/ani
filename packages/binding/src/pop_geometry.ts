@@ -24,14 +24,10 @@ export interface PopRect {
     height: number
 }
 
-export interface PopReaders<N> {
-    style(node: N): PopStyle
-    rect(node: N): PopRect
-    /**
-     * Where a `position: absolute` box in `node`'s place is drawn: from its
-     * `left` and `top`, in the px they are set in, to where rects are.
-     */
-    frame(node: N): Affine
+/** An element as it is drawn at one moment. */
+export interface Drawn {
+    readonly rect: PopRect
+    readonly style: PopStyle
 }
 
 const px = (value: string): number => Number.parseFloat(value) || 0
@@ -59,7 +55,11 @@ export function borderBox(style: PopStyle): {
             px(style.borderTopWidth) +
             px(style.borderBottomWidth)
     }
-    return { width, height }
+    // that of an inline box is not
+    return {
+        width: style.width === 'auto' ? 0 : width,
+        height: style.height === 'auto' ? 0 : height,
+    }
 }
 
 /** A 2D affine map `[a, b, c, d, e, f]`: `x′ = a·x + c·y + e`, `y′ = b·x + d·y + f`. */
@@ -171,25 +171,22 @@ export function cornerOf(
 }
 
 /**
- * The exiting element's CSS box as `position: absolute` offsets in its
- * containing block (§6, §7.2 popLayout), from where it is drawn. Its own
+ * The CSS box that is drawn as `drawn` is, as `position: absolute` offsets in
+ * the containing block that is drawn by `frame` (§6, §7.2 popLayout): from
+ * `left` and `top`, in the px they are set in, to where rects are. Its own
  * transforms (presence's `transform`, layout's pose, authored ones) are taken
  * back out: the lifted element keeps them, and draws exactly where it was.
  */
-export function popBox<N>(
-    element: N,
-    read: PopReaders<N>
+export function boxIn(
+    frame: Affine,
+    { rect, style }: Drawn
 ): {
     left: number
     top: number
     width: number
     height: number
 } {
-    const rect = read.rect(element)
-    const style = read.style(element)
-    // as it is now: one under way may be over once the frame is known
     const own = borderBox(style)
-    const frame = read.frame(element)
     const e = frame[4]
     const f = frame[5]
     // nothing of it is drawn (a scale of 0), or nothing is laid out at all

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
     type Affine,
-    type PopReaders,
+    boxIn,
     type PopRect,
     type PopStyle,
-    popBox,
 } from '../pop_geometry'
 
 type Box = readonly [left: number, top: number, width: number, height: number]
@@ -499,12 +498,6 @@ function fakeRect(
     return { left, top, width, height }
 }
 
-const readers: PopReaders<FakeNode> = {
-    style: (node) => node.style,
-    rect: (node) => node.rect,
-    frame: (node) => node.frame,
-}
-
 /** The frame of a block that is scaled, and no more: what its rect says. */
 function scaledFrame(row: GeometryCase): Affine {
     const [pageX, pageY] = row.pageScroll ?? [0, 0]
@@ -573,7 +566,7 @@ function expectedStyle(box: PopRect): ExpectedStyle {
 describe('pop geometry', () => {
     it.each(geometryCases)('$name', (row) => {
         const element = geometryGraph(row)
-        expect(expectedStyle(popBox(element, readers))).toEqual(
+        expect(expectedStyle(boxIn(element.frame, element))).toEqual(
             baseExpected[row.name]
         )
     })
@@ -595,35 +588,27 @@ describe('pop geometry', () => {
             ] as const
         }
         const [left, top] = [2 - 100, 2 - 50]
-        const box = popBox(
-            {
-                style: fakeStyle({ width: '40px', height: '20px' }),
-                rect: fakeRect(...drawn(40, 20, left + 30 + 20, top + 10 + 10)),
-                frame: [
+        const box = boxIn([
                     cos,
                     sin,
                     -sin,
                     cos,
                     150 + left * cos - top * sin,
                     100 + left * sin + top * cos,
-                ],
-            },
-            readers
-        )
+                ], {
+                style: fakeStyle({ width: '40px', height: '20px' }),
+                rect: fakeRect(...drawn(40, 20, left + 30 + 20, top + 10 + 10)),
+})
         expect(box.left).toBeCloseTo(30, 9)
         expect(box.top).toBeCloseTo(10, 9)
         expect([box.width, box.height]).toEqual([40, 20])
     })
 
     it('has a place where nothing is drawn: in a block of scale 0', () => {
-        const box = popBox(
-            {
+        const box = boxIn([0, 0, 0, 0, 10, 20], {
                 style: fakeStyle({ width: '40px', height: '20px' }),
                 rect: fakeRect(10, 20, 0, 0),
-                frame: [0, 0, 0, 0, 10, 20],
-            },
-            readers
-        )
+})
         expect(Object.values(box).every(Number.isFinite)).toBe(true)
         expect([box.width, box.height]).toEqual([40, 20])
     })
@@ -637,7 +622,7 @@ it('handles a containing block scaled 2x horizontally and 1x vertically', () => 
         rowStyle: { width: '0px', height: '0px' },
         rowRect: [160, 90, 80, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '30px', top: '40px', width: '40px', height: '40px' }
     )
@@ -651,7 +636,7 @@ it('handles a containing block scaled 1x horizontally and 2x vertically', () => 
         rowStyle: { width: '0px', height: '0px' },
         rowRect: [160, 90, 80, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '60px', top: '20px', width: '80px', height: '20px' }
     )
@@ -664,7 +649,7 @@ it('unscales zero CSS size with non-uniform own scale 2 3', () => {
         rowStyle: { width: '0px', height: '0px', scale: '2 3' },
         rowRect: [130, 80, 80, 60],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '130px', top: '80px', width: '40px', height: '20px' }
     )
@@ -677,7 +662,7 @@ it('unscales zero CSS width through a negative own scale', () => {
         rowStyle: { width: '0px', height: '20px', scale: '-2' },
         rowRect: [130, 80, 80, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '210px', top: '120px', width: '40px', height: '20px' }
     )
@@ -694,7 +679,7 @@ it('unscales zero CSS width through a negative transform matrix', () => {
         },
         rowRect: [130, 80, 40, 20],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '40px', height: '20px' }
     )
@@ -707,7 +692,7 @@ it('lifts a 90deg rotation with explicit CSS size', () => {
         rowStyle: { width: '40px', height: '20px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '150px', top: '80px', width: '40px', height: '20px' }
     )
@@ -720,7 +705,7 @@ it('lifts a 90deg rotation with zero CSS width and height', () => {
         rowStyle: { width: '0px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '20px', height: '40px' }
     )
@@ -733,7 +718,7 @@ it('lifts a 90deg rotation with zero CSS height', () => {
         rowStyle: { width: '40px', height: '0px', rotate: '90deg' },
         rowRect: [130, 80, 20, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '170px', top: '80px', width: '40px', height: '40px' }
     )
@@ -751,7 +736,7 @@ it('keeps the unique minimum corner of a 90deg rotated authored matrix', () => {
         },
         rowRect: [130, 80, 40, 40],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '130px', top: '120px', width: '40px', height: '20px' }
     )
@@ -769,7 +754,7 @@ it('keeps the off-diagonal zero-height fallback after a 90deg rotation', () => {
         },
         rowRect: [130, 80, 80, 80],
     })
-    expect(expectedStyle(popBox(element, readers))).toEqual(
+    expect(expectedStyle(boxIn(element.frame, element))).toEqual(
         // base 4d917f4
         { left: '250px', top: '80px', width: '40px', height: '80px' }
     )
