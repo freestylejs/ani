@@ -48,8 +48,10 @@ function play(
 ): readonly [jump: number, rest: number] {
     const model = createRectModel()
     const { clock, frame } = createManualClock()
-    const all = [0, 1, 2].map(() => document.createElement('div'))
-    const [parent, child, inner] = all as [HTMLElement, HTMLElement, HTMLElement]
+    const parent = document.createElement('div')
+    const child = document.createElement('div')
+    const inner = document.createElement('div')
+    const all = [parent, child, inner]
     document.body.append(parent)
     parent.append(child)
     child.append(inner)

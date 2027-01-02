@@ -623,6 +623,21 @@ describe('scope/frame_stepper', () => {
         expect(h.outcome.settled).toBe(true)
     })
 
+    it('lands when its time is up, also a hundredth of a pixel beside a place measured anew', async () => {
+        const a = { ...geometry.a, x: 0.0108, y: -0.0103, w: 100.012 }
+        const n = { ...node(), geometry: { ...geometry, a } }
+        const h = hold(n.p)
+        h.releaseTrack = track
+        const f = fixture([n])
+        f.holding.add(n.p)
+        expect(f.stepper.step(1.9)).toBe(true)
+        expect(h.outcome.settled).toBe(false)
+        n.p.drive!.elapsed = 1.9
+        expect(f.stepper.step(0.2)).toBe(false)
+        expect(await h.outcome.completion()).toBe('ended')
+        expect(f.holding.size).toBe(0)
+    })
+
     it('queues a finished follower pose before ending its fade without keeping the clock', () => {
         const d = drive('follow')
         const n = node(d)

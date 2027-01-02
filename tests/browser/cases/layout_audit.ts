@@ -4,6 +4,7 @@
 // lifted out of the flow in every kind of containing block; the curve of a
 // view transition; and the click after a drag that ends outside its element.
 import { ani } from '@freestylejs/ani-core'
+import { createManualClock } from '@freestylejs/ani-core/testing'
 import { Pan } from '@freestylejs/ani-gesture'
 import {
     createLayoutGroup,
@@ -17,7 +18,11 @@ import {
 import { createContainer, expectClose, expectEqual } from './assert'
 import { silenceWarnings } from './layout_kit'
 
-export const caseTimeouts: Record<string, number> = { LA5: 30_000, LA9: 30_000 }
+export const caseTimeouts: Record<string, number> = {
+    LA5: 30_000,
+    LA9: 30_000,
+    LA11: 30_000,
+}
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -531,4 +536,69 @@ export async function LA10(): Promise<string> {
         }
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${Object.keys(ways).length * 2} exits`
+}
+
+/**
+ * Every landing ends: its element rests and the clock stops, whatever the
+ * browser's rounding says of a place that is measured again on the way.
+ */
+export async function LA11(): Promise<string> {
+    let seed = 7
+    const random = () => {
+        seed = (seed * 48271) % 2147483647
+        return seed / 2147483647
+    }
+    const int = (from: number, to: number) =>
+        Math.round(from + random() * (to - from))
+    const wrong: string[] = []
+    const rounds = 250
+    for (let round = 0; round < rounds; round++) {
+        const { clock, frame: step, frames } = createManualClock()
+        const group = createLayoutGroup({
+            clock,
+            reducedMotion: 'ignore',
+            transition:
+                round % 2
+                    ? ani.spring({ duration: 0.4, bounce: 0.2 })
+                    : ani.curve({ duration: 0.4, ease: 'inOut' }),
+        })
+        const page = make(
+            `position: absolute; left: ${int(0, 40)}px; top: ${int(0, 40)}px; width: 700px; display: flex; flex-wrap: wrap; gap: 8px;`
+        )
+        const size = () =>
+            `width: ${int(40, 260)}px; height: ${int(30, 200)}px;`
+        const cards = [0, 1, 2].map(() => make(size(), page))
+        const inner = make(size(), cards[0])
+        for (const one of [...cards, inner]) group.add(one)
+        void group.update(() => undefined)
+        step(16)
+        const all = [...cards, inner]
+        const landings: Promise<unknown>[] = []
+        for (let turn = 0; turn < 3; turn++) {
+            const one = all[int(0, 3)]!
+            const hold = group.take(one)
+            hold.move({ x: int(-120, 120), y: int(-120, 120) })
+            step(16)
+            landings.push(hold.release({ x: int(-400, 400), y: 0 }))
+            for (let change = 0; change < 2; change++) {
+                frames(int(0, 6))
+                void group.update(() => {
+                    const other = all[int(0, 3)]!
+                    if (int(0, 1)) other.style.height = `${int(30, 200)}px`
+                    else other.style.marginLeft = `${int(0, 90)}px`
+                })
+            }
+        }
+        frames(300)
+        const { holds, tracks } = group.stats
+        if (holds + tracks > 0)
+            wrong.push(`${round}: ${holds} holds, ${tracks} tracks left`)
+        else await Promise.all(landings)
+        const posed = all.filter(({ style }) => style.translate || style.scale)
+        if (posed.length > 0) wrong.push(`${round}: a pose is left`)
+        group.dispose()
+        page.remove()
+    }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${rounds} layouts`
 }

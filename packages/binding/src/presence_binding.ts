@@ -78,19 +78,28 @@ function frameOf(node: HTMLElement): Affine {
     ]
 }
 
-const POP_READERS: PopReaders<HTMLElement> = {
-    style: (node) => getComputedStyle(node),
-    rect: (node) => {
-        // WebKit's rect of what its compositor moves is an old one, until the
-        // animation is set again; the computed style is always the present one
+/**
+ * Reads of one moment. WebKit's rect of what its compositor moves is an old
+ * one until the animation is set again, its computed style is always the
+ * present one, and its time goes on between the two: each is read with the
+ * running animations set to the time they had at the first.
+ */
+function popReaders(): PopReaders<HTMLElement> {
+    const times = new Map<Animation, CSSNumberish>()
+    const still = (node: HTMLElement): HTMLElement => {
         for (const one of node.getAnimations?.() ?? []) {
-            const { currentTime } = one
-            if (one.playState === 'running' && currentTime !== null)
-                one.currentTime = currentTime
+            const time = times.get(one) ?? one.currentTime
+            if (one.playState !== 'running' || time === null) continue
+            times.set(one, time)
+            one.currentTime = time
         }
-        return node.getBoundingClientRect()
-    },
-    frame: frameOf,
+        return node
+    }
+    return {
+        style: (node) => getComputedStyle(still(node)),
+        rect: (node) => still(node).getBoundingClientRect(),
+        frame: frameOf,
+    }
 }
 
 /** What enters and leaves by a binding, by its element. */
@@ -118,7 +127,7 @@ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
     if (carried(element, context)) return {}
     return {
         position: 'absolute',
-        ...popBox(element, POP_READERS),
+        ...popBox(element, popReaders()),
         margin: 0,
         boxSizing: 'border-box',
         pointerEvents: 'none',
