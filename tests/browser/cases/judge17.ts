@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, rng, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000 }
+export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_ENDS: 60000, B_SET: 60000 }
 
 /** A list on its own manual clock; `css(id)` and `cls(id, present)` of a row. */
 function page(host, mode, first, o = {}) {
@@ -420,5 +420,210 @@ export async function C_COST() {
         p.end(); host.remove(); await raf()
     }
     s.remove(); hs.restore()
+    say(lines(out))
+}
+
+/** E_MODEL with what a page does in truth: exits at any time, the page's own changes apart from them by some frames. Times are compared, not pictures. */
+export async function E_MODEL2() {
+    const hs = hush()
+    const bad = [], kinds = {}
+    let events = 0, runs = 0, commits = 0, looked = 0
+    const t0 = performance.now()
+    for (let seed = 1; performance.now() - t0 < 50000; seed += 8) {
+        const batch = []
+        for (let q = 0; q < 8; q++) {
+            const sd = seed + q
+            const r = rng(sd * 11 + 3)
+            const int = (a, b) => a + Math.floor(r() * (b - a + 1))
+            const pick = (l) => l[int(0, l.length - 1)]
+            const sel = [':last-child', ':nth-last-child(2)', ':nth-last-child(-n+3)', ':nth-last-child(odd)', ':only-child', ':nth-last-child(n+2)']
+            const c = `m${sd}`
+            const names = ['ux', 'uy', 'uz']
+            const one = () => `${pick(names)} ${pick([300, 1000, 2500])}ms linear ${pick([0, 0, 250, -130])}ms ${pick(['1', '3', 'infinite', '1.5'])} ${pick(['normal', 'alternate', 'reverse'])} ${pick(['none', 'both', 'forwards'])}`
+            const rules = []
+            for (let k = 0, m = int(1, 3); k < m; k++) rules.push(`.${c} > ${pick(sel)}${r() < 0.25 ? '::before' : ''} { animation: ${Array.from({ length: pick([1, 1, 2]) }, one).join(', ')} }`)
+            if (r() < 0.5) rules.push(`.${c} > * { transition: margin-left ${pick([300, 900])}ms linear ${pick([0, 0, 200])}ms } .${c}.t > ${pick(sel)} { margin-left: 50px } .${c}.u > ${pick(sel)} { margin-left: 90px }`)
+            const s = sheetOf(`@keyframes ux { from { translate: 0px } to { translate: 100px } } @keyframes uy { from { text-indent: 0px } to { text-indent: 100px } } @keyframes uz { from { color: red } } .${c} > *::before { content: 'x'; display: block; height: 3px } .${c}.held > *, .${c}.held > *::before { animation-play-state: paused !important } ${rules.join('\n')}`)
+            const ids = Array.from({ length: int(3, 8) }, (_, i) => `k${i}`)
+            const host = make('position:absolute;left:0;top:0;width:900px')
+            const mc = createManualClock()
+            const strict = r() < 0.2
+            const mk = (mode) => {
+                const box = make('', host)
+                const p = page(box, mode, ids, { list: c, mc, strict, exit: 0.08 })
+                const got = []
+                for (const t of KINDS) box.addEventListener(t, (e) => got.push(`${t} ${e.target.dataset.id}${e.pseudoElement} ${e.animationName ?? e.propertyName}`))
+                return { p, box, got, list: box.firstChild }
+            }
+            batch.push({ sd, r, int, pick, s, ids, shown: [...ids], host, mc, both: [mk('sync'), mk('popLayout')], log: [], rules, stop: false, calm: 0 })
+        }
+        await raf(); await raf(); await raf(); await raf()
+        for (let t = 0; t < 8; t++) {
+            for (const b of batch) {
+                if (b.stop) continue
+                const { int, pick, r } = b
+                const act = (what, op) => { b.log.push(what); for (const x of b.both) op(x) }
+                if (r() < 0.65) for (let k = 0, m = pick([1, 1, 2, 3]); k < m; k++) {
+                    if (r() < 0.2) b.shown = b.ids.filter((x) => b.shown.includes(x) || r() < 0.4)
+                    else if (b.shown.length) { const gone = b.shown.filter(() => r() < 0.3); if (!gone.length) gone.push(pick(b.shown)); b.shown = b.shown.filter((x) => !gone.includes(x)) }
+                    const next = [...b.shown]
+                    act(`show ${next.map((x) => x.slice(1)).join('')}`, (x) => x.p.show(next)); commits++
+                }
+                else { const v = pick(['held', 't', 'u']); act(v, (x) => x.list.classList.toggle(v)) }
+                const look = (x) => Array.from(x.box.querySelectorAll('.row:not(.leaves)')).flatMap((e) => e.getAnimations({ subtree: true }).map((a) => ({ k: `${e.dataset.id}${a.effect.pseudoElement ?? ''} ${a.animationName ?? a.transitionProperty}`, t: a.currentTime, s: a.playState, left: a.effect.getComputedTiming().endTime - a.currentTime }))).sort((a, z) => (a.k < z.k ? -1 : a.k > z.k ? 1 : a.t - z.t))
+                const [a, z] = b.both.map(look)
+                const open = (l) => l.filter((x) => x.left > 70)
+                const A = open(a), Z = open(z)
+                looked += A.length
+                const wrong = []
+                for (const x of A) if (!z.some((y) => y.k === x.k && Math.abs(y.t - x.t) <= 60 && (y.s === x.s))) wrong.push(`sync ${x.k} ${Math.round(x.t)} ${x.s}`)
+                for (const y of Z) if (!a.some((x) => y.k === x.k && Math.abs(y.t - x.t) <= 60 && (y.s === x.s))) wrong.push(`pop ${y.k} ${Math.round(y.t)} ${y.s}`)
+                if (wrong.length) { bad.push(`TIME #${b.sd} ${b.log.slice(-8).join('; ')}\n        ${wrong.slice(0, 5).join(' & ')}\n        ${b.rules.join(' ')}`); b.stop = true }
+            }
+            const wait = 4 + batch[0].int(0, 12)
+            for (let f = 0; f < wait; f++) await raf()
+            for (const b of batch) b.mc.frames(b.int(0, 9))
+            await raf(); await raf(); await raf()
+        }
+        for (const b of batch) {
+            runs++
+            const [a, z] = b.both.map((x) => [...x.got].sort())
+            events += a.length
+            if (!b.stop && a.join() !== z.join()) {
+                const left = [...z]
+                const less = a.filter((g) => { const i = left.indexOf(g); if (i < 0) return true; left.splice(i, 1); return false })
+                // one that came to its end as the last look was made
+                for (const [w, l] of [['lost', less], ['more', left]]) for (const g of l) { const k = `${w} ${g.split(' ')[0]}`; kinds[k] = (kinds[k] ?? 0) + 1 }
+                bad.push(`EVENTS #${b.sd} ${b.log.join('; ')}\n        lost ${less.slice(0, 4).join(' & ')} more ${left.slice(0, 4).join(' & ')}\n        ${b.rules.join(' ')}`)
+            }
+            for (const x of b.both) x.p.end()
+            b.host.remove(); b.s.remove()
+        }
+    }
+    hs.restore()
+    const few = (k) => bad.filter((x) => x.startsWith(k))
+    say(`runs ${runs} commits ${commits} events ${events} looked at ${looked}; times wrong ${few('TIME').length}, events wrong ${few('EVENTS').length} ${JSON.stringify(kinds)}\n    ${[...few('TIME').slice(0, 6), ...few('EVENTS').slice(0, 6)].join('\n    ')}`)
+}
+
+/** An item is taken out of the list in the handler of an event of one that stays (or as that event's frame goes on). */
+export async function E_ENDS() {
+    const hs = hush()
+    const s = sheetOf(`
+      @keyframes ux { from { translate: 0px } to { translate: 100px } }
+      .n1 > * { transition: translate 250ms linear } .n1.go > :last-child { translate: 100px 0 }
+      .n2 > * { transition: translate 250ms linear } .n2 > :last-child { translate: 100px 0 } .n2.go > * { translate: 0px 0 }
+      .n3.go > :last-child { animation: ux 250ms linear }
+      .n4.go > :last-child { animation: ux 250ms linear both }
+      .n5.go > :last-child { animation: ux 250ms linear infinite alternate }
+      .n6 > * { transition: margin-left 250ms linear } .n6.go > :nth-last-child(-n+2) { margin-left: 100px }
+      .n7 > * { transition: opacity 250ms linear } .n7.go > :last-child { opacity: 0.2 }`)
+    const out = {}
+    const ids = ['a', 'b', 'c', 'd']
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) for (const at of ['handler', 'frame of it', 'task after', '4 frames after']) for (const mode of ['sync', 'popLayout']) {
+        const host = make('position:absolute;left:0;top:0;width:400px')
+        const p = page(host, mode, ids, { list: `n${n}` })
+        const d = host.querySelector('[data-id=d]')
+        const list = host.firstChild
+        await raf(); await raf(); await sleep(20)
+        const got = []
+        for (const t of KINDS) host.addEventListener(t, (e) => { if (e.target === d) got.push(t.replace('animation', 'a-').replace('transition', 't-')) })
+        let left = false
+        const leave = () => { if (!left) { left = true; got.push('|'); p.show(['a', 'c', 'd']) } }
+        const type = [1, 2, 6, 7].includes(n) ? 'transitionend' : n === 5 ? 'animationiteration' : 'animationend'
+        host.addEventListener(type, (e) => {
+            if (e.target !== d || left) return
+            if (at === 'handler') leave()
+            if (at === 'frame of it') requestAnimationFrame(leave)
+            if (at === 'task after') setTimeout(leave, 0)
+            if (at === '4 frames after') requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(leave))))
+        })
+        list.classList.add('go')
+        const see = () => (n === 7 ? r1(getComputedStyle(d).opacity * 100) : Math.round(rect(d)[0]))
+        const t0 = performance.now()
+        while (!left && performance.now() - t0 < 900) await raf()
+        const row = [see()]
+        for (let f = 0; f < 22; f++) { await raf(); row.push(see()) }
+        const spread = n === 5 ? '' : Math.max(...row) - Math.min(...row)
+        out[`n${n} ${at} ${mode}`] = `${spread > 1 ? `MOVES ${row.join(' ')}` : n === 5 ? 'loop' : `still at ${row[0]}`} told ${got.join()}`
+        p.end(); host.remove()
+    }
+    s.remove(); hs.restore()
+    say(lines(out))
+}
+
+/** One minimal case for each thing found, for the same run on older commits. */
+export async function B_SET() {
+    const hs = hush()
+    const out = {}
+    const turn = async (name, css, o = {}) => {
+        const host = make('position:absolute;left:40px;top:10px;width:500px')
+        const p = page(host, 'popLayout', ['a', 'b', 'c'], { css: () => css, listCss: o.listCss })
+        await raf(); await raf()
+        const b = host.querySelector('[data-id=b]')
+        const c = host.querySelector('[data-id=c]')
+        const was = [rect(b).join(), rect(c).join()]
+        p.show(['a', 'c'])
+        const lifted = rect(b).join()
+        p.mc.frame(16); await raf()
+        p.show(['a', 'b', 'c'])
+        for (let i = 0; i < 20; i++) { p.mc.frame(16); await sleep(0) }
+        const now = [rect(b).join(), rect(c).join()]
+        out[name] = `${was[0] === lifted ? 'lift ok' : `LIFT ${was[0]} -> ${lifted}`}; ${was.join() === now.join() ? 'back ok' : `BACK ${was.join(' ; ')} -> ${now.join(' ; ')}`}`
+        p.end(); host.remove()
+    }
+    await turn('margin 0 + marginInline auto', { margin: 0, marginInline: 'auto', width: 200, height: 20 })
+    await turn('margin 8 + marginInlineStart 24', { margin: 8, marginInlineStart: 24, height: 20 })
+    await turn('margin 0 auto + marginBlockEnd 12', { margin: '0 auto', marginBlockEnd: 12, width: 200, height: 20 })
+    await turn('marginTop + marginBlock', { marginTop: 3, marginBlock: 9, height: 20 })
+    await turn('inset 0 + insetInlineStart 10', { position: 'relative', inset: 0, insetInlineStart: 10, height: 20 })
+    await turn('minWidth 100%, static list', { minWidth: '100%', height: 20 }, { listCss: { position: 'static', width: 300 } })
+    await turn('minWidth 100%, padded list', { minWidth: '100%', height: 20 }, { listCss: { padding: 16, width: 300 } })
+    await turn('minHeight 50%, static list', { minHeight: '50%' }, { listCss: { position: 'static', width: 300, height: 200 } })
+    await turn('maxWidth 50%, static list', { maxWidth: '50%', height: 20 }, { listCss: { position: 'static', width: 300 } })
+    await turn('maxHeight 30%, padded list', { maxHeight: '30%', height: 90 }, { listCss: { padding: 16, width: 300, height: 200 } })
+    await turn('aspectRatio 1, height 20 with a word', { aspectRatio: '1 / 1', width: 30 }, {})
+    // the bar that shows how far the page is read, and an exit anywhere on it
+    const bar = async (name, css, pos) => {
+        const s = sheetOf(`@keyframes grow { from { width: 0px } to { width: 100px } } .bar { position: fixed; top: 0; left: 0; height: 4px; animation: grow linear both; ${css} } .bar2 .list > * { animation: grow linear both; animation-timeline: view() }`)
+        const tall = make('position:absolute;left:0;top:0;width:200px')
+        const host = make('', tall)
+        if (pos) host.className = 'bar2'
+        const p = page(host, 'popLayout', ['a', 'b', 'c', 'd', 'e', 'f'], { css: { height: 200 } })
+        make('height:1500px', tall)
+        const el = make('', document.body); el.className = 'bar'
+        const e = pos ? host.querySelector('[data-id=f]') : el
+        window.scrollTo(0, 500); await raf(); await raf(); await raf()
+        const w = () => r1(Number.parseFloat(getComputedStyle(e).width))
+        const row = [w()]
+        for (const shown of [['a', 'c', 'd', 'e', 'f'], ['a', 'd', 'e', 'f'], ['a', 'e', 'f']]) { p.show(shown); p.mc.frames(20); await raf(); await raf(); row.push(w()) }
+        window.scrollTo(0, 400); await raf(); await raf()
+        row.push(`at 400: ${w()}`)
+        // the same, made anew: what is right
+        el.remove(); document.body.append(el); if (pos) { host.style.display = 'none'; host.offsetWidth; host.style.display = '' }
+        window.scrollTo(0, 400); await raf(); await raf()
+        row.push(`due ${w()}`)
+        window.scrollTo(0, 0); el.remove(); p.end(); tall.remove(); s.remove()
+        out[name] = row.join(' ')
+    }
+    if (CSS.supports('animation-timeline: scroll()')) { await bar('scroll bar of the page', 'animation-timeline: scroll(root)'); await bar('rows by view()', 'animation: none', true) }
+    // a component inside an item that leaves, with a transition of its own width
+    const s = sheetOf('.in { width: 200px; transition: width 300ms linear } .in.out { width: 0px }')
+    const host = make('position:absolute;left:0;top:0;width:400px')
+    const mc = createManualClock()
+    const t = { enter: ani.to({ opacity: 1 }, linear(0.1)), exit: ani.to({ opacity: 0 }, linear(0.1)) }
+    let set
+    const In = () => { const p = usePresence(t, { clock: mc.clock }); return h('b', { ref: p.ref, className: `in${p.isPresent ? '' : ' out'}`, style: { display: 'block', height: 9, ...p.style } }) }
+    const Row = () => { const p = usePresence(t, { clock: mc.clock }); return h('div', { ref: p.ref, style: { ...p.style } }, h(In)) }
+    const App = () => { const [on, go] = useState(true); set = go; return h(AnimatePresence, { mode: 'popLayout', initial: false }, on ? h(Row, { key: 1 }) : null) }
+    const root = createRoot(host)
+    flushSync(() => root.render(h(App)))
+    await raf(); await raf()
+    const inner = host.querySelector('.in')
+    flushSync(() => set(false))
+    const row = [rect(inner)[2]]
+    for (let i = 0; i < 4; i++) { await sleep(50); row.push(rect(inner)[2]) }
+    out['width of one inside'] = row.join(' ')
+    flushSync(() => root.unmount()); host.remove(); s.remove()
+    hs.restore()
     say(lines(out))
 }
