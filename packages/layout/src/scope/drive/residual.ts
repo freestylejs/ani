@@ -1,5 +1,6 @@
 import { WARNINGS } from '../../dev/warnings'
 import { containsFlat } from '../../dom'
+import { isStill } from '../../drawn_velocity'
 import { DEV } from '../../env'
 import type { Box } from '../../geometry'
 import type { TimeOrigin } from '../../held_size'
@@ -20,12 +21,7 @@ import {
 import type { Participants } from '../ledger/participants'
 import type { RunLedger } from '../ledger/runs'
 import { leaveRun } from '../ledger/runs'
-import type {
-    Geometry,
-    Participant,
-    ReducedMode,
-    TrackTime,
-} from '../model'
+import type { Geometry, Participant, ReducedMode, TrackTime } from '../model'
 import { rest, trackTime } from '../track_math'
 
 type ResidualConfig = ConfigView<'motionOf'>
@@ -96,12 +92,7 @@ export class ResidualPlanner {
         // passes the time it took before the caught landing settled: the
         // drive of a settled rider is a new one
         const { origin: began, resting } = time ?? trackTime(d)
-        const moving =
-            !resting &&
-            (Math.abs(residual.x) > 1e-6 ||
-                Math.abs(residual.y) > 1e-6 ||
-                Math.abs(residual.w) > 1e-6 ||
-                Math.abs(residual.h) > 1e-6)
+        const moving = !resting && !isStill(residual)
         const motion = this.#config.motionOf(p, reduced)
         // H13-08/P4-C10: preserve an anchored child's layoutAnchor in the
         // residual frame; the solve then rides the parent's drawn anchor

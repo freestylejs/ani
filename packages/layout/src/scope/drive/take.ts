@@ -509,7 +509,7 @@ export class DriveTake {
                 if (!rate) continue
                 const { fx, fy } = a.geometry ?? { fx: 0.5, fy: 0.5 }
                 const v = originVelocity(rate, fx, fy)
-                if (Math.hypot(v.x, v.y) > 1e-6) {
+                if (!isStill({ ...v, w: 0, h: 0 })) {
                     from = v
                     break
                 }

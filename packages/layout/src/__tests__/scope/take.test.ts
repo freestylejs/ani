@@ -331,6 +331,7 @@ function fixture() {
         ),
     }
     const config = {
+        threshold: 1,
         get waapi() {
             events.push('waapi')
             return state.waapi

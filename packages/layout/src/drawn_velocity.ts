@@ -21,8 +21,12 @@ export function originVelocity(
     return { x: v.x + fx * v.w, y: v.y + fy * v.h }
 }
 
-/** Below this rate, px/s, a channel is at rest. */
-const STILL_RATE = 1e-6
+/**
+ * Up to this rate, px/s, a channel is at rest. What is written is rounded, so
+ * a node that only holds its place while its parent is drawn resizing is
+ * measured with a rate of its own, of a few millionths of a pixel a second.
+ */
+const STILL_RATE = 1e-3
 
 /**
  * Whether a drawn box stands still. A node that stands still at a flush is at

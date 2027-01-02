@@ -212,6 +212,8 @@ const r6 = (v: number) => Math.round(v * 1e6) / 1e6
 const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
 /** The scope's default `threshold` (§5.1; the scenes set none). */
 const THRESHOLD = 1
+/** Up to this rate, px/s, a drawn box is at rest (§4.5). */
+const STILL = 1e-3
 /** §5.7's `moved` distance at a centred origin: its origin and size channels. */
 const channelDistance = (a: Box, b: Box) =>
     Math.max(
@@ -972,7 +974,7 @@ export async function runSequence(
             })
             return
         }
-        const moving = speed(rv) > 1e-6
+        const moving = speed(rv) > STILL
         // §5.7 on the residual: at a flush a rider with no running residual
         // re-plans only when its (B − h) is at least `threshold` from its A;
         // below it, it rides h at A (the engine's sub-threshold rule; real
@@ -1531,17 +1533,22 @@ export async function runSequence(
                 // R10 (5.A ruling): the release's read adopts a held resize in
                 // place, which no frame drew: from this task the node is
                 // presented at its CSS box under the pose last painted (a
-                // translation: the hold has no scale), as a c.bare's is
-                // (measured truth, §4.5). The release origin above stays the
-                // painted one (§5.10)
+                // translation, and a scale while its size channels run), as a
+                // c.bare's is (measured truth, §4.5). The release origin above
+                // stays the painted one (§5.10)
                 const shown = lastPainted.get(it.name)
                 const laidOut = heldResized.get(it.name)
                 if (laidOut && shown) {
+                    const w = (it.layout.w * shown.w) / laidOut.w
+                    const h = (it.layout.h * shown.h) / laidOut.h
+                    const from = centre(laidOut)
+                    const to = centre(it.layout)
+                    const drawn = centre(shown)
                     lastPainted.set(it.name, {
-                        x: it.layout.x + shown.x - laidOut.x,
-                        y: it.layout.y + shown.y - laidOut.y,
-                        w: it.layout.w,
-                        h: it.layout.h,
+                        x: to.x + drawn.x - from.x - w / 2,
+                        y: to.y + drawn.y - from.y - h / 2,
+                        w,
+                        h,
                     })
                 }
                 heldResized.delete(it.name)
@@ -1866,7 +1873,7 @@ export async function runSequence(
                 if (from.frames !== frames) continue
                 const dv = from.velocity.get(departing.name)
                 if (!dv) continue
-                const v: Box | null = speed(dv) > 1e-6 ? dv : null
+                const v: Box | null = speed(dv) > STILL ? dv : null
                 const moving = v !== null
                 const seg = segment(
                     motion,
@@ -1981,7 +1988,7 @@ export async function runSequence(
                     forget(it.name)
                     continue
                 }
-                const moving = Math.abs(ov.x) + Math.abs(ov.y) > 1e-6
+                const moving = Math.max(Math.abs(ov.x), Math.abs(ov.y)) > STILL
                 // an origin track: the box at A's size about the presented origin
                 const o = centre(lastPainted.get(it.name) ?? B)
                 const L = it.layout
@@ -2030,7 +2037,7 @@ export async function runSequence(
                     seg0 && running(seg0, lastFrame)
                         ? drawnVelocity(it.name)
                         : null
-                const moving = v !== null && speed(v) > 1e-6
+                const moving = v !== null && speed(v) > STILL
                 seg = segment(
                     motion,
                     moving ? (lastPainted.get(it.name) ?? B) : B,

@@ -149,12 +149,12 @@ describe('residual planning', () => {
             null,
             null,
             null,
-            23
+            { origin: 23, resting: true }
         )
         expect(d.origin).toBe(23)
         expect(d.track?.moving).toBe(false)
-        // Explicit null means the caught residual was moving, even if the
-        // live drive now has a pending rest origin.
+        // the caught residual was moving, even if the live drive now has a
+        // pending rest origin
         f.planner.plan(
             f.p,
             drawn,
@@ -165,7 +165,7 @@ describe('residual planning', () => {
             null,
             null,
             null,
-            null
+            { origin: 23, resting: false }
         )
         expect(d.origin).toBe(23)
         expect(d.track).toMatchObject({ moving: true, delay: 0 })
@@ -240,7 +240,7 @@ describe('residual planning', () => {
             parent,
             null,
             null,
-            19
+            { origin: 19, resting: true }
         )
         expect(f.p.drive!.track!.anchor).toMatchObject({ seedX: 0, seedY: 0 })
     })
