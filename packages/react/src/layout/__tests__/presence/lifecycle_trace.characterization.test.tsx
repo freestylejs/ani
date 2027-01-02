@@ -17,7 +17,7 @@ import {
     useLayoutEffect,
 } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { standIn } from '../../../../../binding/src/__tests__/stand_in'
+import { laidOut, standIn } from '../../../../../binding/src/__tests__/stand_in'
 import { createManualClock } from '../../../../../core/src/testing/index'
 import { act, mount } from '../../../__tests__/helpers'
 import {
@@ -237,6 +237,7 @@ async function popTokenTrace() {
             rectReads++
             return fakeRect(30, 10, 40, 20)
         })
+        laidOut(element, 30, 10)
 
         await view.rerender(<App token={1} present={false} />)
         const first = { rectReads, style }
@@ -677,6 +678,7 @@ async function seamStyleTrace() {
     try {
         const pop = view.container.querySelector('[data-pop]') as HTMLElement
         standIn(pop, () => fakeRect(30, 10, 40, 20))
+        laidOut(pop, 30, 10)
         await view.rerender(
             <>
                 <PresenceContext.Provider value={syncContext}>
@@ -1268,7 +1270,8 @@ describe('presence lifecycle characterization', () => {
         // base 4d917f4
         const expected = {
             first: {
-                rectReads: 5,
+                // what it is placed in is measured after the commit
+                rectReads: 1,
                 style: {
                     position: 'absolute',
                     inset: '10.0000px auto auto 30.0000px',
@@ -1292,7 +1295,7 @@ describe('presence lifecycle characterization', () => {
                 },
             },
             second: {
-                rectReads: 10,
+                rectReads: 2,
                 style: {
                     position: 'absolute',
                     inset: '10.0000px auto auto 30.0000px',

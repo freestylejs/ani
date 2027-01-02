@@ -41,3 +41,11 @@ export function standIn(
         }
     }
 }
+
+/** What the DOM itself says of where `element` is in the flow. */
+export function laidOut(element: HTMLElement, left: number, top: number): void {
+    Object.defineProperties(element, {
+        offsetLeft: { configurable: true, value: left },
+        offsetTop: { configurable: true, value: top },
+    })
+}

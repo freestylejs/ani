@@ -141,11 +141,20 @@ interface Lifted {
 
 const lifts = /*@__PURE__*/ new WeakMap<Element, Lifted>()
 
+/** How many times `own` is drawn: once where nothing tells. */
+const ratio = (drawn: number, own: number) => (own && drawn / own) || 1
+
 /** How far apart a frame is measured, in px: far, as rects are rounded. */
 const SPAN = 1000
 
 /** How near to where it was an element has to be, in px. */
 const NEAR = 0.05
+
+/** How large it is: the page may have a size of its own for it. */
+function sizeOf({ width, height }: Lifted, { style }: Drawn) {
+    const own = borderBox(style)
+    return [own.width || width, own.height || height] as const
+}
 
 /** Sets where a lifted element is, at once. */
 function put(element: HTMLElement, left: number, top: number): void {
@@ -161,7 +170,7 @@ function put(element: HTMLElement, left: number, top: number): void {
  * rects of the element itself, set at three places in it.
  */
 function frameOf(element: HTMLElement, lifted: Lifted): Affine {
-    const { left, top, width, height } = lifted
+    const { left, top } = lifted
     // the way things scroll, so that no scroller gets shorter by it
     const { direction, writingMode } = getComputedStyle(
         element.parentElement ?? element
@@ -181,7 +190,7 @@ function frameOf(element: HTMLElement, lifted: Lifted): Affine {
     const b = (u.top - o.top) / span
     const c = (v.left - o.left) / SPAN
     const d = (v.top - o.top) / SPAN
-    const [x, y] = startOf([a, b, c, d, 0, 0], now, width, height)
+    const [x, y] = startOf([a, b, c, d, 0, 0], now, ...sizeOf(lifted, now))
     return [a, b, c, d, x - a * left - c * top, y - b * left - d * top]
 }
 
@@ -225,16 +234,19 @@ export function land(element: HTMLElement): void {
     for (let step = 0; ; step++) {
         const { left, top, width, height } = lifted
         const now = drawnNow(element)
-        // nothing of it is drawn
-        if (now.rect.width === 0 && now.rect.height === 0) return
+        const size = now.rect
+        // it has no box at all
+        if (!size.width && !size.height && !element.getClientRects().length)
+            return
         // in a block that is scaled, and no more, its size tells by how much
-        const [l, t] = cornerOf(IDENTITY, now.style, width, height)
-        const [r, b] = cornerOf([-1, 0, 0, -1, 0, 0], now.style, width, height)
-        const sx = now.rect.width / (-r - l) || 1
-        const sy = now.rect.height / (-b - t) || 1
+        const own = sizeOf(lifted, now)
+        const [l, t] = cornerOf(IDENTITY, now.style, ...own)
+        const [r, b] = cornerOf([-1, 0, 0, -1, 0, 0], now.style, ...own)
+        const sx = ratio(size.width, -r - l)
+        const sy = ratio(size.height, -b - t)
         const scaled: Affine = [sx, 0, 0, sy, 0, 0]
         const [x0, y0] = startOf(scaled, wanted, width, height)
-        const [x1, y1] = startOf(scaled, now, width, height)
+        const [x1, y1] = startOf(scaled, now, ...own)
         const off = Math.max(Math.abs(x0 - x1), Math.abs(y0 - y1))
         if (off < NEAR) return
         if (off < least) {
@@ -267,9 +279,8 @@ function guessed(element: HTMLElement, drawn: Drawn) {
     if (block && style && style.position !== 'static') {
         const { left, top, width, height } = block.getBoundingClientRect()
         const size = borderBox(style)
-        // an inline box has no size of its own
-        const sx = (size.width && width / size.width) || 1
-        const sy = (size.height && height / size.height) || 1
+        const sx = ratio(width, size.width)
+        const sy = ratio(height, size.height)
         const x = Number.parseFloat(style.borderLeftWidth) || 0
         const y = Number.parseFloat(style.borderTopWidth) || 0
         frame = [
