@@ -1176,12 +1176,7 @@ export async function LA19(): Promise<string> {
     turned.mode('popLayout')
     for (const when of ['at once', 'a frame later']) {
         try {
-            expectBox(
-                turned.row('b'),
-                stood,
-                0.2,
-                `lifted on its way, ${when}`
-            )
+            expectBox(turned.row('b'), stood, 0.2, `lifted on its way, ${when}`)
         } catch (error) {
             wrong.push((error as Error).message)
         }
