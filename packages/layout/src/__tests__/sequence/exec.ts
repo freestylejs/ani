@@ -1100,6 +1100,11 @@ export async function runSequence(
     const bareWarned = new Set<string>()
     /** Moving participants changed by c.bare since the last flush (I8 waived). */
     const bareStale = new Set<string>()
+    /** The origin last painted of a hold whose release adopted a resize in place. */
+    const adoptedShown = new Map<
+        string,
+        { readonly frames: number; readonly origin: { x: number; y: number } }
+    >()
     /** Frames drawn since each take (a painted hold, §4.5). */
     const takenAt = new Map<string, number>()
 
@@ -1545,6 +1550,7 @@ export async function runSequence(
                     const from = centre(laidOut)
                     const to = centre(it.layout)
                     const drawn = centre(shown)
+                    adoptedShown.set(it.name, { frames, origin: drawn })
                     lastPainted.set(it.name, {
                         x: to.x + drawn.x - from.x - w / 2,
                         y: to.y + drawn.y - from.y - h / 2,
@@ -1701,8 +1707,11 @@ export async function runSequence(
                 forget(it.name)
                 keyed.add(it.name)
                 // the change restores owned styles in this task (§4.7): what the
-                // next paint shows is the restored box, not the last frame's
-                lastPainted.set(it.name, platform.painted(it.el, root))
+                // next paint shows is the restored box, not the last frame's,
+                // and what it holds under it
+                for (const q of items.values())
+                    if (q === it || q.spec.parent === it.name)
+                        lastPainted.set(q.name, platform.painted(q.el, root))
                 return
             }
             case 'kill': {
@@ -1930,22 +1939,24 @@ export async function runSequence(
             // a flush writes a landing's first pose, also one no frame has
             // drawn: it is presented at the origin it starts from, no more at
             // the CSS box of a resize its release adopted (§5.10; R10)
-            const landing = segments.get(it.name)
-            if (p.hold === 'landing' && landing && !landing.started) {
-                const o = centre(landing.spec.before)
+            const adopted = adoptedShown.get(it.name)
+            if (adopted?.frames === frames && p.hold === 'landing') {
                 const { w, h } = lastPainted.get(it.name) ?? it.layout
                 lastPainted.set(it.name, {
-                    x: o.x - w / 2,
-                    y: o.y - h / 2,
+                    x: adopted.origin.x - w / 2,
+                    y: adopted.origin.y - h / 2,
                     w,
                     h,
                 })
             }
+            adoptedShown.delete(it.name)
             // a running node whose A did not move keeps its own view-space
             // track, also under a re-planned parent (H18-B; 5.A R9 re-ruled);
-            // one with a new identity (§4.7) is presented at its A from here
+            // one with a new identity (§4.7) is presented at its A from here,
+            // unless a hold taken since already lands it
             if (diff(old, it.layout) < 1e-9) {
-                if (rekeyed.has(it.name)) lastPainted.set(it.name, it.layout)
+                if (rekeyed.has(it.name) && p.hold !== 'landing')
+                    lastPainted.set(it.name, it.layout)
                 continue
             }
             if (rekeyed.has(it.name)) {
