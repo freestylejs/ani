@@ -9,8 +9,6 @@ const DEFAULT_MAX_NODES = 300
 const MOVER_HEADROOM = 0.8
 const DEFAULT_MAX_PARTICIPANTS = 2000
 const DEFAULT_RETAIN = 1
-const MIN_SCALE = 1 / 50
-const MAX_SCALE = 50
 /** The maximum depth of a shadow-root walk. */
 const MAX_SHADOW_DEPTH = 1000
 /** Why a node fails the support check (§4.2). */
@@ -33,9 +31,7 @@ export {
     DEFAULT_THRESHOLD,
     HOLD_ORIGIN_TOL,
     IDENTITY_MATRIX,
-    MAX_SCALE,
     MAX_SHADOW_DEPTH,
-    MIN_SCALE,
     MOVER_HEADROOM,
     NO_ANCESTRY,
     NO_FLAT,

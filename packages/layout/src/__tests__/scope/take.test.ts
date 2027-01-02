@@ -2382,7 +2382,7 @@ describe('DriveTake D-32 direct pins', () => {
         const solver = await import('../../solve')
         if (retake) f.landing()
         p.geometry = geometry()
-        const analytic = { x: 70, y: 20, w: 150, h: 100 }
+        const analytic = { ...a, x: 70, y: 20 }
         f.setFrame([
             [
                 p,

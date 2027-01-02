@@ -51,19 +51,6 @@ let warnings: string[] = []
 let diagnostics: LayoutDiagnostic[] = []
 let stopDiagnostics: (() => void) | null = null
 
-/** Whether the browser has `scrollend`: the scope feature-tests `onscrollend` when it arms. */
-function scrollEnd(supported: boolean): void {
-    if (supported) {
-        Object.defineProperty(window, 'onscrollend', {
-            configurable: true,
-            writable: true,
-            value: null,
-        })
-    } else {
-        Reflect.deleteProperty(window, 'onscrollend')
-    }
-}
-
 beforeEach(() => {
     warnings = []
     diagnostics = []
@@ -133,7 +120,6 @@ afterEach(() => {
     stopDiagnostics?.()
     stopDiagnostics = null
     vi.restoreAllMocks()
-    Reflect.deleteProperty(window, 'onscrollend')
     document.body.innerHTML = ''
 })
 
@@ -142,8 +128,7 @@ function handoffs(): LayoutDiagnostic[] {
 }
 
 /** A scroller with one shared item in it, a scope, and a baseline flush. */
-async function setup(options: { scrollEnd: boolean }) {
-    scrollEnd(options.scrollEnd)
+async function setup() {
     const clock = createManualClock()
     const group = createLayoutGroup({ clock: clock.clock, motion })
     const scroller = document.createElement('div')
@@ -182,7 +167,6 @@ const NO_FLIGHT = { status: 'no-change', snapped: [] }
 
 describe('§5.8 listeners', () => {
     it('arms one passive capture-phase scroll and scrollend pair per event root while a shared participant exists', async () => {
-        scrollEnd(true)
         const added = vi.spyOn(document, 'addEventListener')
         const removed = vi.spyOn(document, 'removeEventListener')
         const group = createLayoutGroup({ motion })
@@ -226,19 +210,7 @@ describe('§5.8 listeners', () => {
         group.dispose()
     })
 
-    it('without scrollend, arms only the scroll listener', () => {
-        scrollEnd(false)
-        const added = vi.spyOn(document, 'addEventListener')
-        const group = createLayoutGroup({ motion })
-        const shared = document.createElement('div')
-        document.body.append(shared)
-        group.add(shared, { layoutId: 'x' })
-        expect(added.mock.calls.map((call) => call[0])).toEqual(['scroll'])
-        group.dispose()
-    })
-
     it('listens on every shadow root holding a participant, and drops it with the last one; dispose disarms everything', async () => {
-        scrollEnd(true)
         const host = document.createElement('div')
         document.body.append(host)
         const root = host.attachShadow({ mode: 'closed' })
@@ -270,11 +242,10 @@ describe('§5.8 listeners', () => {
 })
 
 describe('§5.8 the degraded handoff', () => {
-    it('a handoff out of an active container appears at A, warns once, and stays degraded however much time passes', async () => {
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+    it('a handoff out of an active container appears at A and says so once, however many frames the group has run', async () => {
+        const { clock, group, scroller, item, removeItem } = await setup()
         // a synthetic scroll event does not bubble: the capture phase sees it
+        vi.spyOn(performance, 'now').mockReturnValue(1000)
         scroller.dispatchEvent(new Event('scroll'))
         clock.frames(120)
         const first = handoff(group, item, removeItem, document.body)
@@ -287,7 +258,7 @@ describe('§5.8 the degraded handoff', () => {
         })
         expect(warnings).toEqual([])
 
-        // still active: time never clears it
+        // still active: the group's clock says nothing of a scroll
         clock.frames(600)
         const again = document.createElement('div')
         scroller.append(again)
@@ -315,9 +286,7 @@ describe('§5.8 the degraded handoff', () => {
     })
 
     it('after scrollend the handoff flies', async () => {
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+        const { clock, group, scroller, item, removeItem } = await setup()
         scroller.dispatchEvent(new Event('scroll'))
         scroller.dispatchEvent(new Event('scrollend'))
         const { lead, run } = handoff(group, item, removeItem, document.body)
@@ -329,11 +298,9 @@ describe('§5.8 the degraded handoff', () => {
         group.dispose()
     })
 
-    it('without scrollend, a handoff flies once the container has been quiet for 150 ms', async () => {
+    it('a scroll that ends without a scrollend, as when the content shrinks, holds a handoff back for 150 ms only', async () => {
         const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: false,
-        })
+        const { clock, group, scroller, item, removeItem } = await setup()
         scroller.dispatchEvent(new Event('scroll'))
         now.mockReturnValue(1100)
         scroller.dispatchEvent(new Event('scroll'))
@@ -346,14 +313,10 @@ describe('§5.8 the degraded handoff', () => {
         group.dispose()
     })
 
-    it('without scrollend, a container that has just scrolled degrades a handoff out of it', async () => {
+    it('a container that has just scrolled degrades a handoff out of it', async () => {
         const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
-        const { group, scroller, item, removeItem } = await setup({
-            scrollEnd: false,
-        })
+        const { group, scroller, item, removeItem } = await setup()
         scroller.dispatchEvent(new Event('scroll'))
-        // not listened to where the browser has none
-        scroller.dispatchEvent(new Event('scrollend'))
         now.mockReturnValue(1149)
         const { lead, authored, run } = handoff(
             group,
@@ -369,7 +332,6 @@ describe('§5.8 the degraded handoff', () => {
     })
 
     it('a scroll before the scope has a shared participant is not seen', async () => {
-        scrollEnd(false)
         const clock = createManualClock()
         const group = createLayoutGroup({ clock: clock.clock, motion })
         const scroller = document.createElement('div')
@@ -389,9 +351,7 @@ describe('§5.8 the degraded handoff', () => {
     })
 
     it('inside to inside: a new lead in the same active container flies', async () => {
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+        const { clock, group, scroller, item, removeItem } = await setup()
         scroller.dispatchEvent(new Event('scroll'))
         const { lead, run } = handoff(group, item, removeItem, scroller)
         expect(lead.style.translate).toBe('-350px 60px')
@@ -401,7 +361,7 @@ describe('§5.8 the degraded handoff', () => {
     })
 
     it('a handoff from a live exiting node out of an active container neither flies nor crossfades', async () => {
-        const { group, scroller, item } = await setup({ scrollEnd: true })
+        const { group, scroller, item } = await setup()
         const release = vi.fn()
         const unlink = linkPresence(item, {
             exiting: true,
@@ -429,9 +389,7 @@ describe('§5.8 the degraded handoff', () => {
 describe('§5.8 the document scroller and the viewport-fixed lead', () => {
     it('a handoff while the document scrolls degrades only for a viewport-fixed lead', async () => {
         for (const position of ['fixed', 'absolute'] as const) {
-            const { clock, group, item, removeItem } = await setup({
-                scrollEnd: true,
-            })
+            const { clock, group, item, removeItem } = await setup()
             document.dispatchEvent(new Event('scroll'))
             const { lead, authored, run } = handoff(
                 group,
@@ -454,7 +412,7 @@ describe('§5.8 the document scroller and the viewport-fixed lead', () => {
     })
 
     it('a lead inside a fixed container is viewport-fixed', async () => {
-        const { group, item, removeItem } = await setup({ scrollEnd: true })
+        const { group, item, removeItem } = await setup()
         const sheet = document.createElement('div')
         sheet.style.position = 'fixed'
         document.body.append(sheet)
@@ -474,9 +432,7 @@ describe('§5.8 the document scroller and the viewport-fixed lead', () => {
 
     it('a fixed lead whose offsetParent walk passes the fixed element on to the body (Gecko) is viewport-fixed', async () => {
         for (const nested of [false, true]) {
-            const { group, item, removeItem } = await setup({
-                scrollEnd: true,
-            })
+            const { group, item, removeItem } = await setup()
             const sheet = document.createElement('div')
             sheet.style.position = 'fixed'
             document.body.append(sheet)
@@ -508,9 +464,7 @@ describe('§5.8 the document scroller and the viewport-fixed lead', () => {
 
 describe('§5.8 a reparent out of an active container', () => {
     it('a participant moved out of an active container appears at A, a running track ends', async () => {
-        const { clock, group, scroller, item } = await setup({
-            scrollEnd: true,
-        })
+        const { clock, group, scroller, item } = await setup()
         const card = document.createElement('div')
         scroller.append(card)
         place(card, { x: 10, y: 200, w: 100, h: 40 })
@@ -539,7 +493,7 @@ describe('§5.8 a reparent out of an active container', () => {
     })
 
     it('a participant moved within the active container still animates', async () => {
-        const { clock, group, scroller } = await setup({ scrollEnd: true })
+        const { clock, group, scroller } = await setup()
         const inner = document.createElement('div')
         scroller.append(inner)
         const card = document.createElement('div')
@@ -563,7 +517,6 @@ describe('§5.8 a reparent out of an active container', () => {
 
 describe('§5.8 listeners on every shadow root of the flat-ancestor chain', () => {
     it('a scroller inside an open root that holds no participant, around the slot of a shared item: the handoff out of it does not fly', async () => {
-        scrollEnd(true)
         const clock = createManualClock()
         const group = createLayoutGroup({ clock: clock.clock, motion })
         const host = document.createElement('div')
@@ -595,7 +548,6 @@ describe('§5.8 listeners on every shadow root of the flat-ancestor chain', () =
 
     it('a scroller in an outer root around the root that holds the shared item: the handoff out of it does not fly', async () => {
         for (const mode of ['open', 'closed'] as const) {
-            scrollEnd(true)
             diagnostics = []
             const clock = createManualClock()
             const group = createLayoutGroup({ clock: clock.clock, motion })
@@ -631,7 +583,6 @@ describe('§5.8 listeners on every shadow root of the flat-ancestor chain', () =
     })
 
     it('arms a root on the chain at the pass that walks it, and disarms it at the end of the task in which no chain reaches it', async () => {
-        scrollEnd(true)
         const clock = createManualClock()
         const group = createLayoutGroup({ clock: clock.clock, motion })
         const host = document.createElement('div')
@@ -675,7 +626,6 @@ describe('§5.8 listeners on every shadow root of the flat-ancestor chain', () =
 describe('§5.8 the viewport-fixed test covers reparents', () => {
     /** A shared participant arms the listeners; `card` is a plain participant in the document. */
     async function cardSetup() {
-        scrollEnd(true)
         const clock = createManualClock()
         const group = createLayoutGroup({ clock: clock.clock, motion })
         const shared = document.createElement('div')
@@ -752,9 +702,7 @@ describe('§5.8 the viewport-fixed test covers reparents', () => {
 
 describe('§5.8 a degraded lead with a presence', () => {
     it('enters under its presence, with no flight', async () => {
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+        const { clock, group, scroller, item, removeItem } = await setup()
         scroller.dispatchEvent(new Event('scroll'))
         group.capture()
         removeItem()
@@ -792,9 +740,7 @@ describe('§5.8 a degraded lead with a presence', () => {
 
 describe('§5.8 disarm at the end of the task', () => {
     it('a lead removed and re-added in one task keeps the listeners and the active state', async () => {
-        const { group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+        const { group, scroller, item, removeItem } = await setup()
         const removed = vi.spyOn(document, 'removeEventListener')
         scroller.dispatchEvent(new Event('scroll'))
         // one task: the lead unmounts and a new one mounts in its place
@@ -825,9 +771,7 @@ describe('§5.8 disarm at the end of the task', () => {
     })
 
     it('a real disarm clears the active state', async () => {
-        const { clock, group, scroller, item, removeItem } = await setup({
-            scrollEnd: true,
-        })
+        const { clock, group, scroller, item, removeItem } = await setup()
         const removed = vi.spyOn(document, 'removeEventListener')
         scroller.dispatchEvent(new Event('scroll'))
         removeItem()

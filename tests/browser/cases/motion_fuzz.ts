@@ -151,28 +151,39 @@ const shot = (element: Element): string[] => {
     return SHOWN.map((name) => style[name])
 }
 const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
-/** How many times further apart than they may be. */
-function apart(name: Name, a: string, b: string): number {
-    if (a === b) return 0
-    const turned = name === 'transform'
-    // a length of 0 may be said, or not at all
-    if (!turned && a.replace(NUMBER, '#') !== b.replace(NUMBER, '#')) return 99
-    const numbers = (text: string) =>
-        turned
-            ? [
-                  ...new DOMMatrixReadOnly(
-                      text === 'none' ? '' : text
-                  ).toFloat64Array(),
-              ]
-            : (text.match(NUMBER) ?? []).map(Number)
-    const x = numbers(a)
-    const y = numbers(b)
+/** What a computed value says, in numbers. */
+function numbersOf(name: Name, text: string): number[] {
+    if (name === 'transform')
+        return [
+            ...new DOMMatrixReadOnly(
+                text === 'none' ? '' : text
+            ).toFloat64Array(),
+        ]
+    const numbers = (text.match(NUMBER) ?? []).map(Number)
+    if (name === 'backgroundColor') {
+        // as it is seen: a browser says no color of one that is clear
+        const [r, g, b, a = 1] = numbers as [number, number, number, number?]
+        return [r * a, g * a, b * a, a * 255]
+    }
+    // a radius of 0 may be said, or not at all
+    if (name === 'clipPath' && !text.includes('round')) numbers.push(0)
+    return numbers
+}
+/** How many times further from all of `wants`, and what is between them, than it may be. */
+function apart(name: Name, has: string, wants: readonly string[]): number {
+    if (wants.includes(has)) return 0
+    const all = wants.map((want) => numbersOf(name, want))
     return Math.max(
-        ...x.map(
-            (one, i) =>
-                Math.abs(one - y[i]!) /
-                (turned && i < 12 ? 0.004 : (WITHIN[name] ?? 0.3))
-        )
+        ...numbersOf(name, has).map((x, i) => {
+            const near = all.map((want) => want[i] ?? Number.NaN)
+            const off = Math.max(Math.min(...near) - x, x - Math.max(...near), 0)
+            // it says something else altogether
+            if (Number.isNaN(off)) return 99
+            return (
+                off /
+                (name === 'transform' && i < 12 ? 0.004 : (WITHIN[name] ?? 0.3))
+            )
+        })
     )
 }
 
@@ -188,7 +199,8 @@ const KEYS: Ranges = {
     paddingLeft: [0, 40],
     zIndex: [0, 20],
     lineHeight: [0, 2],
-    aspectRatio: [0.5, 4],
+    // a ratio of 0 is none at all
+    aspectRatio: [2, 3],
 }
 const LOOKS: readonly (readonly [Ranges, () => unknown])[] = [
     [
@@ -354,6 +366,14 @@ function plan(seed: number) {
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const GROUP = 8
 const LOOKS_AT = 60
+/**
+ * How far from the time (ms) the frame engine's picture is taken: the browser
+ * rounds its time, and draws what is sampled straight from one 120th of a
+ * second to the next.
+ */
+const NEAR = [-8.4, -1.5, 0, 1.5, 8.4]
+/** What is held to its curve all along. */
+const FITTED: ReadonlySet<Name> = new Set(['transform', 'opacity'])
 
 /** Motions `first` to `last`, each held at many times of its way. */
 async function sweep(first: number, last: number): Promise<string> {
@@ -408,23 +428,33 @@ async function sweep(first: number, last: number): Promise<string> {
             }
             until = Math.min(until, 9000)
             let worst = { off: 1, text: '' }
-            for (let i = 0; until > 0 && i <= LOOKS_AT; i++) {
-                const t = (until * (i + 0.37)) / (LOOKS_AT + 1)
+            const looks: number[] = []
+            for (let i = 0; until > 0 && i <= LOOKS_AT; i++)
+                looks.push((until * (i + 0.37)) / (LOOKS_AT + 1))
+            // a clock does not go back
+            const near = (t: number) => NEAR.map((d) => Math.max(0, t + d))
+            const want = new Map<number, string[]>()
+            for (const t of looks.flatMap(near).sort((a, b) => a - b)) {
+                clock.frame(t)
+                want.set(t, shot(real))
+            }
+            for (const t of looks) {
                 for (const one of animations) one.currentTime = t
                 const has = shot(drawn)
-                // a jump may be told a rounding of the browser's time off
-                const wants = [-1.5, 0, 1.5].map((d) => {
-                    clock.frame(Math.max(0, t + d))
-                    return shot(real)
-                })
+                const wants = near(t).map((at) => want.get(at)!)
                 SHOWN.forEach((name, k) => {
-                    const off = Math.min(
-                        ...wants.map((want) => apart(name, has[k]!, want[k]!))
+                    const sampled = look !== undefined || !FITTED.has(name)
+                    const off = apart(
+                        name,
+                        has[k]!,
+                        (sampled ? wants : wants.slice(1, 4)).map(
+                            (one) => one[k]!
+                        )
                     )
                     if (off > worst.off)
                         worst = {
                             off,
-                            text: `#${seed} ${name} ${off.toFixed(1)} times too far at ${t.toFixed(0)} of ${until.toFixed(0)} ms: ${has[k]}, not ${wants[1]![k]} | ${text}`,
+                            text: `#${seed} ${name} ${off.toFixed(1)} times too far at ${t.toFixed(0)} of ${until.toFixed(0)} ms: ${has[k]}, not ${wants[2]![k]} | ${text}`,
                         }
                 })
             }

@@ -1259,7 +1259,7 @@ describe('react presence', () => {
     })
 
     describe('while a transition waits for data', () => {
-        const never = new Promise<never>(() => {})
+        const never = new Promise<never>(() => undefined)
         const motion = {
             initial: { opacity: 0 },
             enter: ani.to(
@@ -1273,7 +1273,7 @@ describe('react presence', () => {
         async function leaveThen(next: string[]) {
             const clock = createManualClock()
             const exits: string[] = []
-            let set: (ids: string[]) => void = () => {}
+            let set: (ids: string[]) => void = () => undefined
             function Row({ id }: { id: string }) {
                 const presence = usePresence(motion, { clock: clock.clock })
                 if (id === 'D') throw never
@@ -1316,9 +1316,7 @@ describe('react presence', () => {
                 frames,
                 set: (ids: string[]) => act(async () => set(ids)),
                 look: () =>
-                    [
-                        ...view.container.querySelectorAll<HTMLElement>('i'),
-                    ].map(
+                    [...view.container.querySelectorAll<HTMLElement>('i')].map(
                         ({ dataset, style }) =>
                             `${dataset.id} ${dataset.present} ${Number(style.opacity || 1).toFixed(1)}`
                     ),

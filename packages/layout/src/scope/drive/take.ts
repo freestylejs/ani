@@ -263,13 +263,13 @@ export class DriveTake {
         // node is not in the frame, a key restore since the last frame changed it
         // or an ancestor, or the author resized it since without a capture;
         // none of these is camera motion): then the take's own read (5.A R6)
+        const restored = frame.isKeyRestored([p, ...chainOf(p)])
         const solved = drawnMap.get(p)
-        const baselined =
+        const resized =
             solved !== undefined &&
-            Math.abs(solved.w - rect.w) <= HOLD_SIZE_TOL &&
-            Math.abs(solved.h - rect.h) <= HOLD_SIZE_TOL &&
-            !frame.isKeyRestored([p, ...chainOf(p)])
-        const analytic = baselined ? solved : rect
+            (Math.abs(solved.w - rect.w) > HOLD_SIZE_TOL ||
+                Math.abs(solved.h - rect.h) > HOLD_SIZE_TOL)
+        const analytic = (restored || resized ? undefined : solved) ?? rect
         const takeX = retake ? retake.takeX : rect.x + g.fx * rect.w
         const takeY = retake ? retake.takeY : rect.y + g.fy * rect.h
         const drawnVelocity = engine.rates.get(p) ?? ZERO_VELOCITY
@@ -280,7 +280,7 @@ export class DriveTake {
             rect,
             retake,
             drawnVelocity,
-            baselined
+            resized
         )
         if (!p.drive) startStatic(this.#ports.starter, config, p, g)
         const [holdLayoutLeft, holdLayoutTop] =
@@ -525,8 +525,8 @@ export class DriveTake {
         rect: Box,
         retake: RetakeState | null,
         drawnVelocity: BoxVelocity,
-        /** The last solve still describes the presented box. */
-        baselined: boolean
+        /** The author resized it since the last solve, without a capture. */
+        resized: boolean
     ): HeldSize {
         // a running track is the size continuation. A kept pose timeline has
         // no single size track: its size continues from the presented size
@@ -536,16 +536,16 @@ export class DriveTake {
         const kept = runs(d) ? d!.timeline : null
         const track = runs(d) && !kept ? d!.track : null
         const sampled = track && trackSize(track, d!.elapsed)
+        // the presented size, where the track no longer says it
+        const { w, h } = sampled && !resized ? sampled : rect
         const size =
             retake?.size ??
             new HeldSize({
                 track,
                 elapsed: d ? d.elapsed : 0,
                 origin: d ? d.origin : config.clock.now(),
-                // the presented size: the author may have resized the node
-                // under its track since the last frame, without a capture
-                w: baselined && sampled ? sampled.w : rect.w,
-                h: baselined && sampled ? sampled.h : rect.h,
+                w,
+                h,
                 vw: (sampled?.vw ?? (kept && drawnVelocity.w)) || 0,
                 vh: (sampled?.vh ?? (kept && drawnVelocity.h)) || 0,
                 targetW: g.a.w,

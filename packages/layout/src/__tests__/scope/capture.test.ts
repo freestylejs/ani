@@ -7,6 +7,7 @@ import type {
     Participant,
     ParticipantTree,
 } from '../../scope/model'
+import { LeadHistory } from '../../scope/ledger/leads'
 import { CaptureController } from '../../scope/read/capture'
 import { ReadScratch } from '../../scope/read/scratch'
 import { createRectModel } from '../rect_model'
@@ -57,6 +58,7 @@ function fixture(maxParticipants = 10) {
     }
     const clock = {
         inFrame: false,
+        now: () => 0,
         read: vi.fn((fn: () => void) => clockReads.push(fn)),
     }
     const mark = vi.fn()
@@ -89,6 +91,7 @@ function fixture(maxParticipants = 10) {
                 return into ?? new Map()
             },
         },
+        history: new LeadHistory(),
         scratch,
         reads: { counts: stats, mark },
         diagnostics: { subject: {}, setParticipants: count },

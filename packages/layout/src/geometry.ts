@@ -15,6 +15,16 @@ export interface Box {
     readonly h: number
 }
 
+/** The most a box may grow or shrink on an axis and still be drawn scaled (§9.1). */
+const MAX_SCALE = 50
+
+const scales = (from: number, to: number): boolean =>
+    from > 0 && to > 0 && from <= to * MAX_SCALE && to <= from * MAX_SCALE
+
+/** Whether a node laid out at `to` can be drawn at `from`. */
+export const scalable = (from: Box, to: Box): boolean =>
+    scales(from.w, to.w) && scales(from.h, to.h)
+
 export interface Affine {
     readonly k: number
     readonly b: number

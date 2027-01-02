@@ -6,11 +6,8 @@ import { RootWatch } from '../../scope/read/root_watch'
 
 const shared = { layoutId: 'card' }
 
-function fixture(scrollEnd = true) {
+function fixture() {
     const doc = document.implementation.createHTMLDocument('')
-    Object.defineProperty(doc, 'defaultView', {
-        value: scrollEnd ? { onscrollend: null } : {},
-    })
     const tasks: (() => void)[] = []
     const watch = new RootWatch(
         { document: doc },
@@ -216,9 +213,9 @@ describe('scope/root_watch', () => {
         watch.disarm()
     })
 
-    it('does not arm scrollend where unavailable: a quiet 150 ms or a disarm clears the active targets', () => {
+    it('a scroll whose scrollend does not come ends after a quiet 150 ms, or with a disarm', () => {
         const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
-        const f = fixture(false)
+        const f = fixture()
         const { watch, doc } = f
         const add = vi.spyOn(doc, 'addEventListener')
         const remove = vi.spyOn(doc, 'removeEventListener')
@@ -226,9 +223,7 @@ describe('scope/root_watch', () => {
         const tree = watch.tree(new Set())
         watch.share(shared, 1)
         watch.sync()
-        expect(add.mock.calls.map(([type]) => type)).toEqual(['scroll'])
         scroll(doc)
-        scroll(doc, 'scrollend')
         now.mockReturnValue(1150)
         expect(watch.scrollingAround([p], [doc.body], tree).get(p)).toEqual([
             doc,
@@ -241,7 +236,7 @@ describe('scope/root_watch', () => {
         expect(remove.mock.calls).toEqual(add.mock.calls)
         expect(watch.scrollingAround([p], [doc.body], tree).size).toBe(0)
         f.endTask()
-        expect(remove.mock.calls).toHaveLength(1)
+        expect(remove.mock.calls).toHaveLength(2)
     })
 
     it('walks focus inside known closed roots without adding roots to the pass', () => {

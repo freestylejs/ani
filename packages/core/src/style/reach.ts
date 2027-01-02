@@ -19,14 +19,14 @@ export interface Reach {
 
 /** Styles of no number below 0. */
 const UPWARD =
-    /^(?:border|outline(?!O)|columnR|columns|flex|font(?:$|Size|Stretch)|perspective$|zoom|r[xy]?$|stroke(?:D.*y$|M))|padding|(?:width|height|size|radius|gap|basis)$/i
+    /^(?:aspect|border|outline(?!O)|columnR|columns|flex|font(?:$|Size|Stretch)|perspective$|zoom|r[xy]?$|stroke(?:D.*y$|M))|padding|(?:width|height|size|radius|gap|basis)$/i
 /** Those the browser mixes in a way of its own, or not at all. */
 const UNEVEN =
     /^(?:-|animation|aspectR|background$|grid(?!.*gap)|mask$|font$)|image|ineClamp$/i
 
 /** Functions of no number below 0, up to what is said in them. */
 const RISING =
-    /^(?:blur|brightness|contrast|saturate|perspective) $|^(?:circle|ellipse) (?!.*\bat\b)|^(?:inset|rect|xywh) .*\bround\b|^xywh \S+ \S+ |-gradient (?!.*(?:,|\bat\b))/
+    /^(?:blur|brightness|contrast|saturate|perspective) $|^(?:circle|ellipse) (?!.*\bat\b)|^(?:inset|rect|xywh) .*\bround\b|^xywh \S+ \S+ |^radial-gradient (?:circle |ellipse )?(?:[-+.\d]\S* )?$/
 /** Functions of a part of a whole. */
 const PARTIAL = /^(?:grayscale|sepia|invert|opacity)$/
 /** Functions whose numbers the browser mixes otherwise. */

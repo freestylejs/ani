@@ -1,14 +1,20 @@
 import type { LayoutDevChecks } from '../../dev'
 import { WARNINGS } from '../../dev/warnings'
-import { readRadius, replacedOwned, viewRect } from '../../dom'
+import {
+    type FlatTree,
+    readRadius,
+    replacedOwned,
+    viewRect,
+} from '../../dom'
 import { DEV } from '../../env'
 import { hasDOM } from '../../feature'
 import { ownsRadius } from '../../motion'
-import { presenceOf } from '../../presence_link'
+import { exitingPresence, presenceOf } from '../../presence_link'
 import { IDENTITY_POSE, NO_FLAT } from '../constants'
 import type { ConfigView } from '../ledger/config'
 import type { Diagnostics } from '../ledger/diagnostics'
 import { warn } from '../ledger/diagnostics'
+import type { LeadHistory } from '../ledger/leads'
 import type { Participants } from '../ledger/participants'
 import type { ReadCounts, ReadStats } from '../ledger/read_stats'
 import type { Capture, EngineState, Participant, StyleReader } from '../model'
@@ -24,9 +30,16 @@ interface CapturePorts {
         Participants,
         'closed' | 'document' | 'sequence' | 'get' | 'connected'
     >
-    readonly config: ConfigView<'maxParticipants', 'inFrame' | 'read'>
+    readonly config: ConfigView<
+        'maxParticipants',
+        'inFrame' | 'read' | 'now'
+    >
     readonly tree: Pick<TreeReader, 'last' | 'pass'>
     readonly roots: Pick<RootWatch, 'sharedCount' | 'scrollingAround'>
+    readonly history: Pick<
+        LeadHistory,
+        'lead' | 'setLead' | 'retained' | 'expire'
+    >
     readonly scratch: Pick<
         ReadScratch,
         'support' | 'nextCapture' | 'retainSupport' | 'dropSupport'
@@ -171,6 +184,28 @@ export class CaptureController {
         reads.counts.rects += 1
     }
 
+    /**
+     * Who is drawn with a `layoutId` that no flush has recorded (a group that
+     * has only been given its participants) leads from here on: what takes its
+     * place in this commit flies from it (§5.8). One removed before that is
+     * still to be taken over from comes first.
+     */
+    #lead(list: readonly Participant[], tree: FlatTree): void {
+        const { roots, history, config } = this.#ports
+        if (roots.sharedCount === 0) return
+        history.expire(config.clock.now())
+        const first = new Map<string, Participant>()
+        for (const p of list) {
+            const id = p.options.layoutId
+            if (id === undefined || history.lead(id) || history.retained(id))
+                continue
+            const other = first.get(id)
+            if (other && other.order > p.order) continue
+            if (!exitingPresence(p.element, tree)) first.set(id, p)
+        }
+        for (const [id, p] of first) history.setLead(id, p)
+    }
+
     take(arm = true): void {
         if (this.#ports.participants.closed || !hasDOM()) return
         this.#ports.reads.mark()
@@ -213,6 +248,7 @@ export class CaptureController {
         const { counts } = this.#ports.reads
         const scratch = this.#ports.scratch.nextCapture()
         const engine = this.#ports.engine()
+        this.#lead(list, tree)
         // 1. one rect and one layout size per connected participant
         const rects = scratch.rects
         const offsets = scratch.offsets

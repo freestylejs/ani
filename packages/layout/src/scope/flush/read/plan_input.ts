@@ -1,6 +1,7 @@
 import { carriesDrawnVelocity, isStill } from '../../../drawn_velocity'
 import { DEV } from '../../../env'
 import { supportsLinearEasing } from '../../../feature'
+import { scalable } from '../../../geometry'
 import type { IdHistory, PlanNode } from '../../../plan'
 import {
     exitingPresence,
@@ -8,7 +9,6 @@ import {
     presenceOf,
 } from '../../../presence_link'
 import type { BoxVelocity } from '../../../solve'
-import { MAX_SCALE, MIN_SCALE } from '../../constants'
 import type { ScopeConfig } from '../../ledger/config'
 import type { LeadHistory } from '../../ledger/leads'
 import type { Mutable, Participant } from '../../model'
@@ -182,22 +182,8 @@ export class PlanInput {
             }
             if (!unsupported && (a.w <= 0 || a.h <= 0))
                 unsupported = 'zero size'
-            if (!unsupported && before) {
-                const rx = before.w / a.w
-                const ry = before.h / a.h
-                if (
-                    before.w <= 0 ||
-                    before.h <= 0 ||
-                    rx < MIN_SCALE ||
-                    rx > MAX_SCALE ||
-                    ry < MIN_SCALE ||
-                    ry > MAX_SCALE
-                ) {
-                    unsupported = DEV
-                        ? 'a size change beyond 50×'
-                        : 'unsupported'
-                }
-            }
+            if (!unsupported && before && !scalable(before, a))
+                unsupported = DEV ? 'a size change beyond 50×' : 'unsupported'
             let underHold = p.hold !== null
             if (anyHold && !underHold) {
                 for (let a = p.parent; a && !underHold; a = a.parent) {

@@ -2,7 +2,7 @@
  * Per flush: who animates, keep or retarget, `layoutId` handoff, crossfade
  * pairs and every snap reason. Pure: no DOM, no clock.
  */
-import type { Box } from './geometry'
+import { type Box, scalable } from './geometry'
 import type { KeepPath } from './measure'
 import type { LayoutAnchor, LayoutMode, Motion } from './motion'
 import {
@@ -704,6 +704,8 @@ export function plan(input: PlanInput): Plan {
             (node.lateRegistered && (node.parent < 0 || measured(node.parent)))
         if (
             lead.handoff === null ||
+            // one that was not displayed has no box to fly from
+            !scalable(lead.handoff, node.a) ||
             !eligible ||
             // out of an actively scrolling container: nothing is handed over
             node.scrollActive ||
