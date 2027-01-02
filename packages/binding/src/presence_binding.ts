@@ -137,6 +137,8 @@ function undisturbed<T>(node: HTMLElement, measure: () => T): T {
             one.cancel()
             continue
         }
+        // Chromium keeps one that a script has paused, beside the new one
+        past.one.cancel()
         const before = past.one.effect as KeyframeEffect
         const timing = before.getTiming()
         // where a transition came from no rule says
@@ -144,22 +146,23 @@ function undisturbed<T>(node: HTMLElement, measure: () => T): T {
             effect.setKeyframes(before.getKeyframes() as unknown as Keyframe[])
             effect.updateTiming(timing as OptionalEffectTiming)
         }
-        one.currentTime = past.currentTime
+        const time = past.currentTime
+        one.currentTime = time
         if (one.playbackRate !== past.playbackRate)
             one.playbackRate = past.playbackRate
         // one that a rule pauses is, and goes on as soon as the rule says
         if (past.playState === 'paused' && one.playState !== 'paused')
             one.pause()
-        // the page was told of none that waits for its first frame, and of an
-        // animation once its delay is over
-        if (past.pending) continue
-        const begun = Number(past.currentTime) > (timing.delay ?? 0)
+        // the page was told nothing of one that waits for its first frame, and
+        // not that one began whose delay is not over
+        if (past.pending && past.playState === 'running') continue
+        const begun = typeof time !== 'number' || time > (timing.delay ?? 0)
         const over = past.playState === 'finished'
         const told = one.transitionProperty
             ? ['transitionrun', 'transitioncancel', begun && 'transitionstart']
             : [
+                  over ? 'animationend' : 'animationcancel',
                   begun && 'animationstart',
-                  begun && (over ? 'animationend' : 'animationcancel'),
               ]
         hush(
             one,

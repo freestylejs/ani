@@ -9,7 +9,6 @@ import { Pan } from '@freestylejs/ani-gesture'
 import {
     createLayoutGroup,
     type LayoutReport,
-    type PresenceMotion,
     retimeViewTransition,
 } from '@freestylejs/ani-layout'
 import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
@@ -688,14 +687,9 @@ function exits(
     )
     host.className = className
     const Row = ({ id }: { readonly id: string }) => {
-        const { ref, style, isPresent } = usePresence<HTMLDivElement>(
-            { enter: { opacity: 1 }, exit: { opacity: 0 } } as PresenceMotion,
-            {
-                transition: ani.curve({ duration: 5, ease: 'linear' }),
-                render: ({ opacity }: { readonly opacity: number }) => ({
-                    opacity,
-                }),
-            }
+        const { ref, style, isPresent } = usePresence(
+            { enter: { opacity: 1 }, exit: { opacity: 0 } },
+            { transition: ani.curve({ duration: 5, ease: 'linear' }) }
         )
         const own = rowOf(id, isPresent)
         return createElement('div', {
