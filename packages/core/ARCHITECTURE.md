@@ -411,7 +411,8 @@ cannot tell, names worked out as the program runs, passes.
 A number CSS does not take where it is written (an opacity above 1, a width or the radius of a `blur()` below 0) is
 drawn as the nearest it does, by every engine and in `ani.keyframes`: a declaration refused as a whole would leave the
 one before it on the screen. That is asked of the number and the text around it, so the `x` of `calc(100px - ${x}px)`
-goes where it goes. A number that did not move on its grid writes nothing,
+goes where it goes. A color moves in OKLab with each number times its alpha (`values/color.ts` `mixed`), as CSS mixes
+colors, so a fade to `transparent` keeps its hue. A number that did not move on its grid writes nothing,
 and neither does the first look of an element whose page already shows it. `render(value)` is called once for elements that show
 the same numbers; one that names a second parameter is called for each, with its index. What a `render` moves of its
 own value is drawn after it. A style it no longer returns is the page's again. An array of numbers is not a style: it needs a `render`.

@@ -13,3 +13,4 @@ Where a layout animation starts from, and at what speed, in the cases a run of 4
 - An animation of an element's `::before` is none of the element.
 - An element with a `translate` of a length and a percentage is animated. One that cannot be, with `zoom` in Safari too, is listed in `snapped` also where only its parent moved.
 - `viewTransition` and `retimeViewTransition` draw the curve they are given. The browser's own `ease` was drawn on top of it.
+- `engine: 'waapi'`: a change that comes while an element moves no longer throws it back in Safari, which says of what it moves by itself where it was before.

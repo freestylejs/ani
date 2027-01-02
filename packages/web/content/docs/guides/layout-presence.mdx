@@ -82,7 +82,7 @@ It renders no element and does not touch its children. Give each child a `key`. 
 
 | Prop | Default | Meaning |
 | :--- | :--- | :--- |
-| `mode` | `'sync'` | `'sync'`: children come and go together. `'popLayout'`: a child that leaves takes no room, so the others move at once. `'wait'`: one leaves before the next comes. |
+| `mode` | `'sync'` | `'sync'`: children come and go together. `'popLayout'`: a child that leaves takes no room, so the others move at once. It stays where it is in its list; a list that is centred and gets shorter takes it along, unless `layout` moves the list. `'wait'`: one leaves before the next comes. |
 | `initial` | `false` | Children of the first render enter too. |
 | `onExitComplete` | | `(key) => void`, once a child has left. |
 | `custom` | | Handed to every child as `usePresence().custom`. |

@@ -1150,12 +1150,14 @@ exit that ended (`'exited'`, `'timeout'`) while the element is still mounted is 
 flush that pairs it after a reduced-motion exit already ended makes it the pair's follower (§5.8),
 never a second live node with its id.
 
-**popLayout.** In the render where a child stops being present, `usePresence` measures its CSS box
-relative to its real containing block (the nearest ancestor that establishes one for absolute
-positioning, or the initial containing block; an ancestor with a size container is one only in a
-browser that takes it for one, which is asked of the browser once). Its place in a block that is turned
-or skewed is told from its middle, and a CSS `zoom` between them is divided out. The commit lifts it to `position: absolute` at that
-box, before the flush, so siblings are measured without the gap and move from t = 0.
+**popLayout.** In the render where a child stops being present, `usePresence` measures where it is
+drawn and what a box in its place would be drawn with: three points, set beside it for that one
+read, tell where the browser counts an absolute box from and how it scales, turns, zooms and scrolls
+it. Nothing is asked of the ancestors by name, so a browser's own rule for a containing block holds.
+The child's own transforms are taken back out, and it keeps them. The commit lifts it to
+`position: absolute` at that box, before the flush, so siblings are measured without the gap and move
+from t = 0. Where the points fall together (a scale of 0, or no layout at all) the block is taken as
+drawn straight. A block that itself moves as it gets shorter takes the child along.
 
 ### 6.1 Ownership between layout and an engine
 
@@ -1930,7 +1932,10 @@ Same plan, realized with `Element.animate()` (`realize/waapi.ts`):
   and capped at 1,000 subdivisions (1,001 keyframes including both ends); long travel can bind
   the cap, so it is not a strict bound.
 - **Measurement.** B is measured by the capture exactly as with `'raf'` (the rect includes the
-  animation's current value). A track's elapsed time is its animation's `currentTime`.
+  animation's current value). A track's elapsed time is its animation's `currentTime`. WebKit leaves
+  the rect of what its compositor moves at the value the main thread last styled, hundreds of pixels
+  behind; before the first rect each running animation is set to the time it has, which styles it
+  again (`realize/waapi.ts` `restyled`).
 - **Time.** The animations run on the document timeline, not on the Ani clock: they do not follow
   its time scale; reduced motion is still read from the clock at each flush. Under main-thread jank
   the compositor may have drawn ahead of the main thread's value, so a retarget can step back by

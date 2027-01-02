@@ -9,3 +9,4 @@ What a spring does past its goal is drawn as CSS can draw it:
 - An integer (`zIndex`) the browser's engine draws is the one it is at or the next. It could be several off while it swung.
 - A hue, a gradient and a `line-height` are sampled: the browser mixes them otherwise than their numbers go.
 - A definition whose keys are other ones, and as many, is a change. It was taken for the same where one was `undefined`.
+- A color on its way to or from `transparent`, or to one of another opacity, is mixed as CSS mixes colors, each number times its opacity. It went by way of a gray, out of a black nobody sees.

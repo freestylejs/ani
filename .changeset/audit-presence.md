@@ -3,4 +3,6 @@
 "@freestylejs/ani-solid": patch
 ---
 
-- `mode="popLayout"` lifts an element to where it is also inside a container query, `content-visibility`, `transform-style: preserve-3d`, `will-change: contain` or `position`, a turned or skewed block, and under CSS `zoom`.
+- `mode="popLayout"` lifts an element to where it is in any kind of parent: a container query, `content-visibility`, `transform-style: preserve-3d`, `will-change`, `display: contents`, a slot of a shadow root, a grid area, a turned, skewed or zoomed block, a right-to-left scroller. What the browser counts from is now asked of the browser.
+- It does so in Safari also while the element still comes in.
+- An element that was never shown is not waited for when it leaves.
