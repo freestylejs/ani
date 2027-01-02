@@ -228,10 +228,16 @@ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
  */
 function landed(element: HTMLElement): void {
     const { style } = element
-    const was = style.cssText
-    style.setProperty('transition', 'none', 'important')
+    // by its own name, or as the page wrote it, which may hold a `var()`
+    const name = style.getPropertyValue('transition')
+        ? 'transition'
+        : 'transition-property'
+    const value = style.getPropertyValue(name)
+    const priority = style.getPropertyPriority(name)
+    style.setProperty('transition-property', 'none', 'important')
     void getComputedStyle(element).marginTop
-    style.cssText = was
+    style.removeProperty('transition-property')
+    if (value) style.setProperty(name, value, priority)
 }
 
 /** The phase an element came in with: the one of now, or the one before an exit. */

@@ -11,6 +11,10 @@ import {
     type LayoutReport,
     retimeViewTransition,
 } from '@freestylejs/ani-layout'
+import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
+import { createElement, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import {
     type PresenceContextValue,
     popStyle,
@@ -736,4 +740,59 @@ export async function LA14(): Promise<string> {
     sheet.remove()
     list.remove()
     return 'both as they were'
+}
+
+/** An exit turned back is in the flow at once, also under `transition: all`. */
+export async function LA15(): Promise<string> {
+    const host = make('position: absolute; left: 30px; top: 20px; width: 300px;')
+    const own = [
+        'margin: 12px 0 0 9px; width: 120px;',
+        'width: 50%; padding: 7px;',
+        'width: 120px; transition: all 400ms linear 0s !important;',
+    ]
+    const sheet = document.createElement('style')
+    sheet.textContent = `.la15 { height: 40px; transition: all 400ms linear; }
+        ${own.map((css, i) => `.la15-${i} { ${css} }`).join('\n')}`
+    document.head.append(sheet)
+    const Item = ({ at }: { readonly at: number }) => {
+        const { ref, style } = usePresence<HTMLDivElement>(
+            { exit: { opacity: 0 } },
+            { transition: ani.curve({ duration: 5, ease: 'linear' }) }
+        )
+        return createElement('div', { ref, style, className: `la15 la15-${at}` })
+    }
+    let show: (shown: readonly number[]) => void = () => undefined
+    const List = () => {
+        const [shown, setShown] = useState<readonly number[]>([0, 1, 2])
+        show = setShown
+        return createElement(
+            AnimatePresence,
+            { mode: 'popLayout', initial: false },
+            shown.map((at) => createElement(Item, { key: at, at }))
+        )
+    }
+    const root = createRoot(host)
+    flushSync(() => root.render(createElement(List)))
+    const wrong: string[] = []
+    for (const [at, css] of own.entries()) {
+        const row = host.querySelector(`.la15-${at}`)!
+        const was = boxOf(row)
+        flushSync(() => show([0, 1, 2].filter((one) => one !== at)))
+        await frame()
+        await frame()
+        expectBox(row, was, 0.6, `lifted out, ${css}`)
+        flushSync(() => show([0, 1, 2]))
+        await frame()
+        await frame()
+        try {
+            expectBox(row, was, 0.6, `back, ${css}`)
+        } catch (error) {
+            wrong.push((error as Error).message)
+        }
+    }
+    root.unmount()
+    sheet.remove()
+    host.remove()
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${own.length} exits turned back`
 }

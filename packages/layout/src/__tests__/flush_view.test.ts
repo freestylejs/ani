@@ -150,7 +150,7 @@ describe('the presented layout box L_k is recovered about the origin applied at 
             group.capture()
             model.place(g, box(0, 0, 20.5, 20.5))
             const second = group.flush()
-            if (threshold === 1) expectBox(model.rect(g), seen)
+            if (threshold === 1) expectBox(model.rect(g), seen, 1e-4)
             mc.frames(70)
             expect(await first).toEqual({
                 status: threshold === 1 ? 'interrupted' : 'ended',

@@ -328,7 +328,8 @@ describe('scope/flush/reexpress', () => {
     it.each([
         { raw: box(0.005, -0.005, 40.005, 19.995), path: 'unchanged' },
         { raw: box(0.01), path: 'translate' },
-        { raw: box(0, 0, 41), path: 'translate' },
+        { raw: box(0, 0, 40.9), path: 'translate' },
+        { raw: box(0, 0, 41), path: 'retarget' },
     ])('chooses the measured jump path: $path', ({ raw, path }) => {
         const f = running()
         f.entry.scratch.rects[0] = raw

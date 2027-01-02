@@ -1482,6 +1482,7 @@ describe('presence lifecycle characterization', () => {
                 'pointerEvents',
                 'position',
                 'top',
+                'transition',
                 'width',
             ],
             [],
@@ -1493,6 +1494,7 @@ describe('presence lifecycle characterization', () => {
                 'pointerEvents',
                 'position',
                 'top',
+                'transition',
                 'width',
             ],
         ])
