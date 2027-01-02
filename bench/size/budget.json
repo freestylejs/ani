@@ -1,67 +1,67 @@
 {
     "motion": {
         "measured": {
-            "gzip": 31696,
-            "brotli": 28586
+            "gzip": 36840,
+            "brotli": 33103
         },
         "budget": {
-            "gzip": 32647,
-            "brotli": 29444
+            "gzip": 37946,
+            "brotli": 34097
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-browser": {
         "measured": {
-            "gzip": 31722,
-            "brotli": 28610
+            "gzip": 36866,
+            "brotli": 33100
         },
         "budget": {
-            "gzip": 32674,
-            "brotli": 29469
+            "gzip": 37972,
+            "brotli": 34093
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-react": {
         "measured": {
-            "gzip": 33970,
-            "brotli": 30596
+            "gzip": 39115,
+            "brotli": 35140
         },
         "budget": {
-            "gzip": 34990,
-            "brotli": 31514
+            "gzip": 40289,
+            "brotli": 36195
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-react-all": {
         "measured": {
-            "gzip": 44210,
-            "brotli": 39261
+            "gzip": 49636,
+            "brotli": 43755
         },
         "budget": {
-            "gzip": 45537,
-            "brotli": 40439
+            "gzip": 51126,
+            "brotli": 45068
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-react-layout": {
         "measured": {
-            "gzip": 90776,
-            "brotli": 79892
+            "gzip": 95954,
+            "brotli": 84220
         },
         "budget": {
-            "gzip": 93500,
-            "brotli": 82289
+            "gzip": 98833,
+            "brotli": 86747
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "layout": {
         "measured": {
-            "gzip": 84735,
-            "brotli": 74813
+            "gzip": 89884,
+            "brotli": 79075
         },
         "budget": {
-            "gzip": 87278,
-            "brotli": 77058
+            "gzip": 92581,
+            "brotli": 81448
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
@@ -100,56 +100,56 @@
     },
     "motion-vue": {
         "measured": {
-            "gzip": 34294,
-            "brotli": 30933
+            "gzip": 39441,
+            "brotli": 35423
         },
         "budget": {
-            "gzip": 35323,
-            "brotli": 31861
+            "gzip": 40625,
+            "brotli": 36486
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-svelte": {
         "measured": {
-            "gzip": 34429,
-            "brotli": 31028
+            "gzip": 39588,
+            "brotli": 35525
         },
         "budget": {
-            "gzip": 35462,
-            "brotli": 31959
+            "gzip": 40776,
+            "brotli": 36591
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-solid": {
         "measured": {
-            "gzip": 34969,
-            "brotli": 31535
+            "gzip": 40108,
+            "brotli": 36069
         },
         "budget": {
-            "gzip": 36019,
-            "brotli": 32482
+            "gzip": 41312,
+            "brotli": 37152
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-solid-all": {
         "measured": {
-            "gzip": 45284,
-            "brotli": 40110
+            "gzip": 50704,
+            "brotli": 44790
         },
         "budget": {
-            "gzip": 46643,
-            "brotli": 41314
+            "gzip": 52226,
+            "brotli": 46134
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
     "motion-solid-layout": {
         "measured": {
-            "gzip": 91320,
-            "brotli": 80416
+            "gzip": 96528,
+            "brotli": 84804
         },
         "budget": {
-            "gzip": 94060,
-            "brotli": 82829
+            "gzip": 99424,
+            "brotli": 87349
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     },
@@ -226,12 +226,12 @@
     },
     "everything": {
         "measured": {
-            "gzip": 101795,
-            "brotli": 89211
+            "gzip": 107272,
+            "brotli": 93727
         },
         "budget": {
-            "gzip": 104849,
-            "brotli": 91888
+            "gzip": 110491,
+            "brotli": 96539
         },
         "approvedBy": ".changeset/final-api-follow-style-animate.md"
     }
