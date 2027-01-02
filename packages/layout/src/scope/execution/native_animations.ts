@@ -1,4 +1,4 @@
-import { elapsedOf } from '../../realize/waapi'
+import { restyled } from '../../realize/waapi'
 import type { Track } from '../../solve'
 import type { Participant } from '../model'
 
@@ -17,10 +17,14 @@ export class NativeAnimations {
         running.animation.cancel()
     }
 
-    /** Each WAAPI track's elapsed time is its animation's. */
+    /**
+     * Each WAAPI track's elapsed time is its animation's, and the page's rects
+     * follow: WebKit leaves an element that its compositor moves where the
+     * main thread last styled it, until its animation is set again.
+     */
     syncElapsed(): void {
         for (const [p, { animation }] of this.#animations) {
-            if (p.drive) p.drive.elapsed = elapsedOf(animation)
+            if (p.drive) p.drive.elapsed = restyled(animation)
         }
     }
 

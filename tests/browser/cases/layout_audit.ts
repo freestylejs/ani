@@ -471,6 +471,11 @@ export async function LA9(): Promise<string> {
             if (top) block.scrollTop = top
             if (left) block.scrollLeft = left
             const row = rows[1]!
+            // in two columns at once, it has no one place to stay in
+            if (row.getClientRects().length > 1) {
+                page.remove()
+                continue
+            }
             const was = boxOf(row)
             const style = popStyle(row, {} as PresenceContextValue)
             for (const [key, value] of Object.entries(style))
@@ -486,4 +491,44 @@ export async function LA9(): Promise<string> {
         }
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${done} exits`
+}
+
+/** One that leaves while it still comes in is lifted from where it is drawn. */
+export async function LA10(): Promise<string> {
+    const ways: Record<string, Keyframe[]> = {
+        translate: [{ translate: '-300px 40px' }, { translate: '0px 0px' }],
+        transform: [
+            { transform: 'translateX(-300px) scale(0.5)' },
+            { transform: 'none' },
+        ],
+        scale: [{ scale: '0.2' }, { scale: '1' }],
+    }
+    const wrong: string[] = []
+    for (const [name, frames] of Object.entries(ways))
+        for (const moving of ['itself', 'the list']) {
+            const list = make(
+                'position: absolute; left: 340px; top: 60px; width: 300px; height: 300px;'
+            )
+            const row = make('width: 120px; height: 40px;', list)
+            make('width: 120px; height: 40px;', list)
+            const rest = boxOf(row)
+            const running = (moving === 'itself' ? row : list).animate(frames, {
+                duration: 900,
+                easing: 'linear',
+            })
+            await sleep(350)
+            const style = popStyle(row, {} as PresenceContextValue)
+            for (const [key, value] of Object.entries(style))
+                (row.style as unknown as Record<string, string>)[key] =
+                    typeof value === 'number' ? `${value}px` : value
+            running.cancel()
+            try {
+                expectBox(row, rest, 0.6, `${name} of ${moving}`)
+            } catch (error) {
+                wrong.push((error as Error).message)
+            }
+            list.remove()
+        }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${Object.keys(ways).length * 2} exits`
 }

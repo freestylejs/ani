@@ -54,13 +54,20 @@ function frameOf(node: HTMLElement): Affine {
     // last, where the fewest rules count by it; an inline box of several parts
     // has a frame in each, so there next to the element
     const parent = node.parentElement
-    if (parent && getComputedStyle(parent).display === 'inline')
+    const inline = parent && getComputedStyle(parent).display === 'inline'
+    const { style } = node
+    const position = style.getPropertyValue('position')
+    const priority = style.getPropertyPriority('position')
+    if (inline) {
         node.after(origin)
-    else node.parentNode?.append(origin)
+        // whether a block splits the inline box decides which part comes first
+        style.setProperty('position', 'absolute', 'important')
+    } else node.parentNode?.append(origin)
     const o = origin.getBoundingClientRect()
     const u = across.getBoundingClientRect()
     const v = down.getBoundingClientRect()
     origin.remove()
+    if (inline) style.setProperty('position', position, priority)
     return [
         (u.left - o.left) / SPAN,
         (u.top - o.top) / SPAN,
@@ -73,7 +80,16 @@ function frameOf(node: HTMLElement): Affine {
 
 const POP_READERS: PopReaders<HTMLElement> = {
     style: (node) => getComputedStyle(node),
-    rect: (node) => node.getBoundingClientRect(),
+    rect: (node) => {
+        // WebKit's rect of what its compositor moves is an old one, until the
+        // animation is set again; the computed style is always the present one
+        for (const one of node.getAnimations?.() ?? []) {
+            const { currentTime } = one
+            if (one.playState === 'running' && currentTime !== null)
+                one.currentTime = currentTime
+        }
+        return node.getBoundingClientRect()
+    },
     frame: frameOf,
 }
 

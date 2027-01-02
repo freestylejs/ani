@@ -611,6 +611,7 @@ function nativeEndpoint(el: HTMLElement) {
         get currentTime() {
             return currentTime()
         },
+        set currentTime(_: number) {},
         playState: 'paused',
         pause: vi.fn(),
         play: vi.fn(),
