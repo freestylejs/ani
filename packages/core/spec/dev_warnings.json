@@ -90,9 +90,9 @@
         "package": "layout",
         "subject": "participant",
         "fragments": [
-                "A participant cannot be animated exactly (",
-                "), so it jumps; inside a parent that changes its size it is stretched with the parent"
-            ],
+            "A participant cannot be animated exactly (",
+            "), so it jumps; inside a parent that changes its size it is stretched with the parent"
+        ],
         "extra": [
             "a map the engine does not own (a scaled, rotated or skewed ancestor that is not a participant, 3D, or CSS zoom)",
             "display: inline (transforms do not apply)",

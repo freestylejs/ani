@@ -598,9 +598,7 @@ describe('pop geometry', () => {
         const box = popBox(
             {
                 style: fakeStyle({ width: '40px', height: '20px' }),
-                rect: fakeRect(
-                    ...drawn(40, 20, left + 30 + 20, top + 10 + 10)
-                ),
+                rect: fakeRect(...drawn(40, 20, left + 30 + 20, top + 10 + 10)),
                 frame: [
                     cos,
                     sin,

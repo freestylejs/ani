@@ -1029,18 +1029,14 @@ describe('measure: keepPath (§5.7)', () => {
             jump(0, 0, 0.01),
             jump(0, 0, 0, -0.0100001),
         ]) {
-            expect(path({ jump: edge, ancestors: [live300] })).toBe(
-                'retarget'
-            )
-            expect(path({ jump: edge, ancestors: [still] })).toBe(
-                'translate'
-            )
+            expect(path({ jump: edge, ancestors: [live300] })).toBe('retarget')
+            expect(path({ jump: edge, ancestors: [still] })).toBe('translate')
         }
         // J-001: a sub-0.01 px δ under an ancestor scale of 323 measures
         // 2.907 px on screen: not unchanged
-        expect(
-            path({ jump: jump(0.009 * 323), ancestors: [live300] })
-        ).toBe('retarget')
+        expect(path({ jump: jump(0.009 * 323), ancestors: [live300] })).toBe(
+            'retarget'
+        )
     })
 
     it('KP-2: ancestor pose != 1 or innerNow != innerPlanned returns retarget', () => {

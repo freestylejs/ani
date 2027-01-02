@@ -126,40 +126,40 @@ describe('the presented layout box L_k is recovered about the origin applied at 
     // drawn 9.25 px wider where its track is left as it is
     for (const [what, threshold, status] of [
         ['keeps its track within a threshold of 10 px', 10, 'no-change'],
-        ['retargets from where it is drawn', undefined, 'ended'],
+        ['retargets from where it is drawn', 1, 'ended'],
     ] as const)
-    it(`a node at a live pose scale (≈ 18.5) with a 50 % origin, resized 0.5 px by the commit, ${what}`, async () => {
-        const mc = createManualClock()
-        const group = createLayoutGroup({
-            clock: mc.clock,
-            motion: { duration: 1, timing: timing.linear() },
-            threshold,
+        it(`a node at a live pose scale (≈ 18.5) with a 50 % origin, resized 0.5 px by the commit, ${what}`, async () => {
+            const mc = createManualClock()
+            const group = createLayoutGroup({
+                clock: mc.clock,
+                motion: { duration: 1, timing: timing.linear() },
+                threshold,
+            })
+            const g = element(box(0, 0, 400, 400))
+            g.style.transformOrigin = '50% 50%'
+            group.add(g)
+            group.capture()
+            await group.flush()
+            group.capture()
+            model.place(g, box(0, 0, 20, 20))
+            const first = group.flush()
+            mc.frames(5)
+            await nextTask()
+            expect(Number.parseFloat(g.style.scale)).toBeGreaterThan(18)
+            const seen = model.rect(g)
+            group.capture()
+            model.place(g, box(0, 0, 20.5, 20.5))
+            const second = group.flush()
+            if (threshold === 1) expectBox(model.rect(g), seen)
+            mc.frames(70)
+            expect(await first).toEqual({
+                status: threshold === 1 ? 'interrupted' : 'ended',
+                snapped: [],
+            })
+            expect(await second).toEqual({ status, snapped: [] })
+            expectBox(model.rect(g), box(0, 0, 20.5, 20.5), 1e-6)
+            group.dispose()
         })
-        const g = element(box(0, 0, 400, 400))
-        g.style.transformOrigin = '50% 50%'
-        group.add(g)
-        group.capture()
-        await group.flush()
-        group.capture()
-        model.place(g, box(0, 0, 20, 20))
-        const first = group.flush()
-        mc.frames(5)
-        await nextTask()
-        expect(Number.parseFloat(g.style.scale)).toBeGreaterThan(18)
-        const seen = model.rect(g)
-        group.capture()
-        model.place(g, box(0, 0, 20.5, 20.5))
-        const second = group.flush()
-        if (threshold === undefined) expectBox(model.rect(g), seen)
-        mc.frames(70)
-        expect(await first).toEqual({
-            status: threshold === undefined ? 'interrupted' : 'ended',
-            snapped: [],
-        })
-        expect(await second).toEqual({ status, snapped: [] })
-        expectBox(model.rect(g), box(0, 0, 20.5, 20.5), 1e-6)
-        group.dispose()
-    })
 })
 
 describe('keep paths judged by the measured jump J = D − B (§5.7)', () => {

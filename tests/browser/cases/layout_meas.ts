@@ -4270,13 +4270,7 @@ async function hand2(
                 )
             )
         }
-        expectReport(
-            names,
-            second.run.value!,
-            'ended',
-            [],
-            `${row} ${after}`
-        )
+        expectReport(names, second.run.value!, 'ended', [], `${row} ${after}`)
         expectSnapCalls(names, snaps, [], `${row} ${after}`)
         expectViewAt(second.lead, second.a, `${row} final lead`, 0.01)
         expectRestored(second.lead, second.authored, `${row} lead`)
@@ -4403,13 +4397,7 @@ async function hand2Reparent(end: ScrollEnd): Promise<string> {
                 )
             )
         }
-        expectReport(
-            names,
-            second.run.value!,
-            'ended',
-            [],
-            `${row} ${after}`
-        )
+        expectReport(names, second.run.value!, 'ended', [], `${row} ${after}`)
         expectSnapCalls(names, snaps, [], `${row} ${after}`)
         expectViewAt(second.element, second.a, `${row} final card 2`, 0.01)
         expectRestored(second.element, second.authored, `${row} card 2`)

@@ -124,7 +124,9 @@ function play(
 
 describe('an element taken in flight and given another size', () => {
     for (const speed of ['spring', 'curve'] as const)
-        it.each(FLIGHTS)(`${speed}: nothing jumps and all come home, taken at %s`, (flight) => {
+        it.each(
+            FLIGHTS
+        )(`${speed}: nothing jumps and all come home, taken at %s`, (flight) => {
             const wrong: string[] = []
             for (const framesBefore of [0, 2])
                 for (const end of ENDS)

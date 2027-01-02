@@ -3224,9 +3224,7 @@ export async function MUTATION(): Promise<string> {
                     opacity: card.style.opacity,
                     translate: detailA.style.translate,
                 }
-                scroller.dispatchEvent(
-                    new Event(ends ? 'scrollend' : 'scroll')
-                )
+                scroller.dispatchEvent(new Event(ends ? 'scrollend' : 'scroll'))
                 void secondPresence.exit()
                 h.group.capture()
                 const detailB = node(document.body, boxAt(500, 300, 300, 200))

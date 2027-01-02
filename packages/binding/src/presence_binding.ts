@@ -68,11 +68,10 @@ function undisturbed<T>(node: HTMLElement, measure: () => T): T {
                 past.animationName === one.animationName
         )
         const [past] = at < 0 ? [] : was.splice(at, 1)
-        if (!past) one.cancel()
-        else {
+        if (past) {
             one.currentTime = past.currentTime
             if (past.playState === 'paused') one.pause()
-        }
+        } else one.cancel()
     }
     return result
 }

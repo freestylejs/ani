@@ -234,7 +234,11 @@ export async function LA5(): Promise<void> {
     // the card is moved back into view outside an update, which is warned of
     const said = silenceWarnings()
     try {
-        for (const how of ['page shrinks', 'scroller shrinks', 'scroller opens']) {
+        for (const how of [
+            'page shrinks',
+            'scroller shrinks',
+            'scroller opens',
+        ]) {
             const { group, snaps } = linearGroup()
             const inner = how.startsWith('scroller')
             const around = make(
@@ -629,7 +633,10 @@ export async function LA12(): Promise<string> {
                     const group = createLayoutGroup({
                         clock,
                         reducedMotion: 'ignore',
-                        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+                        transition: ani.curve({
+                            duration: 0.4,
+                            ease: 'linear',
+                        }),
                     })
                     const box = make(
                         `position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; transform-origin: ${origin}; ${side}: ${from}px;`
@@ -648,7 +655,8 @@ export async function LA12(): Promise<string> {
                         ...boxOf(box).map((x, i) => Math.abs(x - was[i]!))
                     )
                     worst = Math.max(worst, jump)
-                    if (jump > 1)
+                    // sizes are laid out to 1/64 px, and that is drawn larger too
+                    if (jump > 0.5 + from / to / 32)
                         wrong.push(
                             `${side} ${from} to ${to}, ${change} on the way: ${jump.toFixed(1)} px`
                         )
@@ -670,7 +678,7 @@ export async function LA13(): Promise<string> {
         offset: 'position: relative; left: 14px; top: 3px; width: 120px;',
     }
     for (const [kind, css] of Object.entries(own))
-        for (const around of ['', 'display: inline;']) {
+        for (const around of ['display: flow-root;', 'display: inline;']) {
             const list = make(
                 `position: relative; left: 40px; width: 300px; ${around}`
             )
@@ -703,7 +711,9 @@ export async function LA14(): Promise<string> {
         .la14 > :nth-last-child(2) { animation: la14 4s linear; }
     `
     document.head.append(sheet)
-    const list = make('position: absolute; left: 40px; top: 20px; width: 300px;')
+    const list = make(
+        'position: absolute; left: 40px; top: 20px; width: 300px;'
+    )
     list.className = 'la14'
     const rows = ['a', 'b', 'c', 'd'].map(() => make('height: 30px;', list))
     await sleep(600)

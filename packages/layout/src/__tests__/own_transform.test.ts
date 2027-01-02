@@ -61,8 +61,8 @@ describe('an animation of an element (§6)', () => {
 
     it('is not one of its ::before', () => {
         expect(ownedAnimationIn(on({ pseudoElement: null }), false)).toBe(true)
-        expect(
-            ownedAnimationIn(on({ pseudoElement: '::before' }), false)
-        ).toBe(false)
+        expect(ownedAnimationIn(on({ pseudoElement: '::before' }), false)).toBe(
+            false
+        )
     })
 })

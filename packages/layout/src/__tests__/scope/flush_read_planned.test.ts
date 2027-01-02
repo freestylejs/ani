@@ -126,7 +126,7 @@ function planned(f: Running) {
 }
 
 function paths(f: Running, skips = false) {
-    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips)
+    return reexpress(f.entry, planned(f), f.engine, f.frozen, f.frame, skips, 1)
 }
 
 describe('scope/flush/plannedBoxes', () => {
