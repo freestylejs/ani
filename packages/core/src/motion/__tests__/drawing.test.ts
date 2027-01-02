@@ -330,4 +330,26 @@ describe('what a number means', () => {
         }
         is([...seen], ['0', '1', '2', '3', '4', '5'])
     })
+
+    it('`columns` is a count by itself and a length before a unit', () => {
+        is(cssOf('columns', 2.4), 2)
+        const b = bench()
+        const e = box()
+        const m = ani.value({ n: 2.4, w: 100.5 }, { clock: b.clock })
+        m.bind(e, ani.style({ columns: ani.css`${'n'} ${'w'}px` }))
+        is(e.style.columns, '2 100.5px')
+    })
+
+    it('a keyframe has the name of a prefixed style the browser knows', () => {
+        for (const name of ['webkitLineClamp', '-webkit-line-clamp']) {
+            const page = host()
+            const e = box()
+            const m = ani.value({ [name]: 1 }, { engine: page.engine })
+            m.bind(e)
+            m.to({ [name]: 3 }, line(0.1))
+            page.pass(10)
+            const last = e.runs[0]!.frames.at(-1) as Record<string, unknown>
+            is([name, String(last.WebkitLineClamp)], [name, '3'])
+        }
+    })
 })

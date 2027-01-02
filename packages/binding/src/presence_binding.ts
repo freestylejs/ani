@@ -121,24 +121,28 @@ function undisturbed<T>(node: HTMLElement, measure: () => T): T {
             .filter((one) => nameOf(one) !== undefined)
     const was = listed().map(snapshot)
     const result = measure()
-    const known = new Set<Animation>(was.map(({ one }) => one))
+    const known = new Map(was.map((past) => [past.one, past]))
     for (const one of listed()) {
-        if (known.has(one)) continue
         const effect = one.effect as KeyframeEffect
-        const at = was.findIndex(
-            (past) =>
-                past.target === effect.target &&
-                past.pseudoElement === effect.pseudoElement &&
-                past.one.animationName === one.animationName &&
-                past.one.transitionProperty === one.transitionProperty
-        )
-        const [past] = at < 0 ? [] : was.splice(at, 1)
+        let past = known.get(one)
+        // WebKit starts the same one anew where another rule had it for a moment
+        if (past && past.currentTime === one.currentTime) continue
+        if (!past) {
+            const at = was.findIndex(
+                ({ one: old, target, pseudoElement }) =>
+                    target === effect.target &&
+                    pseudoElement === effect.pseudoElement &&
+                    old.animationName === one.animationName &&
+                    old.transitionProperty === one.transitionProperty
+            )
+            if (at >= 0) [past] = was.splice(at, 1)
+        }
         if (!past) {
             one.cancel()
             continue
         }
         // Chromium keeps one that a script has paused, beside the new one
-        past.one.cancel()
+        if (past.one !== one) past.one.cancel()
         const before = past.one.effect as KeyframeEffect
         const timing = before.getTiming()
         // where a transition came from no rule says

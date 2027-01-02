@@ -834,7 +834,7 @@ export async function LA16(): Promise<string> {
     const sheet = sheetOf(`
         @keyframes la16 { from { translate: 0px; } to { translate: 400px; } }
         .la16 > * { height: 30px; }
-        .la16.moved > :last-child { transition: translate 4s linear; translate: 400px; }
+        .la16.moved > :last-child { transition: transform 4s linear; transform: translateX(400px); }
         .la16 > :nth-last-child(2) { animation: la16 4s linear infinite; }
         .la16.held > * { animation-play-state: paused; }
         .la16 > :nth-last-child(3) { animation: la16 200ms linear both; }

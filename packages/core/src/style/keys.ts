@@ -38,7 +38,7 @@ const PLAIN =
     /^(?:-|animationIt|aspectR|borderIm|column(?:Coun|s$)|flex(?!B)|fontW|grid(?:Area|Row|Column)(?:Start|End)?$|line[CH]|order$|orphans|scale$|stroke|tabS|widows|z)|acity$|ineClamp$/
 
 /** Those of them CSS takes no fraction of: written as the nearest integer. */
-const WHOLE = /^(?:columnC|grid|order|orphans|widows|zI)|ineClamp$/
+const WHOLE = /^(?:column(?:C|s$)|grid|order|orphans|widows|zI)|ineClamp$/
 
 /**
  * What a transform function is written as. Null prototype: keys like
@@ -67,11 +67,16 @@ function transformKinds(): Record<string, TransformKind> {
 // style carries neither the table nor the code that fills it.
 const TRANSFORMS = /*@__PURE__*/ transformKinds()
 
-/** `border-radius` is `borderRadius`; a custom property has the name it has. */
+/**
+ * `border-radius` is `borderRadius`; a custom property has the name it has. A
+ * keyframe knows `-webkit-line-clamp` by `WebkitLineClamp` alone.
+ */
 export const camel = (name: string): string =>
-    !name.includes('-') || name.startsWith('--')
+    name.startsWith('--')
         ? name
-        : name.replace(/-(.)/g, (_, letter: string) => letter.toUpperCase())
+        : name.replace(/-(.)|^webkit(?=[A-Z])/g, (_, letter?: string) =>
+              letter ? letter.toUpperCase() : 'Webkit'
+          )
 
 /** The grid of a style by its camelCase name: `STEPS_PX` says it is a length. */
 function gridOf(name: string): number {
