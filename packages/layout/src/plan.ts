@@ -253,6 +253,18 @@ export function moves({ kind }: Action): boolean {
     return kind === 'track' || kind === 'keep' || kind === 'follow'
 }
 
+/** Whether the movement of a node under this action changes its size. */
+function scales(action: Action, node: PlanNode | null): boolean {
+    if (action.kind === 'follow') return true
+    const track =
+        action.kind === 'track'
+            ? action.track
+            : action.kind === 'keep'
+              ? node?.track
+              : null
+    return !!track && (track.b[2] !== track.a[2] || track.b[3] !== track.a[3])
+}
+
 const NONE: Action = { kind: 'none' }
 const KEEP: Action = { kind: 'keep' }
 const STATIC: Action = { kind: 'static' }
@@ -754,6 +766,8 @@ export function plan(input: PlanInput): Plan {
     const unsupported: boolean[] = []
     const animated: boolean[] = []
     const ancestorAnimated: boolean[] = []
+    /** Drawn at another size than its own: by its track or, when nothing counters it, its parent's. */
+    const scaled: boolean[] = []
     for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]
         const p = node ? node.parent : -1
@@ -767,6 +781,9 @@ export function plan(input: PlanInput): Plan {
             : NONE
         actions.push(action)
         animated.push(moves(action))
+        scaled.push(
+            unsupported[i]! ? p >= 0 && scaled[p]! : scales(action, node)
+        )
     }
 
     /** The action of node `i`; `rest` when it draws no movement of its own. */
@@ -798,10 +815,13 @@ export function plan(input: PlanInput): Plan {
         const movedFrom = (from: Box) =>
             moved(from, node.a, node, parentBefore, parentAfter)
         if (unsupported[i]) {
-            // under an ancestor that moves it is carried along, scale and
-            // all: its map cannot be counter-projected (§5.5)
+            // under a parent drawn scaled it is scaled with it: its map
+            // cannot be counter-projected (§5.5). One with no box shows nothing
             if (
-                rest === STATIC ||
+                (parentIndex >= 0 &&
+                    scaled[parentIndex]! &&
+                    node.a.w > 0 &&
+                    node.a.h > 0) ||
                 node.moving ||
                 (b && movedFrom(b) >= threshold)
             ) {

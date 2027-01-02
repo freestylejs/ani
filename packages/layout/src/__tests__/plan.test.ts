@@ -670,24 +670,42 @@ describe('plan: nesting and anchors', () => {
         void child
     })
 
-    it('an unsupported node that did not move itself snaps under one that does, which carries it along', () => {
-        const still = { a: { x: 9, y: 9, w: 9, h: 9 } }
-        const at = (from: Box) =>
+    it('an unsupported node that did not move itself snaps under one drawn scaled, and only then', () => {
+        const at = (
+            from: Box,
+            own: Partial<PlanNode> = {},
+            between: Partial<PlanNode> = { unsupported: true }
+        ) =>
             plan(
                 input([
                     node({ before: from }),
+                    node({ parent: 0, ...between }),
                     node({
-                        ...still,
-                        parent: 0,
-                        before: still.a,
+                        a: { x: 9, y: 9, w: 9, h: 9 },
+                        before: { x: 9, y: 9, w: 9, h: 9 },
+                        parent: 1,
                         unsupported: true,
+                        ...own,
                     }),
                 ])
-            ).snapped
-        expect(at({ x: 0, y: 0, w: 50, h: 50 })).toEqual([
-            { index: 1, reason: 'unsupported' },
+            )
+                .snapped.filter(({ index }) => index === 2)
+                .map(({ reason }) => reason)
+        const { a } = node()
+        const scaled = { ...a, w: a.w / 2 }
+        expect(at(scaled)).toEqual(['unsupported'])
+        // the one between is drawn at its own size under the scaled one
+        expect(at(scaled, {}, {})).toEqual([])
+        expect(at(scaled, { parent: 0 })).toEqual(['unsupported'])
+        expect(at(a)).toEqual([])
+        // carried along without a change of its size: as its author drew it
+        expect(at({ ...a, x: a.x + 50 })).toEqual([])
+        // no box: nothing of it is drawn
+        for (const none of [
+            { x: 9, y: 9, w: 0, h: 9 },
+            { x: 0, y: 0, w: 0, h: 0 },
         ])
-        expect(at(node().a)).toEqual([])
+            expect(at(scaled, { a: none, before: none })).toEqual([])
     })
 
     it('an unsupported node snaps with its subtree', () => {

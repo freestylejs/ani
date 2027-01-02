@@ -198,7 +198,7 @@ A flush had no valid capture of what was presented (none was taken, or it aged p
 
 ## ANI_DEV_LAYOUT_UNSUPPORTED
 
-A participant cannot be animated exactly and jumped with reason `'unsupported'`; the message names the cause: a rotation, skew or 3D transform, a non-translating transform on a non-participant ancestor, a CSS transition or animation on `translate`/`scale` (use a `transition-property` without `translate`, `scale` or `all`), zero size, `display: contents`/`inline`, or a size change beyond 50×. Remove the cause, or accept the jump. Printed once per element.
+A participant cannot be animated exactly and jumped with reason `'unsupported'`; the message names the cause: a rotation, skew or 3D transform, a `zoom`, a non-translating transform on a non-participant ancestor, a CSS transition or animation on `translate`/`scale` (use a `transition-property` without `translate`, `scale` or `all`), zero size, `display: contents`/`inline`, or a size change beyond 50×. Inside a parent that changes its size it is stretched with the parent instead. Remove the cause, for a rotation by putting it on an element inside, or accept it. Printed once per element.
 
 ## ANI_DEV_LAYOUT_SPRING_TIMEOUT
 
