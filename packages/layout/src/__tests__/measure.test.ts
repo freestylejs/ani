@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Box, Pose } from '../geometry'
 import {
+    type KeepPathInput,
     keepPath,
     type PresentedNode,
     presentedLayoutBoxes,
@@ -1007,14 +1008,16 @@ describe('measure: keepPath (§5.7)', () => {
         innerNow: { sx: 1, sy: 1 },
         innerPlanned: { sx: 1, sy: 1 },
     }
+    const path = (input: Omit<KeepPathInput, 'threshold'>) =>
+        keepPath({ threshold: 1, ...input })
     const jump = (x: number, y = 0, w = 0, h = 0) => ({ x, y, w, h })
 
     it('KP-1: the measured jump decides path 1: |J| < 0.01 on every edge is unchanged, whatever the ancestors', () => {
-        expect(keepPath({ jump: jump(0), ancestors: [] })).toBe('unchanged')
+        expect(path({ jump: jump(0), ancestors: [] })).toBe('unchanged')
         // |J| = 0.0099 under a skewed, live-scale chain: J already holds
         // every map above the node, so the track is left alone
         expect(
-            keepPath({
+            path({
                 jump: jump(0.0099, -0.0099, 0.0099, -0.0099),
                 ancestors: [live300, live300],
             })
@@ -1026,23 +1029,23 @@ describe('measure: keepPath (§5.7)', () => {
             jump(0, 0, 0.01),
             jump(0, 0, 0, -0.0100001),
         ]) {
-            expect(keepPath({ jump: edge, ancestors: [live300] })).toBe(
+            expect(path({ jump: edge, ancestors: [live300] })).toBe(
                 'retarget'
             )
-            expect(keepPath({ jump: edge, ancestors: [still] })).toBe(
+            expect(path({ jump: edge, ancestors: [still] })).toBe(
                 'translate'
             )
         }
         // J-001: a sub-0.01 px δ under an ancestor scale of 323 measures
         // 2.907 px on screen: not unchanged
         expect(
-            keepPath({ jump: jump(0.009 * 323), ancestors: [live300] })
+            path({ jump: jump(0.009 * 323), ancestors: [live300] })
         ).toBe('retarget')
     })
 
     it('KP-2: ancestor pose != 1 or innerNow != innerPlanned returns retarget', () => {
         expect(
-            keepPath({
+            path({
                 jump: jump(20),
                 ancestors: [
                     {
@@ -1055,7 +1058,7 @@ describe('measure: keepPath (§5.7)', () => {
         ).toBe('retarget')
 
         expect(
-            keepPath({
+            path({
                 jump: jump(0, 0.01),
                 ancestors: [
                     {
@@ -1068,7 +1071,7 @@ describe('measure: keepPath (§5.7)', () => {
         ).toBe('retarget')
 
         expect(
-            keepPath({
+            path({
                 jump: jump(10, 5),
                 ancestors: [
                     {
@@ -1081,7 +1084,7 @@ describe('measure: keepPath (§5.7)', () => {
         ).toBe('retarget')
 
         expect(
-            keepPath({
+            path({
                 jump: jump(10, 5),
                 ancestors: [
                     {
@@ -1094,8 +1097,20 @@ describe('measure: keepPath (§5.7)', () => {
         ).toBe('retarget')
     })
 
+    it('KP-2b: a size drawn a threshold or more larger or smaller at once is a retarget, however far the box is carried', () => {
+        const ancestors = [still]
+        expect(path({ jump: jump(40, 3, 0.99, -0.99), ancestors })).toBe(
+            'translate'
+        )
+        expect(path({ jump: jump(0, 0, 1), ancestors })).toBe('retarget')
+        expect(path({ jump: jump(0, 0, 0, -23.6), ancestors })).toBe('retarget')
+        expect(
+            keepPath({ jump: jump(0, 0, 23.6), ancestors, threshold: 24 })
+        ).toBe('translate')
+    })
+
     it('KP-3: no ancestors or all ancestors at unit pose and unchanged inner scale returns translate', () => {
-        expect(keepPath({ jump: jump(0.01), ancestors: [] })).toBe('translate')
+        expect(path({ jump: jump(0.01), ancestors: [] })).toBe('translate')
 
         const exactChain = [
             {
@@ -1105,7 +1120,7 @@ describe('measure: keepPath (§5.7)', () => {
             },
             still,
         ]
-        expect(keepPath({ jump: jump(-15, 40), ancestors: exactChain })).toBe(
+        expect(path({ jump: jump(-15, 40), ancestors: exactChain })).toBe(
             'translate'
         )
         expect(translationExact(exactChain)).toBe(true)

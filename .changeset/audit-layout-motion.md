@@ -8,6 +8,7 @@ Where a layout animation starts from, and at what speed, in the cases a run of 4
 - An element taken in flight and let go, or taken again, no longer jumps by what the author resized it, or by a `layoutKey` that changed, in between.
 - What is inside a held element stays where it is drawn when a change resizes that element.
 - An element let go always lands. In Firefox, which rounds what it lays out to 1/60 px, a change on the way could leave it a hundredth of a pixel short for good: its promise never resolved, and the frames went on.
+- An element on its way to a much smaller size no longer jumps when that size changes by less than a pixel on the way, as with a width in percent whose parent resizes. What changed was drawn as many times larger as the element still was.
 - What is inside a parent caught in flight stays where it is drawn. What had not moved by itself jumped by the distance the parent had left.
 - A shared element that takes over from one that was not displayed appears in its place. It flew in from the corner of the window, out of nothing.
 - The first change of a `createLayoutGroup()` may be one that hands a `layoutId` over.

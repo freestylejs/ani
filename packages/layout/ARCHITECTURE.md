@@ -833,13 +833,16 @@ ancestor maps decides that a track may be left alone.
      positioning or transform-origin, counter-projected through the parent's new map (H18-B).
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
    ancestor's pose has scale 1 on both axes (no ancestor track or hold is changing a scale), and
-   every participant ancestor's inner-map scale is the one the track was planned with. Then the
-   node's drawn box moved by exactly the rest-space `δ` (the composed linear map from its layout
+   every participant ancestor's inner-map scale is the one the track was planned with, and the size
+   part of `J` is below `threshold` on both axes. Then the node's drawn box moved by exactly the rest-space `δ` (the composed linear map from its layout
    box to the screen is the same at rest and at `t_k`), so translating its origin channels (and
    its anchor offset target, unchanged) by `δ` moves the drawn box by exactly `J`.
    - Path 2 is reached only when `|J| ≥ 0.01 px`, that is, for the commit's own change, and the
      keep test bounds it below `threshold`. So the drawn box takes that sub-threshold change at
      once, as any sub-threshold change does (§5.1), and the timeline is not restarted.
+   - The keep test compares sizes at rest. A box on its way from 600 px to 20 px is drawn up to 30
+     times its size at rest, and so is what that size changes by: 0.9 px would show as 24 px. So
+     the size is judged once more as it is drawn, and such a node takes path 3.
    - Shape, timing, elapsed time, velocity and size channels are unchanged. It lands exactly on
      `A_new`, and it keeps the ancestor matrices it was planned with (§3.2).
 3. **Retargeted from `(B, v)`** otherwise. Under an ancestor whose scale is live, the camera moved

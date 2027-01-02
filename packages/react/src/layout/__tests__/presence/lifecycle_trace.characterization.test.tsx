@@ -1288,6 +1288,7 @@ describe('presence lifecycle characterization', () => {
                     margin: 0,
                     boxSizing: 'border-box',
                     pointerEvents: 'none',
+                    transition: 'none',
                 },
             },
             second: {
@@ -1301,6 +1302,7 @@ describe('presence lifecycle characterization', () => {
                     margin: 0,
                     boxSizing: 'border-box',
                     pointerEvents: 'none',
+                    transition: 'none',
                 },
             },
         }
@@ -1419,6 +1421,7 @@ describe('presence lifecycle characterization', () => {
                 margin: 0,
                 boxSizing: 'border-box',
                 pointerEvents: 'none',
+                transition: 'none',
             },
         })
     })

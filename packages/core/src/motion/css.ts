@@ -269,7 +269,8 @@ function declare(
                 key.first,
                 strings[i]!,
                 last ? strings[i + 1]! : '',
-                stepsAfter(strings[i + 1]!),
+                // CSS takes no fraction of an integer, whatever is around it
+                stepsOf(name) === 1 ? 1 : stepsAfter(strings[i + 1]!),
                 seats,
                 reach
             )

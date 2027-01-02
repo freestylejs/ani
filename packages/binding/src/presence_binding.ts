@@ -28,33 +28,120 @@ export interface PresenceContextValue {
 /** How far apart a frame is measured, in px: far, as rects are rounded. */
 const SPAN = 1000
 
+/** CSS animations an element runs by a rule, as the browser lists them. */
+interface RuleAnimation extends Animation {
+    readonly animationName?: string
+}
+
+/**
+ * Runs `measure`, which sets an element among others for a moment. A rule that
+ * counts children (`:last-child`) and animates has it start its animation anew
+ * for that: each goes on from where it was, and one that was over stays over.
+ */
+function undisturbed<T>(node: HTMLElement, measure: () => T): T {
+    const root = node.getRootNode() as Document | ShadowRoot
+    const listed = () =>
+        (root.getAnimations?.() ?? []).filter(
+            (one: RuleAnimation) => one.animationName !== undefined
+        ) as RuleAnimation[]
+    const was = listed().map((one) => {
+        const { target, pseudoElement } = one.effect as KeyframeEffect
+        const { animationName, currentTime, playState } = one
+        return {
+            one,
+            target,
+            pseudoElement,
+            animationName,
+            currentTime,
+            playState,
+        }
+    })
+    const result = measure()
+    const known = new Set<Animation>(was.map(({ one }) => one))
+    for (const one of listed()) {
+        if (known.has(one)) continue
+        const { target, pseudoElement } = one.effect as KeyframeEffect
+        const at = was.findIndex(
+            (past) =>
+                past.target === target &&
+                past.pseudoElement === pseudoElement &&
+                past.animationName === one.animationName
+        )
+        const [past] = at < 0 ? [] : was.splice(at, 1)
+        if (!past) one.cancel()
+        else {
+            one.currentTime = past.currentTime
+            if (past.playState === 'paused') one.pause()
+        }
+    }
+    return result
+}
+
+/**
+ * The frames measured since the last change of the page, by parent and by what
+ * of a child chooses its containing block. Many leave at once, and each measure
+ * costs the browser a layout.
+ */
+let frames: Map<ParentNode, Map<string, Affine>> | null = null
+const forget = () => {
+    frames = null
+}
+
 /**
  * Where the browser draws an absolute box that stands beside `node`. What its
  * containing block is, where it starts and how it is scaled, zoomed, turned
  * and scrolled all show in the rects of three points set in it.
  */
 function frameOf(node: HTMLElement): Affine {
+    const parent = node.parentNode
+    const { gridArea, zoom } = getComputedStyle(node)
+    const own = `grid-area:${gridArea};zoom:${zoom}`
+    // an inline box of several parts has a frame in each, so there the points
+    // stand next to the element
+    const inline =
+        node.parentElement !== null &&
+        getComputedStyle(node.parentElement).display === 'inline'
+    if (!parent || inline)
+        return undisturbed(node, () => measuredFrame(node, own, inline))
+    if (!frames) {
+        frames = new Map()
+        queueMicrotask(forget)
+    }
+    const key = `${node.slot};${own}`
+    let of = frames.get(parent)
+    if (!of) {
+        of = new Map()
+        frames.set(parent, of)
+    }
+    let frame = of.get(key)
+    if (!frame) {
+        frame = undisturbed(node, () => measuredFrame(node, own, false))
+        of.set(key, frame)
+    }
+    return frame
+}
+
+function measuredFrame(
+    node: HTMLElement,
+    own: string,
+    inline: boolean
+): Affine {
     const page = node.ownerDocument
     const point = (x: number, y: number, more: string) => {
         const at = page.createElement('ani-point')
         at.style.cssText = `all:initial;position:absolute;left:${x}px;top:${y}px;${more}`
         return at
     }
-    const { gridArea, zoom } = getComputedStyle(node)
     // clipped, so that no scrolling container gets longer by it
     const origin = point(
         0,
         0,
-        `width:0;height:0;overflow:hidden;visibility:hidden;grid-area:${gridArea};zoom:${zoom}`
+        `width:0;height:0;overflow:hidden;visibility:hidden;${own}`
     )
     const across = point(SPAN, 0, '')
     const down = point(0, SPAN, '')
     origin.append(across, down)
     origin.slot = node.slot
-    // last, where the fewest rules count by it; an inline box of several parts
-    // has a frame in each, so there next to the element
-    const parent = node.parentElement
-    const inline = parent && getComputedStyle(parent).display === 'inline'
     const { style } = node
     const position = style.getPropertyValue('position')
     const priority = style.getPropertyPriority('position')
@@ -131,7 +218,21 @@ export function popStyle(element: HTMLElement, context: PresenceContextValue) {
         margin: 0,
         boxSizing: 'border-box',
         pointerEvents: 'none',
+        // one on `all` would start all of the above from what it was
+        transition: 'none',
     } as const
+}
+
+/**
+ * An exit that was lifted out and turned back is in the flow again at once: a
+ * CSS `transition` on `all` would take its margins and its size there slowly.
+ */
+function landed(element: HTMLElement): void {
+    const { style } = element
+    const was = style.cssText
+    style.setProperty('transition', 'none', 'important')
+    void getComputedStyle(element).marginTop
+    style.cssText = was
 }
 
 /** The phase an element came in with: the one of now, or the one before an exit. */
@@ -151,6 +252,8 @@ export class PresenceBinding<E extends HTMLElement> {
     #registration: number | null = null
     /** The phase started on `#handle` (`token:present:willEnter`). */
     #started: string | null = null
+    /** Whether the phase lifted the element out of the flow. */
+    #lifted = false
     /** A detach waiting for the end of the task. */
     #detaching = false
 
@@ -220,6 +323,15 @@ export class PresenceBinding<E extends HTMLElement> {
         if (!context || !handle) return
         const phase = `${context.token}:${context.present}:${context.willEnter}`
         if (this.#started === phase) return
+        // the page changed
+        forget()
+        const { element } = this
+        if (this.#lifted && context.present && element) {
+            landed(element)
+            // a framework that writes the style after this is done by then
+            queueMicrotask(() => landed(element))
+        }
+        this.#lifted = !context.present && context.popLayout
         this.#started = phase
         if (this.#phaseClock)
             this.#phaseClock.current = this.groupClock ?? defaultClock

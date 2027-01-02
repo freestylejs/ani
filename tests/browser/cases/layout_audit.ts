@@ -22,6 +22,7 @@ export const caseTimeouts: Record<string, number> = {
     LA5: 30_000,
     LA9: 30_000,
     LA11: 30_000,
+    LA13: 30_000,
 }
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
@@ -48,6 +49,13 @@ function expectBox(
         throw new Error(
             `${what}: drawn at ${has.map((x) => x.toFixed(1))}, not ${box.map((x) => x.toFixed(1))}`
         )
+}
+/** Writes what `popLayout` gives an element that leaves, as React does. */
+function popOut(element: HTMLElement): void {
+    const given = popStyle(element, {} as PresenceContextValue)
+    const style = element.style as unknown as Record<string, string>
+    for (const [key, value] of Object.entries(given))
+        style[key] = typeof value === 'number' ? `${value}px` : value
 }
 function linearGroup() {
     const snaps: string[] = []
@@ -482,10 +490,7 @@ export async function LA9(): Promise<string> {
                 continue
             }
             const was = boxOf(row)
-            const style = popStyle(row, {} as PresenceContextValue)
-            for (const [key, value] of Object.entries(style))
-                (row.style as unknown as Record<string, string>)[key] =
-                    typeof value === 'number' ? `${value}px` : value
+            popOut(row)
             done++
             try {
                 expectBox(row, was, 0.6, `${around} / ${kind}`)
@@ -517,15 +522,15 @@ export async function LA10(): Promise<string> {
             const row = make('width: 120px; height: 40px;', list)
             make('width: 120px; height: 40px;', list)
             const rest = boxOf(row)
+            // slow, so that it hardly moves between the two reads compared here,
+            // and a third of a second on is still far from where it began
             const running = (moving === 'itself' ? row : list).animate(frames, {
-                duration: 900,
+                duration: 12_000,
                 easing: 'linear',
             })
+            running.currentTime = 5000
             await sleep(350)
-            const style = popStyle(row, {} as PresenceContextValue)
-            for (const [key, value] of Object.entries(style))
-                (row.style as unknown as Record<string, string>)[key] =
-                    typeof value === 'number' ? `${value}px` : value
+            popOut(row)
             running.cancel()
             try {
                 expectBox(row, rest, 0.6, `${name} of ${moving}`)
@@ -573,9 +578,11 @@ export async function LA11(): Promise<string> {
         void group.update(() => undefined)
         step(16)
         const all = [...cards, inner]
+        // what is inside a card is not held while the card is, nor the reverse
+        const held = round % 4 < 2 ? cards : [inner, cards[1]!, cards[2]!]
         const landings: Promise<unknown>[] = []
         for (let turn = 0; turn < 3; turn++) {
-            const one = all[int(0, 3)]!
+            const one = held[int(0, 2)]!
             const hold = group.take(one)
             hold.move({ x: int(-120, 120), y: int(-120, 120) })
             step(16)
@@ -601,4 +608,122 @@ export async function LA11(): Promise<string> {
     }
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${rounds} layouts`
+}
+
+/**
+ * A box that closes does not jump when what it closes to changes by less than
+ * a pixel: it is drawn many times that size, and the change with it.
+ */
+export async function LA12(): Promise<string> {
+    let worst = 0
+    const wrong: string[] = []
+    for (const [from, to] of [
+        [600, 20],
+        [200, 100],
+        [400, 8],
+    ] as const)
+        for (const side of ['width', 'height'] as const)
+            for (const origin of ['0 0', '50% 50%'])
+                for (const change of [0.3, 0.5, 0.9, -0.9]) {
+                    const { clock, frames } = createManualClock()
+                    const group = createLayoutGroup({
+                        clock,
+                        reducedMotion: 'ignore',
+                        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+                    })
+                    const box = make(
+                        `position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; transform-origin: ${origin}; ${side}: ${from}px;`
+                    )
+                    group.add(box)
+                    void group.update(() => undefined)
+                    void group.update(() => {
+                        box.style[side] = `${to}px`
+                    })
+                    frames(4)
+                    const was = boxOf(box)
+                    void group.update(() => {
+                        box.style[side] = `${to + change}px`
+                    })
+                    const jump = Math.max(
+                        ...boxOf(box).map((x, i) => Math.abs(x - was[i]!))
+                    )
+                    worst = Math.max(worst, jump)
+                    if (jump > 1)
+                        wrong.push(
+                            `${side} ${from} to ${to}, ${change} on the way: ${jump.toFixed(1)} px`
+                        )
+                    frames(60)
+                    if (group.stats.tracks > 0) wrong.push(`${from}: no end`)
+                    group.dispose()
+                    box.remove()
+                }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `at most ${worst.toFixed(2)} px`
+}
+
+/** A CSS transition on `all` has no part in an exit lifted out of the flow. */
+export async function LA13(): Promise<string> {
+    const wrong: string[] = []
+    const own = {
+        margin: 'margin: 12px 0 0 9px; width: 120px;',
+        'width in percent': 'width: 50%; padding: 7px;',
+        offset: 'position: relative; left: 14px; top: 3px; width: 120px;',
+    }
+    for (const [kind, css] of Object.entries(own))
+        for (const around of ['', 'display: inline;']) {
+            const list = make(
+                `position: relative; left: 40px; width: 300px; ${around}`
+            )
+            const row = make(
+                `height: 40px; transition: all 400ms linear; ${css}`,
+                list
+            )
+            make('height: 40px;', list)
+            const was = boxOf(row)
+            popOut(row)
+            await frame()
+            await frame()
+            try {
+                expectBox(row, was, 0.6, `${kind} ${around}`)
+            } catch (error) {
+                wrong.push((error as Error).message)
+            }
+            list.remove()
+        }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${Object.keys(own).length * 2} exits`
+}
+
+/** What stays does not start its CSS animation again as another is lifted out. */
+export async function LA14(): Promise<string> {
+    const sheet = document.createElement('style')
+    sheet.textContent = `
+        @keyframes la14 { from { translate: 200px; } }
+        .la14 > :last-child { animation: la14 300ms linear; }
+        .la14 > :nth-last-child(2) { animation: la14 4s linear; }
+    `
+    document.head.append(sheet)
+    const list = make('position: absolute; left: 40px; top: 20px; width: 300px;')
+    list.className = 'la14'
+    const rows = ['a', 'b', 'c', 'd'].map(() => make('height: 30px;', list))
+    await sleep(600)
+    const [, leaves, slow, over] = rows as [
+        HTMLElement,
+        HTMLElement,
+        HTMLElement,
+        HTMLElement,
+    ]
+    const was = [boxOf(slow)[0]!, boxOf(over)[0]!] as const
+    popOut(leaves)
+    for (let i = 0; i < 3; i++) {
+        // it goes on, 50 px a second
+        const now = boxOf(slow)[0]!
+        if (now > was[0] + 0.1 || now < was[0] - 25)
+            throw new Error(`one on its way: ${was[0]} to ${now}`)
+        expectClose(boxOf(over)[0]!, was[1], 0.01, 'one that was over')
+        await frame()
+    }
+    sheet.remove()
+    list.remove()
+    return 'both as they were'
 }
