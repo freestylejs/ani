@@ -798,7 +798,9 @@ export function plan(input: PlanInput): Plan {
         const movedFrom = (from: Box) =>
             moved(from, node.a, node, parentBefore, parentAfter)
         if (unsupported[i]) {
-            if (node.moving || (b && movedFrom(b) >= threshold)) {
+            // under an ancestor that moves it is carried along, scale and
+            // all: its map cannot be counter-projected (§5.5)
+            if (rest === STATIC || node.moving || (b && movedFrom(b) >= threshold)) {
                 snapped.push({ index: i, reason: 'unsupported' })
             }
             return NONE

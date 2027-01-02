@@ -25,6 +25,9 @@ export interface PresenceContextValue {
     readonly reportExit: (id: number, token: number) => void
 }
 
+/** By the page, whether its browser takes a size container for a containing block. */
+const sizesContain = /*@__PURE__*/ new WeakMap<Document, boolean>()
+
 const POP_READERS: PopReaders<HTMLElement> = {
     parent: (node) => node.parentElement,
     style: (node) => getComputedStyle(node),
@@ -32,6 +35,29 @@ const POP_READERS: PopReaders<HTMLElement> = {
     scrollLeft: (node) => node.scrollLeft,
     scrollTop: (node) => node.scrollTop,
     view: (node) => node.ownerDocument.defaultView,
+    zoom: (node: HTMLElement & { currentCSSZoom?: number }) =>
+        node.currentCSSZoom || 1,
+    sizesContain: ({ ownerDocument: page }) => {
+        let contain = sizesContain.get(page)
+        if (contain === undefined) {
+            const around = page.createElement('div')
+            const sized = page.createElement('div')
+            const inside = page.createElement('div')
+            around.style.cssText =
+                'position:fixed;left:0;top:0;padding-left:9px;visibility:hidden;'
+            sized.style.cssText = 'container-type:size;'
+            inside.style.cssText = 'position:absolute;left:0;'
+            sized.append(inside)
+            around.append(sized)
+            page.documentElement.append(around)
+            contain =
+                inside.getBoundingClientRect().left >
+                around.getBoundingClientRect().left
+            around.remove()
+            sizesContain.set(page, contain)
+        }
+        return contain
+    },
 }
 
 /** What enters and leaves by a binding, by its element. */

@@ -1,11 +1,6 @@
 import type { LayoutDevChecks } from '../../dev'
 import { WARNINGS } from '../../dev/warnings'
-import {
-    type FlatTree,
-    readRadius,
-    replacedOwned,
-    viewRect,
-} from '../../dom'
+import { type FlatTree, readRadius, replacedOwned, viewRect } from '../../dom'
 import { DEV } from '../../env'
 import { hasDOM } from '../../feature'
 import { ownsRadius } from '../../motion'

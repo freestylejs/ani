@@ -1,0 +1,369 @@
+// What an audit of the layout engine and its neighbours found drawn wrong,
+// each as an application meets it: shared elements that fly from where they
+// were not, or do not fly; a participant the engine cannot follow; an exit
+// lifted out of the flow in every kind of containing block; the curve of a
+// view transition; and the click after a drag that ends outside its element.
+import { ani } from '@freestylejs/ani-core'
+import { Pan } from '@freestylejs/ani-gesture'
+import {
+    createLayoutGroup,
+    type LayoutReport,
+    retimeViewTransition,
+} from '@freestylejs/ani-layout'
+import {
+    type PresenceContextValue,
+    popStyle,
+} from '../../../packages/binding/src/presence_binding'
+import { createContainer, expectClose, expectEqual } from './assert'
+
+export const caseTimeouts: Record<string, number> = { LA5: 30_000 }
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function make(css: string, parent: Element = createContainer()): HTMLElement {
+    const element = document.createElement('div')
+    element.style.cssText = css
+    parent.append(element)
+    return element
+}
+const boxOf = (element: Element): readonly number[] => {
+    const { left, top, width, height } = element.getBoundingClientRect()
+    return [left, top, width, height]
+}
+function expectBox(
+    element: Element,
+    box: readonly number[],
+    eps: number,
+    what: string
+): void {
+    const has = boxOf(element)
+    if (has.some((x, i) => Math.abs(x - box[i]!) > eps))
+        throw new Error(
+            `${what}: drawn at ${has.map((x) => x.toFixed(1))}, not ${box.map((x) => x.toFixed(1))}`
+        )
+}
+function linearGroup() {
+    const snaps: string[] = []
+    const group = createLayoutGroup({
+        transition: ani.curve({ duration: 0.4, ease: 'linear' }),
+        onSnap: (_, why) => snaps.push(why),
+    })
+    return { group, snaps }
+}
+const SHEET = 'left: 300px; top: 100px; width: 200px; height: 200px;'
+
+/** A view transition takes the curve it is given, and no other on top of it. */
+export async function LA1(): Promise<string> {
+    if (!document.startViewTransition) return 'no view transitions'
+    const element = make(
+        'position: absolute; left: 0; top: 0; width: 100px; height: 100px; background: red; view-transition-name: la1;'
+    )
+    const transition = document.startViewTransition(() => {
+        element.style.left = '400px'
+    })
+    await transition.ready
+    const count = retimeViewTransition({
+        timing: ani.curve({ duration: 1, ease: 'linear' }),
+        duration: 0.4,
+    } as never)
+    if (count === 0) throw new Error('nothing was retimed')
+    const running = document
+        .getAnimations()
+        .filter((one) =>
+            (one.effect as KeyframeEffect).pseudoElement?.includes('(la1)')
+        )
+    for (const one of running) one.pause()
+    const at = (part: number): number => {
+        for (const one of running) one.currentTime = 400 * part
+        const { transform } = getComputedStyle(
+            document.documentElement,
+            '::view-transition-group(la1)'
+        )
+        return new DOMMatrixReadOnly(transform).e
+    }
+    try {
+        for (const part of [0, 0.25, 0.5, 0.75, 0.9999])
+            expectClose(at(part), 400 * part, 0.5, `the group at ${part}`)
+    } finally {
+        transition.skipTransition()
+        await transition.finished.catch(() => undefined)
+    }
+    return `${count} effects`
+}
+
+/** An exit lifted out of the flow stays where it is, whatever it is counted from. */
+export function LA2(): string {
+    const blocks: Record<string, string> = {
+        plain: '',
+        relative: 'position: relative',
+        'size container': 'container-type: size',
+        'inline-size container': 'container-type: inline-size',
+        'content-visibility': 'content-visibility: auto',
+        'contain: layout': 'contain: layout',
+        'contain: style size': 'contain: style size',
+        'backdrop-filter': 'backdrop-filter: blur(1px)',
+        filter: 'filter: blur(0px)',
+        'preserve-3d': 'transform-style: preserve-3d',
+        'will-change: filter': 'will-change: filter',
+        'will-change: opacity': 'will-change: opacity',
+        'will-change: position': 'will-change: position',
+        'will-change: contain': 'will-change: contain',
+        'offset-path': 'offset-path: path("M0 0 L 1 0")',
+        rotated: 'position: relative; rotate: 20deg',
+        'rotated and scaled': 'rotate: -35deg; scale: 1.2 0.7',
+        skewed: 'transform: skewX(15deg)',
+        scaled: 'scale: 1.3 0.8',
+        perspective: 'perspective: 400px',
+        scrolled: 'position: relative; overflow: auto',
+    }
+    if ('currentCSSZoom' in document.documentElement) {
+        blocks.zoomed = 'position: relative; zoom: 1.5'
+        blocks['zoomed, not the block'] = 'zoom: 1.5'
+    }
+    const wrong: string[] = []
+    for (const [name, css] of Object.entries(blocks)) {
+        const outer = make(
+            'position: absolute; left: 60px; top: 70px; width: 400px; height: 400px;'
+        )
+        const block = make(
+            `margin: 31px 0 0 37px; width: 300px; height: 300px; border: 3px solid; padding: 5px; ${css}`,
+            outer
+        )
+        const element = make('width: 90px; height: 40px; margin: 11px;', block)
+        if (name === 'scrolled') {
+            make('height: 2000px;', block)
+            block.scrollTop = 33
+        }
+        const was = boxOf(element)
+        const style = popStyle(element, {} as PresenceContextValue) as Record<
+            string,
+            string | number
+        >
+        for (const [key, value] of Object.entries(style))
+            (element.style as unknown as Record<string, string>)[key] =
+                typeof value === 'number' ? `${value}px` : value
+        try {
+            expectBox(element, was, 0.2, name)
+        } catch (error) {
+            wrong.push((error as Error).message)
+        }
+        outer.remove()
+    }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${Object.keys(blocks).length} blocks`
+}
+
+/** What a `::before` plays is not on its element. */
+export async function LA3(): Promise<void> {
+    const style = document.createElement('style')
+    style.textContent = `
+        @keyframes la3 { to { translate: 10px 0; } }
+        .la3::before { content: ''; position: absolute; width: 4px; height: 4px; animation: la3 2s infinite alternate; }`
+    document.head.append(style)
+    const { group, snaps } = linearGroup()
+    const element = make(
+        'position: absolute; left: 0; top: 0; width: 80px; height: 80px;'
+    )
+    element.className = 'la3'
+    group.add(element)
+    await frame()
+    const done = group.update(() => {
+        element.style.left = '300px'
+    })
+    expectBox(element, [0, 0, 80, 80], 1, 'at the start')
+    await done
+    expectEqual(snaps, [])
+    group.dispose()
+    style.remove()
+}
+
+/** A child of a growing parent is drawn as it is, or said not to be. */
+export async function LA4(): Promise<void> {
+    for (const [css, followed] of [
+        ['translate: calc(5% + 10px) 4px', true],
+        ['scale: 1.2', true],
+        ['rotate: 30deg', false],
+        ['zoom: 1.25', false],
+    ] as const) {
+        const { group, snaps } = linearGroup()
+        const parent = make(
+            'position: absolute; left: 20px; top: 20px; width: 91px; height: 117px;'
+        )
+        const child = make(`width: 126px; height: 143px; ${css}`, parent)
+        group.add(parent)
+        group.add(child)
+        await frame()
+        const was = boxOf(child)
+        const done = group.update(() => {
+            parent.style.width = '226px'
+        })
+        if (followed) {
+            expectBox(child, was, 0.6, `${css}, at the start`)
+            await sleep(150)
+            expectBox(child, was, 0.6, `${css}, on its way`)
+        }
+        const report: LayoutReport = await done
+        expectEqual(snaps, followed ? [] : ['unsupported'], css)
+        expectEqual(report.snapped.length, followed ? 0 : 1, css)
+        expectBox(child, was, 0.6, `${css}, at the end`)
+        group.dispose()
+        parent.remove()
+    }
+}
+
+/** A scroll that ends with no word of it does not keep a shared element from flying. */
+export async function LA5(): Promise<void> {
+    for (const how of ['page shrinks', 'scroller shrinks', 'scroller opens']) {
+        const { group, snaps } = linearGroup()
+        const inner = how.startsWith('scroller')
+        const around = make(
+            inner
+                ? 'position: absolute; left: 0; top: 0; width: 400px; height: 400px; overflow: auto;'
+                : ''
+        )
+        const tall = make('height: 5000px; position: relative;', around)
+        const card = make(
+            'position: absolute; left: 10px; top: 20px; width: 80px; height: 80px;',
+            tall
+        )
+        const removeCard = group.add(card, { layoutId: 'la5' })
+        await group.update(() => undefined)
+        const scroller = inner ? around : window
+        if (how === 'scroller opens') {
+            scroller.scrollTo({ top: 420, behavior: 'smooth' })
+            await sleep(50)
+            around.style.overflow = 'visible'
+        } else {
+            scroller.scrollTo(0, 3000)
+            await sleep(300)
+            tall.style.height = '1500px'
+        }
+        await sleep(600)
+        card.style.top = `${(inner ? around.scrollTop : window.scrollY) + 60}px`
+        await frame()
+        const was = boxOf(card)
+        const sheet = document.createElement('div')
+        sheet.style.cssText = `position: fixed; ${SHEET}`
+        const done = group.update(() => {
+            removeCard()
+            card.remove()
+            document.body.append(sheet)
+            group.add(sheet, { layoutId: 'la5' })
+        })
+        expectBox(sheet, was, 1, how)
+        await done
+        expectEqual(snaps, [], how)
+        group.dispose()
+        sheet.remove()
+        around.remove()
+        window.scrollTo(0, 0)
+        await sleep(200)
+    }
+}
+
+/** An element handed over from one of no size comes in where it is. */
+export async function LA6(): Promise<void> {
+    for (const [how, gone] of [
+        ['display: none', true],
+        ['width: 0; height: 0', true],
+        ['display: none', false],
+    ] as const) {
+        const { group } = linearGroup()
+        const card = make(
+            'position: absolute; left: 500px; top: 300px; width: 80px; height: 80px;'
+        )
+        const removeCard = group.add(card, { layoutId: 'la6' })
+        await group.update(() => undefined)
+        await group.update(() => {
+            card.style.cssText += how
+        })
+        const sheet = make(`position: absolute; ${SHEET} display: none;`)
+        const child = make(
+            'position: absolute; left: 10px; top: 10px; width: 50px; height: 50px;',
+            sheet
+        )
+        const done = group.update(() => {
+            if (gone) {
+                removeCard()
+                card.remove()
+            }
+            sheet.style.display = ''
+            group.add(sheet, { layoutId: 'la6' })
+            group.add(child)
+        })
+        const what = `${how}, ${gone ? 'removed' : 'kept'}`
+        expectBox(sheet, [300, 100, 200, 200], 1, what)
+        expectBox(child, [310, 110, 50, 50], 1, `its child, ${what}`)
+        await done
+        expectBox(sheet, [300, 100, 200, 200], 1, `${what}, at the end`)
+        group.dispose()
+        card.remove()
+        sheet.remove()
+    }
+}
+
+/** The first thing a group is told may be that one element takes another's place. */
+export async function LA7(): Promise<void> {
+    const { group, snaps } = linearGroup()
+    const card = make(
+        'position: absolute; left: 500px; top: 300px; width: 80px; height: 80px;'
+    )
+    const removeCard = group.add(card, { layoutId: 'la7' })
+    await frame()
+    const sheet = make(`position: absolute; ${SHEET} display: none;`)
+    const done = group.update(() => {
+        removeCard()
+        card.remove()
+        sheet.style.display = ''
+        group.add(sheet, { layoutId: 'la7' })
+    })
+    expectBox(sheet, [500, 300, 80, 80], 1, 'at the start')
+    await done
+    expectBox(sheet, [300, 100, 200, 200], 1, 'at the end')
+    expectEqual(snaps, [])
+    group.dispose()
+}
+
+/** A drag that ends outside its element clicks nothing around it, and the next click counts. */
+export async function LA8(): Promise<void> {
+    const around = make(
+        'position: fixed; left: 0; top: 0; width: 600px; height: 600px;'
+    )
+    const element = make(
+        'position: absolute; left: 100px; top: 100px; width: 80px; height: 60px; background: gray;',
+        around
+    )
+    let clicks = 0
+    around.addEventListener('click', () => clicks++)
+    const said: string[] = []
+    const pan = new Pan({
+        onBegin: () => said.push('begin'),
+        onEnd: () => said.push('end'),
+    })
+    pan.attach(element)
+    for (const [x, y] of [
+        [350, 330],
+        [150, 130],
+    ] as const) {
+        said.length = clicks = 0
+        await window.aniPointerInput('move', 120, 120)
+        await window.aniPointerInput('down')
+        for (let i = 1; i <= 6; i++)
+            await window.aniPointerInput(
+                'move',
+                120 + ((x - 120) * i) / 6,
+                120 + ((y - 120) * i) / 6
+            )
+        await window.aniPointerInput('up')
+        await sleep(60)
+        expectEqual(said, ['begin', 'end'])
+        expectEqual(clicks, 0, `clicks of a drag to ${x}, ${y}`)
+        await window.aniPointerInput('move', 400, 400)
+        await window.aniPointerInput('down')
+        await window.aniPointerInput('up')
+        await sleep(60)
+        expectEqual(clicks, 1, 'the next click')
+    }
+    pan.attach(null)
+}

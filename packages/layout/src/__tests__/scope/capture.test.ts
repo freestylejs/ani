@@ -2,12 +2,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flatTree } from '../../dom'
+import { LeadHistory } from '../../scope/ledger/leads'
 import type {
     EngineState,
     Participant,
     ParticipantTree,
 } from '../../scope/model'
-import { LeadHistory } from '../../scope/ledger/leads'
 import { CaptureController } from '../../scope/read/capture'
 import { ReadScratch } from '../../scope/read/scratch'
 import { createRectModel } from '../rect_model'

@@ -228,7 +228,7 @@ export function same(a: unknown, b: unknown): boolean {
     const two = b as { readonly [key: string]: unknown }
     let more = 0
     for (const name in one) {
-        if (!same(one[name], two[name])) return false
+        if (!(name in two) || !same(one[name], two[name])) return false
         more++
     }
     for (const _ in two) more--

@@ -59,6 +59,7 @@ const MODULES = [
     'waapi',
     'motion',
     'motion_fuzz',
+    'layout_audit',
     'motion_bindings',
     'final_gate',
     'ios_beds',

@@ -407,11 +407,12 @@ async function sweep(first: number, last: number): Promise<string> {
             clock.frame(0)
             live.to(motion, how)
             truth.to(motion, how)
-            group.push({ seed, text, clock, live, truth, drawn, real })
+            group.push({ seed, text, look, clock, live, truth, drawn, real })
         }
         await frame()
         await frame()
-        for (const { seed, text, clock, live, truth, drawn, real } of group) {
+        for (const each of group) {
+            const { seed, text, look, clock, live, truth, drawn, real } = each
             const animations = drawn.getAnimations()
             if (animations.length > 0) animated++
             let until = 0

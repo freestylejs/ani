@@ -810,8 +810,13 @@ function fakeNode(label: string, parent: FakeNode | null): FakeNode {
     }
 }
 
-function createReaders(log?: string[]): PopReaders<FakeNode> {
+function createReaders(
+    log?: string[],
+    sizesContain = true
+): PopReaders<FakeNode> {
     return {
+        sizesContain: () => sizesContain,
+        zoom: () => 1,
         parent: (node) => {
             log?.push(`parent:${node.label}`)
             return node.parent
@@ -902,6 +907,67 @@ describe('pop geometry', () => {
         expect(expectedStyle(popBox(element, createReaders()))).toEqual(
             baseExpected[row.name]
         )
+    })
+
+    it.each<Partial<PopStyle>>([
+        { contentVisibility: 'auto' },
+        { transformStyle: 'preserve-3d' },
+        { willChange: 'position' },
+        { willChange: 'contain' },
+    ])('counts from a block of %j', (blockStyle) => {
+        const row = { name: '', blockStyle }
+        expect(popBox(geometryGraph(row), createReaders())).toEqual(
+            popBox(
+                geometryGraph({ name: '', blockStyle: { position: 'relative' } }),
+                createReaders()
+            )
+        )
+    })
+
+    it('passes a size container by, in a browser that does', () => {
+        const row = { name: '', blockStyle: { containerType: 'inline-size' } }
+        expect(popBox(geometryGraph(row), createReaders([], false))).toEqual(
+            popBox(geometryGraph({ name: '', blockStyle: {} }), createReaders())
+        )
+    })
+
+    it('counts from the middle of a block that is turned', () => {
+        // 200 x 100 with a 2px border at 50, 50, turned by 30deg about its
+        // middle (150, 100); a child of 40 x 20 at 30, 10 in its padding box
+        const turn = Math.PI / 6
+        const cos = Math.cos(turn)
+        const sin = Math.sin(turn)
+        const drawn = (w: number, h: number, x: number, y: number) => {
+            const width = w * cos + h * sin
+            const height = w * sin + h * cos
+            return [
+                150 + x * cos - y * sin - width / 2,
+                100 + x * sin + y * cos - height / 2,
+                width,
+                height,
+            ] as const
+        }
+        const row = {
+            name: '',
+            blockStyle: {
+                position: 'relative',
+                rotate: '30deg',
+                width: '200px',
+                height: '100px',
+                borderLeftWidth: '2px',
+                borderTopWidth: '2px',
+                paddingLeft: '0px',
+                paddingTop: '0px',
+                transformOrigin: '100px 50px',
+            },
+            blockRect: drawn(200, 100, 0, 0),
+            rowStyle: { width: '40px', height: '20px' },
+            rowRect: drawn(40, 20, 2 + 30 + 20 - 100, 2 + 10 + 10 - 50),
+        }
+        const box = popBox(geometryGraph(row), createReaders())
+        expect(box.left).toBeCloseTo(30, 9)
+        expect(box.top).toBeCloseTo(10, 9)
+        expect([box.width, box.height]).toEqual([40, 20])
     })
 
     it.each([

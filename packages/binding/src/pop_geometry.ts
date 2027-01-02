@@ -9,6 +9,9 @@ export interface PopStyle {
     perspective: string
     contain: string
     containerType?: string
+    contentVisibility?: string
+    transformStyle?: string
+    offsetPath?: string
     willChange: string
     width: string
     height: string
@@ -43,6 +46,13 @@ export interface PopReaders<N> {
     scrollLeft(node: N): number
     scrollTop(node: N): number
     view(node: N): PopView | null
+    /**
+     * Whether this browser takes a size container for one that contains
+     * absolute descendants: browsers did, until CSS took it back.
+     */
+    sizesContain(node: N): boolean
+    /** How many px on the page one of `node`'s own is, by CSS `zoom`. */
+    zoom(node: N): number
 }
 
 const px = (value: string): number => Number.parseFloat(value) || 0
@@ -52,7 +62,7 @@ const set = (value: string | undefined, initial = 'none'): boolean =>
     value !== undefined && value !== '' && value !== initial
 
 /** Whether `style` makes its element the containing block of absolute descendants. */
-function containsAbsolute(style: PopStyle): boolean {
+function containsAbsolute(style: PopStyle, sizes: () => boolean): boolean {
     return (
         set(style.position, 'static') ||
         set(style.transform) ||
@@ -63,10 +73,13 @@ function containsAbsolute(style: PopStyle): boolean {
         set(style.backdropFilter) ||
         set(style.perspective) ||
         /layout|paint|strict|content/.test(style.contain) ||
-        /size/.test(style.containerType ?? '') ||
-        /transform|translate|scale|rotate|filter|perspective/.test(
+        set(style.contentVisibility, 'visible') ||
+        set(style.transformStyle, 'flat') ||
+        set(style.offsetPath) ||
+        /position|contain|transform|translate|scale|rotate|filter|perspective/.test(
             style.willChange
-        )
+        ) ||
+        (/size/.test(style.containerType ?? '') && sizes())
     )
 }
 
@@ -205,7 +218,7 @@ export function popBox<N>(
     let blockStyle: PopStyle | null = null
     for (let node = read.parent(element); node; node = read.parent(node)) {
         const candidate = read.style(node)
-        if (containsAbsolute(candidate)) {
+        if (containsAbsolute(candidate, () => read.sizesContain(element))) {
             block = node
             blockStyle = candidate
             break
@@ -216,6 +229,8 @@ export function popBox<N>(
     let top: number
     let sx = 1
     let sy = 1
+    /** In a block turned or skewed: the middle of the element in it. */
+    let middle: readonly [number, number] | null = null
     if (!block || !blockStyle) {
         const view = read.view(element)
         left = rect.left + (view?.scrollX ?? 0)
@@ -234,9 +249,37 @@ export function popBox<N>(
             (rect.top - outer.top) / sy -
             px(blockStyle.borderTopWidth) +
             read.scrollTop(block)
+        const [a, b, c, d] = ownMap(blockStyle, size.width, size.height)
+        const det = a * d - b * c
+        if ((b !== 0 || c !== 0) && det !== 0) {
+            // the box drawn around it says nothing of its corners: its middle
+            // is the middle still
+            const across = Math.abs(a) * size.width + Math.abs(c) * size.height
+            const down = Math.abs(b) * size.width + Math.abs(d) * size.height
+            sx = across > 0 ? outer.width / across : 1
+            sy = down > 0 ? outer.height / down : 1
+            const x =
+                (rect.left - outer.left + (rect.width - outer.width) / 2) / sx
+            const y =
+                (rect.top - outer.top + (rect.height - outer.height) / 2) / sy
+            middle = [
+                (d * x - c * y) / det +
+                    size.width / 2 -
+                    px(blockStyle.borderLeftWidth) +
+                    read.scrollLeft(block),
+                (a * y - b * x) / det +
+                    size.height / 2 -
+                    px(blockStyle.borderTopWidth) +
+                    read.scrollTop(block),
+            ]
+        }
     }
-    const drawnWidth = rect.width / sx
-    const drawnHeight = rect.height / sy
+    // what is zoomed inside the block counts in px of its own
+    const zoom = read.zoom(element) / (block ? read.zoom(block) : 1)
+    left /= zoom
+    top /= zoom
+    const drawnWidth = rect.width / sx / zoom
+    const drawnHeight = rect.height / sy / zoom
     const style = read.style(element)
     const own = borderBox(style)
     // the CSS size where computed, else the drawn one through the own scale
@@ -255,6 +298,13 @@ export function popBox<N>(
               : drawnHeight
     // the drawn rect is the bounding box of the own map's corners
     const map = ownMap(style, width, height)
+    if (middle)
+        return {
+            left: middle[0] / zoom - (map[0] * width + map[2] * height) / 2 - map[4],
+            top: middle[1] / zoom - (map[1] * width + map[3] * height) / 2 - map[5],
+            width,
+            height,
+        }
     let minX = Number.POSITIVE_INFINITY
     let minY = Number.POSITIVE_INFINITY
     for (const [x, y] of [
