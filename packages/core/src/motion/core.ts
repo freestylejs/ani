@@ -1253,7 +1253,7 @@ export class Core {
      * timeline was just sent, moved or played; else one the clock has stays
      * with it.
      */
-    private choose(sent: boolean, still: boolean): void {
+    private choose(sent: boolean, still = false): void {
         const { chooser, stage } = this
         if (chooser === null || (stage === null && !sent)) return
         if (!this.busy || !chooser.takes(this, sent, false, still))
