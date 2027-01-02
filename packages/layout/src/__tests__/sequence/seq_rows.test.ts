@@ -1820,6 +1820,21 @@ describe('the failing seeds of 400 000, shrunk', () => {
                 ['flush'],
             ],
         ],
+        [
+            'K2',
+            '842181',
+            [
+                ['take', 'P'],
+                ['capture'],
+                ['c.centred', 'r1'],
+                ['flush'],
+                ['cancel', 'P'],
+                ['f60'],
+                ['take', 'P'],
+                ['release', 'P', 2],
+                ['jank'],
+            ],
+        ],
     ]
     it.each(SEEDS)('%s %s', (ctx, _seeds, ops) => row(ctx, ops))
 })

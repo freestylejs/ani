@@ -157,6 +157,8 @@ interface Drive {
      * nothing to land, and the node is at rest from that task on (§5.10).
      */
     landedAtOnce: boolean
+    /** Taken from a landing that a frame drew: it may have run until then. */
+    caughtLanding: boolean
 }
 
 interface Check {
@@ -1483,6 +1485,11 @@ export async function runSequence(
                     releasedFrame: -1,
                     releasedMoving: false,
                     landedAtOnce: false,
+                    caughtLanding:
+                        wasHold === 'landing' &&
+                        caught?.expect === 'terminal' &&
+                        !caught.landedAtOnce &&
+                        caught.releasedFrame !== frames,
                 })
                 // a take under the kill switch reports its element (§5.10)
                 if (world.mode === 'snap')
@@ -1568,18 +1575,26 @@ export async function runSequence(
                     // unpainted one starts from rest at the release (§4.5)
                     const painted = frames > (takenAt.get(it.name) ?? frames)
                     if (from) {
-                        const seg = segment(
-                            motion,
-                            from,
-                            it.layout,
-                            { x: v.x, y: v.y, w: 0, h: 0 },
-                            painted ? lastFrame : mc.now,
-                            !painted
-                        )
+                        const landing = (on: boolean) =>
+                            segment(
+                                motion,
+                                from,
+                                it.layout,
+                                { x: v.x, y: v.y, w: 0, h: 0 },
+                                on ? lastFrame : mc.now,
+                                !on
+                            )
+                        const seg = landing(painted)
                         segments.set(it.name, seg)
                         checks.push({
                             name: it.name,
                             seg,
+                            // a landing caught where it ends was painted
+                            // while it ran, and its hold stays so (§4.5)
+                            or:
+                                !painted && d.caughtLanding
+                                    ? landing(true)
+                                    : undefined,
                             from: mc.now,
                             frames: 0,
                             label: `${name}(${v.x},${v.y})`,
