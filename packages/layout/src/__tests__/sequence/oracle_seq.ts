@@ -93,15 +93,18 @@ export const ORDINARY_LIMIT_MS = 50
  * Settles a segment's time origin at the first frame that draws it. A track
  * from rest advances by the time since its origin, at most one ordinary
  * frame (§4.5): the clock's latest whole frame gap of at most 50 ms, `ordinary`.
+ * The first frame after a suspension is worth no more to any track.
  */
 export function firstFrame(
     s: Segment,
     now: number,
-    ordinary = ORDINARY_MS
+    ordinary = ORDINARY_MS,
+    suspended = false
 ): void {
     if (s.started) return
     s.started = true
-    if (s.cap) s.t0 = now - Math.min(Math.max(0, now - s.t0), ordinary)
+    if (s.cap || suspended)
+        s.t0 = now - Math.min(Math.max(0, now - s.t0), ordinary)
 }
 
 export function predict(s: Segment, now: number): Box {
