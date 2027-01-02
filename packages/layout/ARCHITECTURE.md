@@ -831,6 +831,11 @@ ancestor maps decides that a track may be left alone.
      moved is the commit's own change, and `J` decides (path 3, J-032). Such a node, whose A
      did not move, keeps its own view-space track on every axis at its own view size, whatever its
      positioning or transform-origin, counter-projected through the parent's new map (H18-B).
+     "Did not move" is judged against `L_k`, not against the numbers the track was planned with: a
+     presented scroll carried both, and the track goes on carried by it. That track has to be what
+     the user sees. Where B is off it by `threshold` or more (a scroll under an ancestor with a live
+     scale, a pose timeline that outlived its parent's), the node is retargeted from `(B, v)`.
+     Without a capture only a track that still ends at A is known to be what is presented.
 2. **Translated** by `δ` when the translation is provably exact: at `t_k` every participant
    ancestor's pose has scale 1 on both axes (no ancestor track or hold is changing a scale), and
    every participant ancestor's inner-map scale is the one the track was planned with, and the size
@@ -1070,6 +1075,24 @@ the component gets the lift position in `onBegin` and can call `move` there. In 
   subtree takes no camera shift from it (a re-layout there is still taken in), nor does a release.
   The same holds for a take of a node that the author resized since the last frame without a capture.
   Its size channel goes on from the presented size too, and ends there when that is its home.
+- **View spaces.** A flush plans in the view space of its own instant, and every box of its frame
+  stays in it: A, the tracks, a hold's last drawn and last painted boxes, its landing. Only `H` is a
+  point of the screen as it is now. `shift` is how far the camera has gone since that flush, and it
+  is taken out of `H` at each solve. So what a later read gives in today's space (a take, a re-layout
+  while held, the read of a release) joins the frame's space first, less the shift, and no box of a
+  hold is moved by it. Counted twice, or in the one and not the other, a scroll moves the element by
+  its whole length.
+- **The camera at a take** is how far the element's origin is from where the last solve drew it. A
+  re-layout of its own since then, with no capture, looks the same. So where an ancestor was drawn by
+  the frame too, that one decides, at one more rect, read only when the element was not where the
+  solve drew it or not of that size.
+- **The camera at a flush.** The flush starts a new view space, and `shift` is 0 again. A held node's
+  point is fixed on the screen, so no box of it is carried. What a landing has painted is carried by
+  how far its rect had moved at capture under the pose the frame wrote, unless its offsets say that
+  it was laid out anew with no capture. Its path is kept, carried to the new A, only where the camera
+  alone moved A since, and where the user saw what the path drew; otherwise it goes on from the box
+  presented at capture. So a scroll by itself never restarts a landing, and an uncaptured change of
+  an ancestor never makes it jump.
 - **Held read cost.** One rect per held element per frame. When that rect moved by more than
   0.01 px since the last frame, the scope also reads the element's integer `offsetLeft`/`offsetTop`
   (counted in `stats.layoutOffsets`) to tell its own re-layout from camera motion: a changed offset

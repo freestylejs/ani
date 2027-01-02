@@ -2870,6 +2870,75 @@
     {
         "id": "§5.10-26",
         "section": "5.10",
+        "quote": "**View spaces.** A flush plans in the view space of its own instant, and every box of its frame stays in it",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/held_reads.test.ts",
+                "name": "adopts a moved and resized layout with only camera motion removed, retaining other frame nodes"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/release.test.ts",
+                "name": "then uses the last painted origin in the view space of its frame"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-27",
+        "section": "5.10",
+        "quote": "**The camera at a take** is how far the element's origin is from where the last solve drew it.",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/take.test.ts",
+                "name": "adopts fresh unposed geometry and chooses the %s baseline"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-28",
+        "section": "5.10",
+        "quote": "**The camera at a flush.** The flush starts a new view space, and `shift` is 0 again.",
+        "rows": [
+            {
+                "vitest": "packages/layout/src/__tests__/scroll_in_flight.test.ts",
+                "name": "draws nothing anywhere else in random runs, %s"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "keeps a landing (drawn=%s) whose A a scroll alone carried, in the new view space"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "moves no box of a held node by what its capture presents"
+            },
+            {
+                "vitest": "packages/layout/src/__tests__/scope/flush_holds.test.ts",
+                "name": "goes on from where the user saw it when its path was drawn elsewhere"
+            },
+            {
+                "browser": "layout_audit:LA20"
+            }
+        ],
+        "fit": "direct"
+    },
+    {
+        "id": "§5.10-29",
+        "section": "5.10",
         "quote": "**Held read cost.** One rect per held element per frame. When that rect moved by more than 0.01 px since the",
         "rows": [
             {
@@ -2905,7 +2974,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§5.10-27",
+        "id": "§5.10-30",
         "section": "5.10",
         "quote": "**Descendants ride one common displacement.** The held node owns one **inherited displacement** `h(t) = drawn",
         "rows": [
@@ -2920,7 +2989,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.10-28",
+        "id": "§5.10-31",
         "section": "5.10",
         "quote": "**At take**, each descendant's running track is re-planned as a residual from `(drawn box − h(t_take), drawn",
         "rows": [
@@ -2932,7 +3001,7 @@
         "note": "browser-only"
     },
     {
-        "id": "§5.10-29",
+        "id": "§5.10-32",
         "section": "5.10",
         "quote": "**At release**, the release velocity enters exactly once, as the held node's origin track's incoming",
         "rows": [
@@ -2951,7 +3020,7 @@
         "fit": "direct"
     },
     {
-        "id": "§5.10-30",
+        "id": "§5.10-33",
         "section": "5.10",
         "quote": "**A flush while held or landing** plans a descendant's residual from its measured `(B − h(t_k), v − ḣ(t_k))`,",
         "rows": [
@@ -3007,7 +3076,7 @@
         "oracle": "sequence model oracle (§11.3 I2/I8, 5.A nightly rows)"
     },
     {
-        "id": "§5.10-31",
+        "id": "§5.10-34",
         "section": "5.10",
         "quote": "Held re-layout origin (`HOLD_OFFSET_QUANTUM = 1` CSS px).* The re-layout test compares integer layout",
         "rows": [
@@ -3028,7 +3097,7 @@
         "note": "browser-only; the constant is exported by dom.ts (2.E)"
     },
     {
-        "id": "§5.10-32",
+        "id": "§5.10-35",
         "section": "5.10",
         "quote": "**Release and reduced motion.** The held phase is direct manipulation: `move` stays 1:1 under every",
         "rows": [
