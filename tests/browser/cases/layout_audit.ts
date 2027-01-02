@@ -416,8 +416,9 @@ const AROUND: Record<
     zoomed: { css: 'position: relative; zoom: 1.5' },
     'zoomed, static': { css: 'zoom: 1.5' },
     'in a zoomed page': { css: 'position: relative', outer: 'zoom: 0.8' },
-    scaled: { css: 'scale: 1.3 0.7' },
-    rotated: { css: 'rotate: 15deg; position: relative' },
+    // of one height, or it would move about its middle as the exit leaves it
+    scaled: { css: 'scale: 1.3 0.7; height: 200px' },
+    rotated: { css: 'rotate: 15deg; position: relative; height: 200px' },
     fixed: { css: 'position: fixed; left: 30px; top: 40px' },
     contents: { css: 'display: contents; position: relative' },
     'size container': {
@@ -461,7 +462,7 @@ export async function LA9(): Promise<string> {
             )
             const block = make(css, page)
             const rows = ['one', 'two', 'three'].map((text) => {
-                const row = make(own, block)
+                const row = make(`break-inside: avoid; ${own}`, block)
                 row.textContent = text
                 return row
             })

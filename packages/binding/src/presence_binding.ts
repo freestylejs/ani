@@ -51,7 +51,12 @@ function frameOf(node: HTMLElement): Affine {
     const down = point(0, SPAN, '')
     origin.append(across, down)
     origin.slot = node.slot
-    node.parentNode?.append(origin)
+    // last, where the fewest rules count by it; an inline box of several parts
+    // has a frame in each, so there next to the element
+    const parent = node.parentElement
+    if (parent && getComputedStyle(parent).display === 'inline')
+        node.after(origin)
+    else node.parentNode?.append(origin)
     const o = origin.getBoundingClientRect()
     const u = across.getBoundingClientRect()
     const v = down.getBoundingClientRect()
