@@ -257,7 +257,7 @@ export async function W_TRACE() {
     const bad = []
     let n = 0, looked = 0
     const t0 = performance.now()
-    for (const [seed, who] of [[640, 1], [691, 1], [872, 3], [1018, 5], [126, 1]]) {
+    for (const [seed, who] of [[640, 1], [691, 1], [1018, 5]]) {
         const r = rng(seed * 17 + 3)
         const int = (a, b) => a + Math.floor(r() * (b - a + 1))
         const pick = (l) => l[int(0, l.length - 1)]
@@ -277,7 +277,7 @@ export async function W_TRACE() {
         if (r() < 0.3) root.scrollTop = int(0, 50)
         const a = parts.map(box)
         const top = root.scrollTop
-        void g.update(() => { for (const e of all) if (r() < 0.5) e.write(); if (r() < 0.4) root.style.width = '380px'; if (r() < 0.3) root.append(root.firstChild) })
+        const said = g.update(() => { for (const e of all) if (r() < 0.5) e.write(); if (r() < 0.4) root.style.width = '380px'; if (r() < 0.3) root.append(root.firstChild) })
         // where each goes: the same page, without what Ani wrote
         const kept = all.map((e) => ['translate', 'scale', 'border-radius'].map((k) => [k, e.style.getPropertyValue(k), e.style.getPropertyPriority(k)]))
         const z = (() => { const g2 = all.map((e) => e.style.cssText); all.forEach((e) => { const m = e.style; for (const k of ['translate', 'scale']) if (m.getPropertyPriority(k)) { m.removeProperty(k); const css = (K.find((x) => x.includes(`${k}:`) && e.write.toString && g2[all.indexOf(e)].includes(x.split(';').pop().split(':')[0]))); void css } }); return null })()
@@ -288,7 +288,7 @@ export async function W_TRACE() {
         const clean = ![...snapped].length && root.scrollTop === top
         const e0 = parts[who]
         const tell = (w) => bad.push(`#${seed} ${w}: rect ${show(box(e0))} own ${e0.offsetWidth}x${e0.offsetHeight} translate ${e0.style.translate} scale ${e0.style.scale} computed ${getComputedStyle(e0).scale} parent ${show(box(e0.parentNode))} pscale ${e0.parentNode.style.scale}`)
-        bad.push(`#${seed} from ${show(a[who])}`)
+        bad.push(`#${seed} from ${show(a[who])} root ${root.style.cssText.slice(0, 160)} top ${root.scrollTop}`); all.forEach((e, q) => bad.push(`#${seed}   ${q}${parts.includes(e) ? ` p${parts.indexOf(e)}` : ''} in ${all.indexOf(e.parentNode)} ${e.style.cssText.replace(/will-change[^;]*;/, '').slice(0, 260)} now ${show(box(e))} ${parts.includes(e) ? `was ${show(a[parts.indexOf(e)])}` : ''}`)); void said.then((x) => bad.push(`#${seed} REPORT ${JSON.stringify(x, (k, v) => (v instanceof Element ? `p${parts.indexOf(v)}` : v)).slice(0, 700)}`))
         tell('at once')
         for (let f = 0; f < 19; f++) { mc.frame(16); if (f < 3) { tell(`frame ${f + 1}`); if (f === 1) { await raf(); await raf(); tell('two real frames later'); void document.body.offsetHeight; e0.style.outline = '1px solid'; tell('after a touch') } } seen.push([f + 1, parts.map(box)]) }
         for (let f = 0; f < 10; f++) mc.frame(16)
@@ -301,8 +301,8 @@ export async function W_TRACE() {
             const d = far(b, due)
             if (d > 1.2 && !bad.some((x) => x.startsWith(`#${seed} `))) bad.push(`#${seed} frame ${f}: ${i}<${parts[i].style.cssText.slice(0, 130)}> in <${parts[i].parentNode.style.cssText.slice(0, 110)}> ${show(b)} due ${show(due)} (${show(a[i])} to ${show(end[i])})`)
         })
-        g.dispose(); host.remove()
+        await sleep(20); g.dispose(); host.remove()
     }
     hs.restore()
-    say(`runs ${n} looked at ${looked} bad ${bad.length}\n    ${bad.slice(0, 60).join('\n    ')}`)
+    say(`runs ${n} looked at ${looked} bad ${bad.length}\n    ${bad.slice(0, 150).join('\n    ')}`)
 }

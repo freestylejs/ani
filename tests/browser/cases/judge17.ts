@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, rng, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_MODEL3: 90000, E_PAUSED: 90000, E_ENDS: 60000, B_SET: 60000 }
+export const caseTimeouts = { E_RACE: 90000, E_MODEL: 90000, E_SHADOW: 60000, V_SCROLL: 60000, S_MODEL: 90000, C_COST: 90000, E_PAGE: 60000, S_SOLID5: 60000, E_MODEL2: 90000, E_MODEL3: 90000, E_PAUSED: 90000, E_LOST: 60000, E_ENDS: 60000, B_SET: 60000 }
 
 /** A list on its own manual clock; `css(id)` and `cls(id, present)` of a row. */
 function page(host, mode, first, o = {}) {
@@ -749,6 +749,39 @@ export async function E_PAUSED() {
         out.push(`${name} ${mode}: looked ${looks} paused ${paused} still paused 400 ms later ${stuck} ${first}`)
         for (const x of runs) { x.p.end(); x.host.remove() }
         s.remove()
+    }
+    hs.restore()
+    say(`\n      ${out.join('\n      ')}`)
+}
+
+/** An animation of an item that stays was over when another left; then another rule gives the same keyframes again. */
+export async function E_LOST() {
+    const hs = hush()
+    const out = []
+    const V = {
+        again: ['.lo > :last-child { animation: ux 300ms linear } .lo.again > :last-child { animation: ux 1s linear infinite }', true],
+        both: ['.lo > :last-child { animation: ux 300ms linear } .lo.again > :last-child { animation: ux 400ms linear both }', true],
+        hover: ['.lo > :last-child { animation: ux 300ms linear 2 } .lo.again > :last-child { animation-iteration-count: infinite }', true],
+        place: ['.lo > :nth-last-child(odd) { animation: ux 300ms linear } .lo > :nth-last-child(2) { animation: ux 1s linear infinite }', false],
+    }
+    for (const [name, [css, toggle]] of Object.entries(V)) for (const mode of ['sync', 'popLayout']) {
+        const s = sheetOf(`@keyframes ux { from { translate: 0px } to { translate: 100px } } ${css}`)
+        const host = make('position:absolute;left:0;top:0;width:400px')
+        const mc = createManualClock()
+        const p = page(host, mode, ['a', 'b', 'c', 'd'], { list: 'lo', mc, exit: 0.08 })
+        await sleep(500)
+        p.show(toggle ? ['a', 'c', 'd'] : ['a', 'b', 'd'])
+        await raf(); await raf(); await raf()
+        mc.frames(12)
+        await raf(); await raf()
+        if (toggle) { host.firstChild.classList.add('again') }
+        await sleep(250)
+        const e = host.querySelector(toggle ? '[data-id=d]' : '[data-id=b]')
+        const look = (x) => x.getAnimations().map((a) => `${a.animationName} ${a.playState}`).join()
+        const t = []
+        for (let k = 0; k < 4; k++) { t.push(r1(Number.parseFloat(getComputedStyle(e).translate) || 0)); await sleep(70) }
+        out.push(`${name} ${mode}: [${look(e)}] at ${t.join(' ')}`)
+        p.end(); host.remove(); s.remove()
     }
     hs.restore()
     say(`\n      ${out.join('\n      ')}`)
