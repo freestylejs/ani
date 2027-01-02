@@ -133,6 +133,13 @@ const STRIDE = 3
 const NONE = /*@__PURE__*/ new Float64Array(0)
 
 /**
+ * `x`, `y` and `time` of the sample {@link SampleRing.take} records. The hot
+ * path writes them here: the engine allocates a box for a fractional number
+ * given to a call it did not inline, and never for one in typed memory.
+ */
+export const NEXT = /*@__PURE__*/ new Float64Array(STRIDE)
+
+/**
  * A fixed-capacity sample history under the contract's rules (G-6.1), the
  * package's own storage (G-11.2, "Hot path"): {@link VELOCITY_MAX_SAMPLES}
  * samples in one typed array, oldest first from `head`, allocated at the first
@@ -186,6 +193,17 @@ export class SampleRing implements TimeSeries {
 
     /** Records one sample under the contract's rules (see the class comment). */
     record(x: number, y: number, time: number): void {
+        NEXT[0] = x
+        NEXT[1] = y
+        NEXT[2] = time
+        this.take()
+    }
+
+    /** {@link record} of the sample in {@link NEXT}, which it leaves as it is. */
+    take(): void {
+        const x = NEXT[0]!
+        const y = NEXT[1]!
+        const time = NEXT[2]!
         if (
             !Number.isFinite(x) ||
             !Number.isFinite(y) ||
