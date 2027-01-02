@@ -210,3 +210,104 @@ describe('an element given another size that no capture saw, and taken', () => {
         expect(wrong).toEqual([])
     })
 })
+
+describe('an element that changes its size while it is held', () => {
+    /** The widths it is drawn with, a frame each, held from `taken` on or not. */
+    function widths(
+        transition: (typeof SPEEDS)[keyof typeof SPEEDS],
+        taken: number | null,
+        changed: number | null
+    ): number[] {
+        const model = createRectModel()
+        const { clock, frame } = createManualClock()
+        const e = document.createElement('div')
+        document.body.append(e)
+        e.style.transformOrigin = '50% 50%'
+        const group = createLayoutGroup({
+            clock,
+            transition,
+            reducedMotion: 'ignore',
+        })
+        group.add(e, { radius: false })
+        const resize = (w: number, h: number) => {
+            group.capture()
+            model.place(e, { x: 100, y: 100, w, h })
+            void group.flush()
+        }
+        model.place(e, { x: 100, y: 100, w: 100, h: 80 })
+        resize(200, 120)
+        const out: number[] = []
+        for (let i = 0; i < 70; i++) {
+            if (i === taken) group.take(e).move({ x: 9, y: 4 })
+            if (i === changed) resize(140, 60)
+            const { w, h } = model.rect(e)
+            out.push(w, h)
+            frame(1000 / 60)
+        }
+        group.dispose()
+        e.remove()
+        vi.restoreAllMocks()
+        return out
+    }
+
+    for (const speed of ['spring', 'curve'] as const)
+        it.each([
+            [0, null],
+            [5, null],
+            [22, null],
+            [5, 5],
+            [5, 9],
+            [5, 40],
+        ])(`${speed}: goes as it would if let be, taken in frame %s and changed in frame %s`, (taken, changed) => {
+            const free = widths(SPEEDS[speed], null, changed)
+            const held = widths(SPEEDS[speed], taken, changed)
+            const off = held.map((size, i) => Math.abs(size - free[i]!))
+            // a held size within half a pixel of home is home (§5.10), which
+            // is the spring's little way past it
+            const most = speed === 'spring' ? 0.7 : 0.05
+            expect(Math.max(...off)).toBeLessThan(most)
+        })
+})
+
+describe('the size of an element resized with no capture, and taken', () => {
+    it.each([
+        [160, 40],
+        [160, 90],
+        [160, 240],
+        [50, 40],
+        [50, 90],
+        [50, 240],
+    ])('on its way from 100 to %s and given %s: keeps its speed and its time', (to, given) => {
+        const model = createRectModel()
+        const { clock, frame } = createManualClock()
+        const e = document.createElement('div')
+        document.body.append(e)
+        e.style.transformOrigin = '50% 50%'
+        const group = createLayoutGroup({
+            clock,
+            transition: SPEEDS.curve,
+            reducedMotion: 'ignore',
+        })
+        group.add(e, { radius: false })
+        const place = (w: number) =>
+            model.place(e, { x: 100, y: 100, w, h: 80 })
+        place(100)
+        group.capture()
+        place(to)
+        void group.flush()
+        for (let i = 0; i < 6; i++) frame(1000 / 60)
+        place(given)
+        const from = model.rect(e).w
+        group.take(e)
+        frame(1000 / 60)
+        // a 24th of its way in each frame of 0.4 s
+        const step = model.rect(e).w - from
+        expect(Math.abs(step - (to - 100) / 24)).toBeLessThan(0.9)
+        for (let i = 7; i < 23; i++) frame(1000 / 60)
+        const last = model.rect(e).w
+        expect(Math.abs(last - given)).toBeGreaterThan(0.3)
+        frame(1000 / 60)
+        expect(model.rect(e).w).toBeCloseTo(given, 3)
+        group.dispose()
+    })
+})
