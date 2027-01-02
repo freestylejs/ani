@@ -17,7 +17,7 @@ import {
 import { createContainer, expectClose, expectEqual } from './assert'
 import { silenceWarnings } from './layout_kit'
 
-export const caseTimeouts: Record<string, number> = { LA5: 30_000 }
+export const caseTimeouts: Record<string, number> = { LA5: 30_000, LA9: 30_000 }
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -382,4 +382,107 @@ export async function LA8(): Promise<void> {
         expectEqual(clicks, 1, 'the next click')
     }
     pan.attach(null)
+}
+
+/** What an exit lifted out of the flow stands in: a style, and what is around that. */
+const AROUND: Record<
+    string,
+    { css: string; top?: number; left?: number; wide?: boolean; outer?: string }
+> = {
+    plain: { css: '' },
+    relative: { css: 'position: relative' },
+    scrolled: {
+        css: 'position: relative; overflow: auto; height: 150px',
+        top: 60,
+    },
+    'scrolled, static': { css: 'overflow: auto; height: 150px', top: 60 },
+    'right to left, scrolled': {
+        css: 'position: relative; overflow: auto; height: 150px; direction: rtl',
+        top: 60,
+    },
+    'right to left, scrolled sideways': {
+        css: 'position: relative; overflow: auto; height: 150px; direction: rtl',
+        top: 20,
+        left: -40,
+        wide: true,
+    },
+    table: { css: 'display: table; border-spacing: 4px; position: relative' },
+    grid: {
+        css: 'display: grid; grid-template-columns: 1fr 2fr; gap: 7px; position: relative; align-items: center; justify-items: end',
+    },
+    flex: {
+        css: 'display: flex; position: relative; align-items: flex-end; justify-content: center; gap: 9px; flex-wrap: wrap',
+    },
+    zoomed: { css: 'position: relative; zoom: 1.5' },
+    'zoomed, static': { css: 'zoom: 1.5' },
+    'in a zoomed page': { css: 'position: relative', outer: 'zoom: 0.8' },
+    scaled: { css: 'scale: 1.3 0.7' },
+    rotated: { css: 'rotate: 15deg; position: relative' },
+    fixed: { css: 'position: fixed; left: 30px; top: 40px' },
+    contents: { css: 'display: contents; position: relative' },
+    'size container': {
+        css: 'container-type: size; width: 260px; height: 190px',
+    },
+    'inline size container': { css: 'container-type: inline-size' },
+    vertical: { css: 'position: relative; writing-mode: vertical-rl' },
+    bordered: {
+        css: 'position: relative; border: 3px solid; border-left-width: 11px; padding: 6px',
+    },
+    columns: { css: 'columns: 2; position: relative' },
+    inline: { css: 'display: inline; position: relative' },
+    'inline block': { css: 'display: inline-block; position: relative' },
+}
+/** The style an exit has of its own. */
+const LEAVING: Record<string, string> = {
+    box: 'width: 60px; height: 30px; margin: 4px 0 0 6px',
+    auto: 'padding: 3px; border: 1px solid',
+    scaled: 'width: 60px; height: 30px; scale: 1.2; transform-origin: 0 0',
+    turned: 'width: 60px; height: 30px; rotate: 20deg',
+    fixed: 'position: fixed; left: 200px; top: 90px; width: 50px; height: 30px',
+    absolute:
+        'position: absolute; right: 12px; bottom: 9px; width: 50px; height: 30px',
+    sticky: 'position: sticky; top: 0; width: 60px; height: 30px',
+    inline: 'display: inline-block; width: 60px; height: 30px; vertical-align: middle',
+    percent: 'width: 50%; height: 30px; max-width: 80px',
+    limited: 'min-width: 120px; width: 40px; max-height: 25px; height: 60px',
+    ratio: 'width: 60px; aspect-ratio: 2 / 1',
+}
+
+/** An exit lifted out of the flow stays where it is drawn, in every kind of parent. */
+export async function LA9(): Promise<string> {
+    const wrong: string[] = []
+    let done = 0
+    for (const [around, { css, top, left, wide, outer = '' }] of Object.entries(
+        AROUND
+    ))
+        for (const [kind, own] of Object.entries(LEAVING)) {
+            const page = make(
+                `position: absolute; left: 31px; top: 47px; width: 400px; height: 420px; ${outer}`
+            )
+            const block = make(css, page)
+            const rows = ['one', 'two', 'three'].map((text) => {
+                const row = make(own, block)
+                row.textContent = text
+                return row
+            })
+            if (wide) make('width: 900px; height: 5px', block)
+            if (top) make('height: 700px', block)
+            if (top) block.scrollTop = top
+            if (left) block.scrollLeft = left
+            const row = rows[1]!
+            const was = boxOf(row)
+            const style = popStyle(row, {} as PresenceContextValue)
+            for (const [key, value] of Object.entries(style))
+                (row.style as unknown as Record<string, string>)[key] =
+                    typeof value === 'number' ? `${value}px` : value
+            done++
+            try {
+                expectBox(row, was, 0.6, `${around} / ${kind}`)
+            } catch (error) {
+                wrong.push((error as Error).message)
+            }
+            page.remove()
+        }
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${done} exits`
 }
