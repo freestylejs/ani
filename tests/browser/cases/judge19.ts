@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { hush, linear, make, r1, raf, rect, say, sleep } from './kit_j'
 export const pageOptions = {}
 export const knownFailures = {}
-export const caseTimeouts = { P_RENDER: 60000, P_DRIFT: 60000, P_RANDOM: 90000, P_SOLID: 60000, P_KEEP: 60000, P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
+export const caseTimeouts = { P_AROUND: 60000, P_RENDER: 60000, P_DRIFT: 60000, P_RANDOM: 90000, P_SOLID: 60000, P_KEEP: 60000, P_SWAP: 60000, P_SCROLL: 60000, P_STYLE: 60000, P_SIDE: 60000, P_3D: 60000, P_BARS: 60000 }
 const lines = (o) => `\n${Object.entries(o).map(([k, v]) => `  ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}`
 const sheetOf = (text, into = document.head) => { const s = document.createElement('style'); s.textContent = text; into.append(s); return s }
 function Row({ id, css, tag, kid, clock, cls }) {
@@ -395,4 +395,37 @@ export async function P_RANDOM() {
     }
     hs.restore()
     say(`runs ${runs} of ${JSON.stringify(n)} off ${JSON.stringify(bad)} ${JSON.stringify(Object.fromEntries(Object.entries(first).map(([k, v]) => [k, v.slice(0, 5)])))}`)
+}
+
+
+/** LA9's kinds through a real exit (React commit and layout effect), alone and as a swap. */
+export async function P_AROUND() {
+    const hs = hush()
+    const bad = [], scrolls = []
+    let n = 0
+    const obj = (css) => Object.fromEntries(css.split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const at = x.indexOf(':'); return [x.slice(0, at).trim().replace(/-(.)/g, (_, c) => c.toUpperCase()), x.slice(at + 1).trim()] }))
+    for (const [around, { css, top, left, wide, outer = '' }] of Object.entries(AROUND)) for (const [kind, own] of Object.entries(LEAVING)) for (const how of ['one', 'swap']) {
+        const host = make(`position: absolute; left: 31px; top: 47px; width: 400px; height: 420px; ${outer}`)
+        let set
+        const style = { breakInside: 'avoid', ...obj(own) }
+        function App() { const [ids, go] = useState(['one', 'two', 'three']); set = go; return h('div', { className: 'block', style: obj(css) }, h(AnimatePresence, { mode: 'popLayout', initial: false }, ids.map((id) => h(Row, { key: id, id, css: style, kid: (x) => x }))), wide ? h('div', { style: { width: 900, height: 5 } }) : null, top ? h('div', { style: { height: 700 } }) : null) }
+        const root = createRoot(host)
+        flushSync(() => root.render(h(App)))
+        const block = host.querySelector('.block'), row = host.querySelector('[data-id=two]')
+        if (top) block.scrollTop = top
+        if (left) block.scrollLeft = left
+        if (row.getClientRects().length <= 1) {
+            const was = rect(row), at = [block.scrollLeft, block.scrollTop]
+            flushSync(() => set(how === 'one' ? ['one', 'three'] : ['one', 'new', 'three']))
+            await null; await null; await null
+            const now = rect(row)
+            n++
+            const d = was.map((x, i) => Math.abs(x - now[i]))
+            if (Math.max(...d) > 0.6) bad.push(`${around} / ${kind} / ${how}: ${was.map(r1)} -> ${now.map(r1)}`)
+            if (at[0] !== block.scrollLeft || at[1] !== block.scrollTop) scrolls.push(`${around}/${kind}/${how} ${at} -> ${block.scrollLeft},${block.scrollTop}`)
+        }
+        flushSync(() => root.unmount()); host.remove()
+    }
+    hs.restore()
+    say(`exits ${n} bad ${bad.length} scrolled ${scrolls.length}\n${[...bad, ...scrolls].slice(0, 60).map((x) => `  ${x}`).join('\n')}`)
 }
