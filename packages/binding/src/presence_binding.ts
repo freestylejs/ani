@@ -105,8 +105,15 @@ function scrollsOf(node: HTMLElement): Scrolled {
     return found
 }
 
-/** How far what was in there has been scrolled since, in px of the screen. */
-function scrolledBy(scrolled: Scrolled): readonly [number, number] {
+/**
+ * How far what was in there has been scrolled since, in px of the screen. One
+ * that is empty now does not tell its scale: what was in it does, by `sx`, `sy`.
+ */
+function scrolledBy(
+    scrolled: Scrolled,
+    sx: number,
+    sy: number
+): readonly [number, number] {
     let x = 0
     let y = 0
     for (const [i, [at, left, top]] of scrolled.entries()) {
@@ -121,8 +128,8 @@ function scrolledBy(scrolled: Scrolled): readonly [number, number] {
             const rect = at.getBoundingClientRect()
             // the page is scrolled in px of the screen
             const own = at.parentElement !== null
-            x += dx * ((own && rect.width / offsetWidth) || 1)
-            y += dy * ((own && rect.height / offsetHeight) || 1)
+            x += own ? dx * (rect.width / offsetWidth || sx) : dx
+            y += own ? dy * (rect.height / offsetHeight || sy) : dy
         }
     }
     return [x, y]
@@ -149,6 +156,8 @@ const SPAN = 1000
 
 /** How near to where it was an element has to be, in px. */
 const NEAR = 0.05
+
+const SIDES = ['left', 'top', 'width', 'height'] as const
 
 /** How large it is: the page may have a size of its own for it. */
 function sizeOf({ width, height }: Lifted, { style }: Drawn) {
@@ -223,17 +232,6 @@ export function land(element: HTMLElement): void {
     let best: PopRect = lifted
     for (let step = 0; ; step++) {
         const { left, top, width, height } = lifted
-        // it goes along as things are scrolled, which a move of its own may do
-        const [dx, dy] = scrolledBy(lifted.scrolled)
-        const wanted: Drawn = {
-            rect: {
-                left: rect.left - dx,
-                top: rect.top - dy,
-                width: rect.width,
-                height: rect.height,
-            },
-            style: was,
-        }
         const now = drawnNow(element)
         const size = now.rect
         // it has no box at all
@@ -245,6 +243,20 @@ export function land(element: HTMLElement): void {
         const [r, b] = cornerOf([-1, 0, 0, -1, 0, 0], now.style, ...own)
         const sx = ratio(size.width, -r - l)
         const sy = ratio(size.height, -b - t)
+        // it goes along as things are scrolled, which a move of its own may do
+        const [dx, dy] = scrolledBy(lifted.scrolled, sx, sy)
+        const wanted: Drawn = {
+            rect: {
+                left: rect.left - dx,
+                top: rect.top - dy,
+                width: rect.width,
+                height: rect.height,
+            },
+            style: was,
+        }
+        // it is drawn there, and a layout group may be what draws it there
+        if (SIDES.every((i) => Math.abs(size[i] - wanted.rect[i]) < NEAR))
+            return
         const scaled: Affine = [sx, 0, 0, sy, 0, 0]
         const [x0, y0] = startOf(scaled, wanted, width, height)
         const [x1, y1] = startOf(scaled, now, ...own)

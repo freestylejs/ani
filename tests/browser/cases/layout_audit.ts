@@ -1135,6 +1135,32 @@ export async function LA19(): Promise<string> {
         }
         list.dispose()
     }
+
+    // what scrolls is empty after the change, and does not tell its scale
+    const rows = ['a', 'b', 'c', 'd']
+    const emptied = exits(rows, () => ({
+        style: { height: 40, flexShrink: 0 },
+    }))
+    emptied.host.style.cssText =
+        'position: relative; display: flex; flex-direction: column-reverse; width: 200px; max-height: 100px; overflow: auto; scale: 0.5'
+    emptied.host.scrollTop = -1000
+    const from = emptied.host.scrollTop
+    const were = rows.map((id) => boxOf(emptied.row(id)))
+    emptied.show()
+    const scrolled = (emptied.host.scrollTop - from) * 0.5
+    for (const [i, id] of rows.entries())
+        try {
+            const [x, y, width, height] = were[i]!
+            expectBox(
+                emptied.row(id),
+                [x!, y! - scrolled, width!, height!],
+                0.2,
+                `${id} of an emptied scroller`
+            )
+        } catch (error) {
+            wrong.push((error as Error).message)
+        }
+    emptied.dispose()
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
     return `${Object.keys(parents).length} parents`
 }
