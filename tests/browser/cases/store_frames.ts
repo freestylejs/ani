@@ -128,3 +128,23 @@ export function visible(box: Box): Box {
     const bottom = Math.min(innerHeight, box.y + box.h)
     return { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) }
 }
+
+/**
+ * Waits for the opening article. Its photo is a new `<img>`, and until that
+ * can paint the card stays as it is and the article is hidden: in Firefox a
+ * photo is never complete in the click's own task. The wait is real time (the
+ * decode is the browser's), no clock frame passes in it.
+ */
+export async function articleDrawn(
+    card: HTMLElement,
+    detail: HTMLElement
+): Promise<void> {
+    const deadline = performance.now() + 3000
+    while (getComputedStyle(detail).visibility !== 'visible') {
+        if (getComputedStyle(card).visibility !== 'visible')
+            throw new Error('neither the card nor the article is drawn')
+        if (performance.now() > deadline)
+            throw new Error('the article never opened once its photo loaded')
+        await new Promise((resolve) => setTimeout(resolve, 2))
+    }
+}

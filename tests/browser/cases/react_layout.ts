@@ -691,7 +691,15 @@ export async function RL3(): Promise<string> {
                     },
                 })
             )
-            const before = listIds(view.host)
+            const isAged = () =>
+                rl3Snaps.some((snap) => snap.reason === 'stale') ||
+                quiet.messages.some((message) =>
+                    message.includes('ANI_DEV_LAYOUT_STALE')
+                )
+            // judged as it happens: the commits before it and after it are
+            // measured, and what those move is not reported
+            let before = listIds(view.host)
+            let aged: string | null = null
             const { checks, commits } = await frozen(
                 view.host,
                 async () => {
@@ -706,23 +714,18 @@ export async function RL3(): Promise<string> {
                     }
                 },
                 {
-                    until: () =>
-                        rl3Snaps.some((snap) => snap.reason === 'stale') ||
-                        quiet.messages.some((message) =>
-                            message.includes('ANI_DEV_LAYOUT_STALE')
-                        ),
+                    until: () => {
+                        if (aged !== null) return true
+                        if (isAged())
+                            aged = rl3Aged(view.host, before, [...rl3Snaps])
+                        else before = listIds(view.host)
+                        return aged !== null
+                    },
                 }
             )
-            const aged =
-                rl3Snaps.some((snap) => snap.reason === 'stale') ||
-                quiet.messages.some((message) =>
-                    message.includes('ANI_DEV_LAYOUT_STALE')
-                )
-            if (aged) {
+            if (aged !== null) {
                 expectStaleWarnings(quiet.messages)
-                slips.push(
-                    `attempt ${attempt} ${rl3Aged(view.host, before, rl3Snaps)}`
-                )
+                slips.push(`attempt ${attempt} ${aged}`)
                 continue
             }
             expectEqual(quiet.messages.join(' | '), '', 'no warning')

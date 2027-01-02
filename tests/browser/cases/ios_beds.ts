@@ -61,7 +61,13 @@ import {
 } from '../../../packages/web/src/components/ios/motion'
 import { STORE_ITEMS } from '../../../packages/web/src/components/ios/store_shared'
 import { macrotask, microtasks } from './layout_frames'
-import { boxGap, drawnBitmap, drawnCard, uncovered } from './store_frames'
+import {
+    articleDrawn,
+    boxGap,
+    drawnBitmap,
+    drawnCard,
+    uncovered,
+} from './store_frames'
 
 /** The closed form of a SwiftUI spring: what the beds' values follow. */
 const physicalOf = ({ response, dampingFraction }: SwiftSpring) =>
@@ -820,6 +826,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             await act(() => card.click())
             const detail = q(scene, `[data-store-detail="${id}"]`)
             const photo = q<HTMLImageElement>(detail, 'img')
+            await articleDrawn(card, detail)
             const first = drawnCard(detail)
             if (boxGap(first, before) > 0.5)
                 throw new Error(
@@ -904,8 +911,15 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                 if (shown) faded.push(Number(getComputedStyle(shown).opacity))
                 return 0
             }
-            await act(() => card.click())
-            await sample(mc, 30, scan)
+            const open = async () => {
+                await act(() => card.click())
+                await articleDrawn(
+                    card,
+                    q(scene, `[data-store-detail="${id}"]`)
+                )
+                await sample(mc, 30, scan)
+            }
+            await open()
             await act(() => q(scene, '[data-store-close]').click())
             let reduced = 0
             while (scene.querySelector('dialog') && reduced < 120) {
@@ -916,8 +930,7 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
             // N3-RJ-001: interrupted, the close turned back (the card pressed
             // three frames into the crossfade out), then closed again: the
             // scan runs every frame of both
-            await act(() => card.click())
-            await sample(mc, 30, scan)
+            await open()
             await act(() => q(scene, '[data-store-close]').click())
             await sample(mc, 3, scan)
             if (!scene.querySelector('dialog'))
@@ -1529,6 +1542,8 @@ const PROBES: Partial<Record<IosExampleId, Probe>> = {
                         requestAnimationFrame(resolve)
                     )
                 }
+                // a browser without the API ends before the first look
+                watch()
                 const result = store.getAttribute('data-transition-result')
                 expectState(
                     result,
