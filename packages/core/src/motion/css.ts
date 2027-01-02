@@ -4,11 +4,11 @@
  * declarations once, a frame writes only the numbers that moved, and the
  * browser's engine can be given it as it is.
  */
-import { decimal } from '~/style/decimal'
 import { camel, formOf, stepsOf } from '~/style/keys'
+import { type Reach, reachOf } from '~/style/reach'
 import { fail, shown } from './fault'
 import type { Declaration, Part } from './look'
-import { compile } from './look'
+import { after, compile } from './look'
 import { isFields } from './node'
 import type { Key, Shape } from './shape'
 import type { CustomName, StyleName } from './styles'
@@ -223,7 +223,10 @@ function declare(
     const parts: Part[] = []
     const slots: Key[] = []
     let text = false
+    // what is said up to a slot, with a number in each before it
+    let said = ''
     for (let i = 0; i < keys.length; i++) {
+        said += `${i === 0 ? '' : 1}${strings[i]}`
         const key = shape.byName.get(keys[i]!)
         if (key === undefined)
             fail(
@@ -241,20 +244,31 @@ function declare(
             )
         used.add(key.name)
         slots.push(key)
+        const last = i === keys.length - 1
+        // a length says its unit
+        const unit =
+            key.text !== null && key.size === 1
+                ? key.text.decode([0]).replace(/^[\d.]+/, '')
+                : ''
+        const reach = reachOf(
+            camel(name),
+            said,
+            unit + strings.slice(i + 1).join('1')
+        )
         if (key.text !== null) {
             text = true
             for (let lane = 0; lane < key.size; lane++)
-                parts.push(part(key.first + lane, '', '', 0, seats))
+                parts.push(part(key.first + lane, '', '', 0, seats, reach))
             continue
         }
-        const last = i === keys.length - 1
         parts.push(
             part(
                 key.first,
                 strings[i]!,
                 last ? strings[i + 1]! : '',
                 stepsAfter(strings[i + 1]!),
-                seats
+                seats,
+                reach
             )
         )
     }
@@ -286,8 +300,10 @@ const part = (
     open: string,
     close: string,
     steps: number,
-    seats: Seats
+    seats: Seats,
+    reach: Reach
 ): Part => ({
+    ...reach,
     lane,
     at: seatOf(seats, lane),
     open,
@@ -301,17 +317,19 @@ const part = (
 function decoder(
     strings: readonly string[],
     slots: readonly Key[]
-): (values: ArrayLike<number>) => string {
-    return (values) => {
+): (numbers: ArrayLike<number>) => string {
+    return (numbers) => {
         let out = strings[0]!
+        let n = 0
         for (let i = 0; i < slots.length; i++) {
-            const { first, size, text } = slots[i]!
-            if (text === null) out += decimal(values[first]!)
+            const { size, text } = slots[i]!
+            if (text === null) out = after(out, numbers[n]!)
             else {
-                const numbers = new Array<number>(size)
-                for (let k = 0; k < size; k++) numbers[k] = values[first + k]!
-                out += text.decode(numbers)
+                const own = new Array<number>(size)
+                for (let k = 0; k < size; k++) own[k] = numbers[n + k]!
+                out += text.decode(own)
             }
+            n += size
             out += strings[i + 1]!
         }
         return out

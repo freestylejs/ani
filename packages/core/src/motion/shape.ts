@@ -22,6 +22,28 @@ function extrasOf(declarations: readonly Declaration[]): Part[] {
 
 import type { Plan, Step } from './read'
 
+/**
+ * Whether the browser draws every number between two keyframes as they move:
+ * one shown in two places is as far from its goal in both, so each place takes
+ * as much of it.
+ */
+function evenly(declarations: readonly Declaration[]): boolean {
+    const first: Part[] = []
+    for (const { parts, decode } of declarations)
+        for (const part of parts) {
+            const { lane, least, most, even } = part
+            const other = (first[lane] ??= part)
+            if (
+                decode !== null ||
+                !even ||
+                other.least !== least ||
+                other.most !== most
+            )
+                return false
+        }
+    return true
+}
+
 declare const __ANI_DEV__: boolean
 
 /** Turns a text into the numbers it moves by, and back. */
@@ -80,7 +102,7 @@ export class Shape {
     readonly seats: number
     /** The parts that keep theirs past `count`. */
     readonly extras: readonly Part[]
-    /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, a custom property none. */
+    /** Whether the browser's curves can draw it: a text (a color) goes a way of its own between two instants, as some numbers do (`Reach.even`), a custom property none. */
     readonly fitted: boolean
     /** A key no style is written from, unless a function says how. */
     readonly unstyled: Key | undefined
@@ -115,10 +137,7 @@ export class Shape {
             this.unstyled = undefined
             this.fitted =
                 shape.keys.every(({ text }) => text === null) &&
-                declarations.every(
-                    ({ name, decode }) =>
-                        decode === null && !name.startsWith('--')
-                )
+                evenly(declarations)
             return
         }
         initial = initial!
@@ -162,9 +181,7 @@ export class Shape {
         this.unstyled = this.keys.find(
             (key) => !key.single && key.text === null
         )
-        this.fitted = this.keys.every(
-            ({ name, text }) => text === null && !name.startsWith('--')
-        )
+        this.fitted = evenly(this.declarations)
     }
 
     /**
@@ -183,7 +200,7 @@ export class Shape {
             while (i < count && last.values[i] === values[i]) i++
             if (i === count) return last
         }
-        const near = values.slice(0, count)
+        const near = new Array<number>(this.seats).fill(0)
         const texts = textsOf(declarations, values, near)
         const style: Record<string, string | number> = {}
         for (let i = 0; i < declarations.length; i++)

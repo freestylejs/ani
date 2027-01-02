@@ -1,3 +1,5 @@
+import { reachOf } from './reach'
+
 /**
  * Steps per unit of the grid a number is rounded to before it is compared and
  * written (ARCHITECTURE C-7.1). Each grid keeps the error a
@@ -86,29 +88,34 @@ function gridOf(name: string): number {
 export const stepsOf = (key: string): number =>
     TRANSFORMS[key]?.steps ?? gridOf(camel(key))
 
-/** The grid of a style, by the name a render function gave it: asked for on every frame. */
-const GRIDS = /*@__PURE__*/ new Map<string, number>()
+interface Form {
+    readonly steps: number
+    /** What is below is refused by the browser. */
+    readonly least: number
+}
+
+/** The form of a style, by the name a render function gave it: asked for on every frame. */
+const FORMS = /*@__PURE__*/ new Map<string, Form>()
 
 /** What a render function gave, as CSS has it: the number of a length is in px. */
-// the last key asked and its grid: a render gives the same few names every frame
+// the last key asked and its form: a render gives the same few names every frame
 let lastKey = ''
-let lastSteps = 0
+let lastForm: Form | undefined
 
 export function cssOf(key: string, value: string | number): string | number {
     if (typeof value !== 'number') return value
-    let steps: number | undefined
-    if (key === lastKey) steps = lastSteps
-    else {
-        steps = GRIDS.get(key)
-        if (steps === undefined) {
-            steps = gridOf(camel(key))
-            GRIDS.set(key, steps)
-        }
-        lastKey = key
-        lastSteps = steps
+    let form = key === lastKey ? lastForm : FORMS.get(key)
+    if (form === undefined) {
+        const name = camel(key)
+        form = { steps: gridOf(name), least: reachOf(name).least }
+        FORMS.set(key, form)
     }
-    if (steps === STEPS_PX) return `${value}px`
-    return steps === 1 ? Math.round(value) : value
+    lastKey = key
+    lastForm = form
+    const { steps, least } = form
+    const said = value < least ? least : value
+    if (steps === STEPS_PX) return `${said}px`
+    return steps === 1 ? Math.round(said) : said
 }
 
 /** A sheet a render function gave, as CSS has it. */

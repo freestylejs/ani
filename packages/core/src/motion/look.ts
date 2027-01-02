@@ -1,7 +1,8 @@
 /** What a value looks like, and what writes it on an element. */
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
-import { cssOf, formOf, quantize } from '~/style/keys'
+import { camel, cssOf, formOf, quantize } from '~/style/keys'
+import { type Reach, reachOf, within } from '~/style/reach'
 import type { AniStyle } from './css'
 import type { Codec, Key, Shape, Values } from './shape'
 
@@ -11,7 +12,7 @@ declare const __ANI_DEV__: boolean
 export type Drawing = Readonly<Record<string, string | number>>
 
 /** One number of a declaration, and what is written around it. */
-export interface Part {
+export interface Part extends Reach {
     readonly lane: number
     /** Where what it last wrote is kept: its lane, unless another part writes that lane too (`ani.style`). */
     readonly at: number
@@ -31,8 +32,8 @@ export interface Declaration {
     readonly parts: readonly Part[]
     /** Whether its one number is written as it is. */
     readonly bare: boolean
-    /** What turns numbers into text, for a value written as text. */
-    readonly decode: ((values: ArrayLike<number>) => string) | null
+    /** What turns the numbers of its parts into text, for a value written as text. */
+    readonly decode: ((numbers: ArrayLike<number>) => string) | null
 }
 
 /** The declarations of a value whose keys are written as styles: transform functions join into one, written last. */
@@ -41,7 +42,14 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     const transform: Part[] = []
     for (const { name, first, size, text } of keys) {
         if (text !== null) {
+            // a length says its unit
+            const reach = reachOf(
+                camel(name),
+                '',
+                size === 1 ? text.decode([0]).replace(/^[\d.]+/, '') : ''
+            )
             const parts = Array.from({ length: size }, (_, i) => ({
+                ...reach,
                 lane: first + i,
                 at: first + i,
                 steps: 0,
@@ -54,12 +62,13 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
                 name,
                 parts,
                 bare: false,
-                decode: decoder(text, first, size),
+                decode: decoder(text, size),
             })
             continue
         }
         const { open, close, steps, transform: joins } = formOf(name)
         const part = {
+            ...reachOf(camel(name)),
             lane: first,
             at: first,
             open: joins && transform.length > 0 ? ` ${open}` : open,
@@ -87,14 +96,14 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     return out
 }
 
-/** Writes the text at `first` of an item's numbers. The last one is kept: many elements move alike. */
-function decoder(codec: Codec, first: number, size: number) {
+/** Writes numbers as text. The last one is kept: many elements move alike. */
+function decoder(codec: Codec, size: number) {
     const numbers = new Array<number>(size).fill(Number.NaN)
     let text = ''
     let stale = true
     return (values: ArrayLike<number>): string => {
         for (let i = 0; i < size; i++) {
-            const x = values[first + i]!
+            const x = values[i]!
             if (x === numbers[i]) continue
             numbers[i] = x
             stale = true
@@ -105,44 +114,38 @@ function decoder(codec: Codec, first: number, size: number) {
     }
 }
 
-/** The numbers a declaration's parts keep, put back at their lanes for a decoder. */
-function lanesOf(d: Declaration, seats: ArrayLike<number>): number[] {
-    const out: number[] = []
-    for (const { lane, at } of d.parts) out[lane] = seats[at]!
-    return out
-}
+/** A number after `open`. Of `-`, and a number below 0, it is the other way: CSS has no `--3px`. */
+export const after = (open: string, x: number): string =>
+    x < 0 && open.endsWith('-')
+        ? open.slice(0, -1) + decimal(-x)
+        : open + decimal(x)
 
 /** `near`, on its grid, as one part of a declaration. */
 function partOf(part: Part, near: number): string {
     if (near === part.near) return part.text
     part.near = near
-    return (part.text = part.open + decimal(near) + part.close)
+    return (part.text = after(part.open, near) + part.close)
 }
 
-/** A declaration's text: from numbers on their grids, or, for keyframes, from the ones between. */
-export function textOf(
-    d: Declaration,
-    values: ArrayLike<number>,
-    seats = false
-): string | number {
+/** A declaration's text: from what each part keeps at its seat. */
+function textOf(d: Declaration, seats: ArrayLike<number>): string | number {
     const { parts } = d
     const first = parts[0]!
-    if (d.decode !== null) return d.decode(seats ? lanesOf(d, values) : values)
+    const x = seats[first.at]!
+    if (d.decode !== null) return d.decode(parts.map(({ at }) => seats[at]!))
     if (d.bare) {
-        const value = values[seats ? first.at : first.lane]!
         // a keyframe with a fraction of an integer is dropped by the browser
-        return first.steps === 1 ? Math.round(value) : value
+        return first.steps === 1 ? Math.round(x) : x
     }
-    const x = values[seats ? first.at : first.lane]!
     // one that moves like the last is written like it; the texts of any other are nobody's to keep
     const alike = x === first.near
     let text = partOf(first, x)
     for (let i = 1; i < parts.length; i++) {
         const part = parts[i]!
-        const y = values[seats ? part.at : part.lane]!
+        const y = seats[part.at]!
         text = alike
             ? text + partOf(part, y)
-            : text + part.open + decimal(y) + part.close
+            : text + after(part.open, y) + part.close
     }
     return text
 }
@@ -159,7 +162,7 @@ export interface Target {
 /** What some values look like. */
 export interface Look {
     readonly values: readonly number[]
-    /** The values on their grids. */
+    /** What each part shows of them, at its seat. */
     readonly near: number[]
     readonly texts: readonly (string | number)[]
     /** The texts as an element says them. */
@@ -249,8 +252,6 @@ export class Painter {
             // one that waits for its turn
             if (i === shape.count) return
             this.seen = first.near.slice()
-            for (const { lane, at } of shape.extras)
-                this.seen[at] = first.near[lane]!
             this.own()
         } else if (this.seen === NO_NUMBERS)
             this.seen = new Array<number>(shape.seats).fill(Number.NaN)
@@ -265,22 +266,23 @@ export class Painter {
                 // most have one number
                 const part = parts[0]!
                 const { lane, at, steps } = part
-                const near = quantize(values[lane]!, steps)
+                const near = quantize(within(part, values[lane]!), steps)
                 if (near === seen[at]) continue
                 seen[at] = near
                 text = d.bare ? near : partOf(part, near)
             } else {
                 let changed = false
                 for (let p = 0; p < parts.length; p++) {
-                    const { lane, at, steps } = parts[p]!
-                    const value = values[lane]!
+                    const part = parts[p]!
+                    const { lane, at, steps } = part
+                    const value = within(part, values[lane]!)
                     const near = steps === 0 ? value : quantize(value, steps)
                     if (near === seen[at]) continue
                     seen[at] = near
                     changed = true
                 }
                 if (!changed) continue
-                text = textOf(d, seen, shape.seats !== shape.count)
+                text = textOf(d, seen)
             }
             if (copied && text === texts[i]) continue
             texts[i] = text
@@ -472,19 +474,25 @@ function write(painter: Painter, name: string, value: unknown): void {
     if (__ANI_DEV__) noteOwnedWrite(painter.target, name)
 }
 
-/** The texts of `values`, a declaration each; `near` takes them on their grids. */
+/**
+ * The texts of `values`, a declaration each; `near` takes what each part shows
+ * of them. `exact`: not on their grids.
+ */
 export function textsOf(
     declarations: readonly Declaration[],
     values: readonly number[],
-    near = values.slice()
+    near: number[] = [],
+    exact = false
 ): (string | number)[] {
     const texts = new Array<string | number>(declarations.length)
     for (let i = 0; i < declarations.length; i++) {
         const d = declarations[i]!
         const { parts } = d
         for (let p = 0; p < parts.length; p++) {
-            const { lane, steps } = parts[p]!
-            if (steps !== 0) near[lane] = quantize(near[lane]!, steps)
+            const part = parts[p]!
+            const { lane, at, steps } = part
+            const value = within(part, values[lane]!)
+            near[at] = exact || steps === 0 ? value : quantize(value, steps)
         }
         texts[i] = textOf(d, near)
     }

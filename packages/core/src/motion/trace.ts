@@ -1129,15 +1129,11 @@ function frameOf(
     values: readonly number[]
 ): Keyframe {
     const { declarations } = shape
-    const near = values.slice()
-    if (bounds!.least !== null)
-        for (let i = 0; i < near.length; i++)
-            near[i] = clampOf(bounds!, near[i]!, i)
     const frame: Keyframe = {
         offset: Math.min(1, Math.max(0, offset)),
         easing,
     }
-    const texts = textsOf(declarations, near, near)
+    const texts = textsOf(declarations, values)
     for (let i = 0; i < texts.length; i++)
         frame[declarations[i]!.name] = texts[i]!
     return frame
@@ -1419,11 +1415,7 @@ class Trace {
         }
         if (render === null) {
             const { declarations } = item.shape
-            const values = a.slice()
-            if (this.least !== null)
-                for (let i = 0; i < a.length; i++)
-                    values[i] = this.clamp(a[i]!, i)
-            const texts = textsOf(declarations, values, values)
+            const texts = textsOf(declarations, a)
             for (let i = 0; i < texts.length; i++)
                 frame[declarations[i]!.name] = texts[i]!
         } else {
@@ -1726,10 +1718,6 @@ class Trace {
     }
 }
 
-/** Lengths CSS takes from 0 on. */
-const UPWARD =
-    /^(?:min|max)?(?:width|height|inlineSize|blockSize)$|^padding|^(?:border|outline|columnRule).*Width$|Radius$|^(?:font|perspective$|flex|strokeWidth|lineHeight)|gap$|Basis$/i
-
 /**
  * What the browser and the eye take of each number of a shape: how far it may
  * be drawn from the real one, and up from where to where the browser takes it
@@ -1747,19 +1735,25 @@ let bounds: Bounds | null = null
 
 function boundsOf(shape: Shape): Bounds {
     const { declarations, count } = shape
-    const limits = new Array<number>(count).fill(0.0001)
+    const limits = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     const most = new Array<number>(count).fill(Number.POSITIVE_INFINITY)
     let least: number[] | null = null
     for (const { name, parts } of declarations) {
-        // an integer is drawn as the nearest one
-        for (const { lane, close, steps } of parts)
-            limits[lane] = steps === 1 ? 0.5 : limitOf(close, name)
-        const opaque = name === 'opacity'
-        if (!opaque && !UPWARD.test(name)) continue
-        least ??= new Array<number>(count).fill(-Number.POSITIVE_INFINITY)
-        least[parts[0]!.lane] = 0
-        if (opaque) most[parts[0]!.lane] = 1
+        for (const part of parts) {
+            const { lane, close, steps } = part
+            // an integer is drawn as the nearest one
+            const limit = steps === 1 ? 0.5 : limitOf(close, name)
+            // one shown in two places is held to the finer
+            limits[lane] = Math.min(limits[lane]!, limit)
+            if (part.least === Number.NEGATIVE_INFINITY) continue
+            least ??= new Array<number>(count).fill(Number.NEGATIVE_INFINITY)
+            least[lane] = part.least
+            most[lane] = part.most
+        }
     }
+    // one nothing shows
+    for (let i = 0; i < count; i++)
+        if (limits[i] === Number.POSITIVE_INFINITY) limits[i] = 0.0001
     return { shape, limits, most, least }
 }
 
