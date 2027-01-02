@@ -153,7 +153,6 @@ export function AnimatePresence<T>(
                 entries = next.entries
                 continue
             }
-            list.entries = current
             return next
         }
     })
@@ -187,7 +186,7 @@ export function AnimatePresence<T>(
                 const now = entry()
                 return list.contextOf(
                     now,
-                    list.enters(now.key),
+                    rendered().enters.get(now.key) ?? true,
                     props.mode === 'popLayout',
                     props.custom
                 )

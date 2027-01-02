@@ -1,7 +1,7 @@
 import { presenceClock } from '@freestylejs/ani-binding'
 import { ExitWatchdog, resolveMaxExit } from '@freestylejs/ani-layout/adapter'
 import { useContext, useRef } from 'react'
-import { useIsoLayoutEffect } from '../../owned'
+import { useIsoInsertionEffect, useIsoLayoutEffect } from '../../owned'
 import { LayoutContext, PresenceContext } from '../context'
 
 /** `usePresenceControl`'s watchdog limit (s) without `maxExit` (§9.6). */
@@ -21,10 +21,12 @@ export function usePresenceControl(options?: { maxExit?: number }): {
         CONTROL_MAX_EXIT
     const context = useContext(PresenceContext)
     const contextRef = useRef(context)
-    contextRef.current = context
     const groupClock = useContext(LayoutContext)?.presenceClock
     const groupClockRef = useRef(groupClock)
-    groupClockRef.current = groupClock
+    useIsoInsertionEffect(() => {
+        contextRef.current = context
+        groupClockRef.current = groupClock
+    })
     const exit = useRef<{ token: number; watchdog: ExitWatchdog } | null>(null)
 
     const registration = useRef<number | null>(null)

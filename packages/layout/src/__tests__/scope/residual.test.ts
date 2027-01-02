@@ -139,34 +139,18 @@ describe('residual planning', () => {
             seed: [0, 0, 0, 0],
             delay: 0.4,
         })
-        f.planner.plan(
-            f.p,
-            drawn,
-            velocity,
-            h,
-            dh,
-            'none',
-            null,
-            null,
-            null,
-            { origin: 23, resting: true }
-        )
+        f.planner.plan(f.p, drawn, velocity, h, dh, 'none', null, null, null, {
+            origin: 23,
+            resting: true,
+        })
         expect(d.origin).toBe(23)
         expect(d.track?.moving).toBe(false)
         // the caught residual was moving, even if the live drive now has a
         // pending rest origin
-        f.planner.plan(
-            f.p,
-            drawn,
-            velocity,
-            h,
-            dh,
-            'none',
-            null,
-            null,
-            null,
-            { origin: 23, resting: false }
-        )
+        f.planner.plan(f.p, drawn, velocity, h, dh, 'none', null, null, null, {
+            origin: 23,
+            resting: false,
+        })
         expect(d.origin).toBe(23)
         expect(d.track).toMatchObject({ moving: true, delay: 0 })
         f.planner.plan(f.p, drawn, velocity, h, dh, 'none')

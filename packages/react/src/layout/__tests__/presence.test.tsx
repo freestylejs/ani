@@ -2,7 +2,13 @@
 
 import { ani, type Clock, defaultClock } from '@freestylejs/ani-core'
 import { ExitWatchdog } from '@freestylejs/ani-layout/adapter'
-import { type CSSProperties, StrictMode } from 'react'
+import {
+    type CSSProperties,
+    StrictMode,
+    Suspense,
+    startTransition,
+    useState,
+} from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createManualClock } from '../../../../core/src/testing/index'
@@ -1250,5 +1256,165 @@ describe('react presence', () => {
         } finally {
             await view.unmount()
         }
+    })
+
+    describe('while a transition waits for data', () => {
+        const never = new Promise<never>(() => {})
+        const motion = {
+            initial: { opacity: 0 },
+            enter: ani.to(
+                { opacity: 1 },
+                ani.curve({ duration: 0.2, ease: 'linear' })
+            ),
+            exit: fadeOut.exit,
+        }
+
+        /** `A` and `B`, of which `B` leaves; then a transition to `next`, whose `D` never comes. */
+        async function leaveThen(next: string[]) {
+            const clock = createManualClock()
+            const exits: string[] = []
+            let set: (ids: string[]) => void = () => {}
+            function Row({ id }: { id: string }) {
+                const presence = usePresence(motion, { clock: clock.clock })
+                if (id === 'D') throw never
+                return (
+                    <i
+                        ref={presence.ref}
+                        data-id={id}
+                        data-present={presence.isPresent}
+                        style={presence.style}
+                    />
+                )
+            }
+            function App() {
+                const [ids, setIds] = useState(['A', 'B'])
+                set = setIds
+                return (
+                    <Suspense fallback="waits">
+                        <AnimatePresence
+                            initial={false}
+                            onExitComplete={(key) => exits.push(key)}
+                        >
+                            {ids.map((id) => (
+                                <Row key={id} id={id} />
+                            ))}
+                        </AnimatePresence>
+                    </Suspense>
+                )
+            }
+            const view = await mount(<App />)
+            const frames = (count: number) =>
+                act(async () => {
+                    clock.frames(count)
+                })
+            await act(async () => set(['A']))
+            await frames(4)
+            await act(async () => startTransition(() => set(next)))
+            return {
+                view,
+                exits,
+                frames,
+                set: (ids: string[]) => act(async () => set(ids)),
+                look: () =>
+                    [
+                        ...view.container.querySelectorAll<HTMLElement>('i'),
+                    ].map(
+                        ({ dataset, style }) =>
+                            `${dataset.id} ${dataset.present} ${Number(style.opacity || 1).toFixed(1)}`
+                    ),
+            }
+        }
+
+        it.each([
+            ['adds another', ['A', 'D']],
+            ['takes the rest', ['D']],
+            ['brings it back', ['A', 'B', 'D']],
+        ])('ends an exit of the page: one that %s', async (_, next) => {
+            const { view, exits, frames, look } = await leaveThen(next)
+            expect(look()[0]).toBe('A true 1.0')
+            expect(look()[1]).toMatch(/^B false 0\.[1-9]$/)
+            await frames(30)
+            expect(look()).toEqual(['A true 1.0'])
+            expect(exits).toEqual(['B'])
+            await view.unmount()
+        })
+
+        it('leaves no trace of a render that is given up', async () => {
+            const { view, exits, frames, set, look } = await leaveThen([
+                'B',
+                'D',
+            ])
+            // the page goes on from what it shows
+            await set(['A', 'C'])
+            expect(look().map((row) => row.slice(0, 7).trim())).toEqual([
+                'A true',
+                'B false',
+                'C true',
+            ])
+            await frames(30)
+            expect(look()).toEqual(['A true 1.0', 'C true 1.0'])
+            expect(exits).toEqual(['B'])
+            await view.unmount()
+        })
+    })
+
+    it('keeps children of two lists apart, and one without a key as another leaves', async () => {
+        const clock = createManualClock()
+        const exits: string[] = []
+        const mounts: string[] = []
+        function Row({ id }: { id: string }) {
+            const presence = usePresence(fadeOut, { clock: clock.clock })
+            useState(() => mounts.push(id))
+            return (
+                <i
+                    ref={presence.ref}
+                    data-id={id}
+                    data-present={presence.isPresent}
+                />
+            )
+        }
+        function App({ cards, first }: { cards: number[]; first: boolean }) {
+            return (
+                <AnimatePresence onExitComplete={(key) => exits.push(key)}>
+                    {cards.map((n) => (
+                        <Row key={n} id={`card${n}`} />
+                    ))}
+                    {[1, 2].map((n) => (
+                        <Row key={n} id={`toast${n}`} />
+                    ))}
+                    {first && <Row id="first" />}
+                    <Row id="second" />
+                </AnimatePresence>
+            )
+        }
+        const view = await mount(<App cards={[1, 2]} first={true} />)
+        const look = () =>
+            [...view.container.querySelectorAll<HTMLElement>('i')].map(
+                ({ dataset }) =>
+                    `${dataset.id}${dataset.present === 'true' ? '' : '-'}`
+            )
+        const all = ['card1', 'card2', 'toast1', 'toast2', 'first', 'second']
+        expect(look()).toEqual(all)
+        await view.rerender(<App cards={[1]} first={false} />)
+        expect(look()).toEqual([
+            'card1',
+            'card2-',
+            'toast1',
+            'toast2',
+            'first-',
+            'second',
+        ])
+        await act(async () => {
+            clock.frames(30)
+        })
+        expect(look()).toEqual(['card1', 'toast1', 'toast2', 'second'])
+        expect(exits[0]).toBe('2')
+        expect(exits).toHaveLength(2)
+        // none was made again
+        expect(new Set(mounts)).toEqual(new Set(all))
+        expect(mounts.filter((id) => id === 'second').length).toBe(
+            mounts.filter((id) => id === 'card1').length
+        )
+        await view.unmount()
     })
 })
