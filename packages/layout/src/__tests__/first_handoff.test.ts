@@ -42,6 +42,11 @@ const group = () =>
         motion: { duration: 3, timing: timing.linear() },
         reducedMotion: 'ignore',
     })
+/** Drawn there, to what a scale is written with. */
+function expectBox(box: Box, want: Box): void {
+    for (const side of ['x', 'y', 'w', 'h'] as const)
+        expect(box[side]).toBeCloseTo(want[side], 3)
+}
 const shared = { layoutId: 'card', radius: false } as const
 
 describe('the first change of a group', () => {
@@ -55,7 +60,7 @@ describe('the first change of a group', () => {
         const next = element(IS)
         layout.add(next, shared)
         void layout.flush()
-        expect(model.rect(next)).toEqual(WAS)
+        expectBox(model.rect(next), WAS)
         layout.dispose()
     })
 
@@ -70,7 +75,7 @@ describe('the first change of a group', () => {
         const next = element(IS)
         layout.add(next, shared)
         void layout.flush()
-        expect(model.rect(next)).toEqual(WAS)
+        expectBox(model.rect(next), WAS)
         layout.dispose()
     })
 

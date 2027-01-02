@@ -763,7 +763,7 @@ describe('DriveTake (§5.10)', () => {
         ['height', 'take: the element is zero-sized.', false],
         ['scale-x', 'take: the element has a zero or negative scale.', true],
         ['scale-y', 'take: the element has a zero or negative scale.', true],
-        ['zoom', 'take: the element geometry is not supported.', true],
+        ['zoom', 'take: the element cannot be driven (zoom 2).', false],
     ] as const)('refuses invalid %s after the read batch without touching an old landing', (kind, message, engineRead) => {
         const f = fixture()
         const { p } = f
