@@ -49,8 +49,10 @@ function rect(left: number, top: number, width: number, height: number) {
 /** A popLayout child inside `block`, exited after its geometry is stubbed. */
 async function popInside(
     blockStyle: CSSProperties,
-    stub: (row: HTMLElement, block: HTMLElement) => void,
-    rowStyle: CSSProperties = { height: 20 }
+    drawn: () => DOMRect,
+    rowStyle: CSSProperties = { height: 20 },
+    /** The browser's part: how it scales what is set in the block, and from where. */
+    [scale, left0, top0]: readonly [number, number, number] = [1, 0, 0]
 ): Promise<Record<'left' | 'top' | 'width' | 'height', string>> {
     const clock = createManualClock()
     function Row() {
@@ -75,11 +77,20 @@ async function popInside(
         )
     }
     const view = await mount(<App show={true} />)
-    stub(
-        view.container.querySelector('[data-id="row"]') as HTMLElement,
-        view.container.querySelector('[data-block]') as HTMLElement
-    )
+    const row = view.container.querySelector('[data-id="row"]') as HTMLElement
+    row.getBoundingClientRect = drawn
+    const points = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+            return rect(
+                left0 + scale * (Number.parseFloat(this.style.left) || 0),
+                top0 + scale * (Number.parseFloat(this.style.top) || 0),
+                0,
+                0
+            )()
+        })
     await view.rerender(<App show={false} />)
+    points.mockRestore()
     const exiting = view.container.querySelector(
         '[data-id="row"]'
     ) as HTMLElement
@@ -1006,14 +1017,11 @@ describe('react presence', () => {
                 borderLeft: '10px solid',
                 borderTop: '2px solid',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(30, 10, 40, 20)
-                block.getBoundingClientRect = rect(0, 0, 200, 100)
-                Object.defineProperty(block, 'scrollLeft', { value: 5 })
-                Object.defineProperty(block, 'scrollTop', { value: 3 })
-            }
+            rect(30, 10, 40, 20),
+            undefined,
+            // the border, less what is scrolled: 5 and 3
+            [1, 5, -1]
         )
-        // 30 - 10 (border) + 5 (scroll), 10 - 2 + 3
         expect(style.left).toBe('25px')
         expect(style.top).toBe('11px')
         expect(style.width).toBe('40px')
@@ -1028,12 +1036,10 @@ describe('react presence', () => {
                 height: 100,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(30, 10, 40, 20)
-                block.getBoundingClientRect = rect(0, 0, 400, 200)
-            },
+            rect(30, 10, 40, 20),
             // drawn 20 px tall at scale 2
-            { height: 10 }
+            { height: 10 },
+            [2, 0, 0]
         )
         expect(style.left).toBe('15px')
         expect(style.top).toBe('5px')
@@ -1042,9 +1048,7 @@ describe('react presence', () => {
     })
 
     it('uses page coordinates without a containing block', async () => {
-        const style = await popInside({}, (row) => {
-            row.getBoundingClientRect = rect(30, 10, 40, 20)
-        })
+        const style = await popInside({}, rect(30, 10, 40, 20))
         expect(style.left).toBe(`${30 + window.scrollX}px`)
         expect(style.top).toBe(`${10 + window.scrollY}px`)
     })
@@ -1059,10 +1063,7 @@ describe('react presence', () => {
                 height: 300,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(50, 94, 80, 40)
-                block.getBoundingClientRect = rect(0, 0, 400, 300)
-            },
+            rect(50, 94, 80, 40),
             {
                 width: 100,
                 height: 50,
@@ -1088,16 +1089,14 @@ describe('react presence', () => {
                 height: 100,
                 boxSizing: 'border-box',
             },
-            (row, block) => {
-                row.getBoundingClientRect = rect(50, 50, 60, 60)
-                block.getBoundingClientRect = rect(0, 0, 400, 200)
-            },
+            rect(50, 50, 60, 60),
             {
                 width: 60,
                 height: 30,
                 transform: 'matrix(0.5, 0, 0, 1, 0, 5)',
                 transformOrigin: '30px 15px',
-            }
+            },
+            [2, 0, 0]
         )
         expect(style).toEqual({
             left: '10px',

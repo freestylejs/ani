@@ -169,7 +169,12 @@ export function popBox<N>(
     height: number
 } {
     const rect = read.rect(element)
-    const [a, b, c, d, e, f] = read.frame(element)
+    const frame = read.frame(element)
+    const e = frame[4]
+    const f = frame[5]
+    // nothing of it is drawn (a scale of 0), or nothing is laid out at all
+    const flat = frame[0] * frame[3] === frame[1] * frame[2]
+    const [a, b, c, d] = flat ? IDENTITY : frame
     const det = a * d - b * c
     const style = read.style(element)
     const own = borderBox(style)
@@ -201,8 +206,8 @@ export function popBox<N>(
         Math.min(0, map[1] * width) -
         Math.min(0, map[3] * height)
     return {
-        left: det && (d * x - c * y) / det,
-        top: det && (a * y - b * x) / det,
+        left: (d * x - c * y) / det,
+        top: (a * y - b * x) / det,
         width,
         height,
     }

@@ -254,7 +254,7 @@ export function moves({ kind }: Action): boolean {
 }
 
 /** Whether the movement of a node under this action changes its size. */
-function scales(action: Action, node: PlanNode | null): boolean {
+function scales(action: Action, node: PlanNode | null | undefined): boolean {
     if (action.kind === 'follow') return true
     const track =
         action.kind === 'track'
