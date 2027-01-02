@@ -166,6 +166,7 @@ interface Check {
      * What is right as well: a commit that moves a parent and leaves its
      * child's A where it was keeps the child's track, or, where the parent is
      * drawn scaled, plans it again from what is drawn (§5.7 path 3, J-032).
+     * The first frame after the page hid is another such case.
      */
     or?: Segment | undefined
     readonly from: number
@@ -677,6 +678,14 @@ export async function runSequence(
         }
 
         // I2: the first frames after a re-plan follow the oracle
+        // (a clock that idled and started again inside an op has forgotten
+        // that the page hid: either is right)
+        if (late)
+            for (const check of checks)
+                if (!check.seg.started && !check.or) {
+                    check.or = { ...check.seg }
+                    firstFrame(check.or, now, ordinaryMs)
+                }
         for (const seg of segments.values()) firstFrame(seg, now, frameMs, late)
         for (const check of checks) {
             firstFrame(check.seg, now, frameMs, late)
@@ -2098,7 +2107,10 @@ export async function runSequence(
                 continue
             }
             // (one a hold taken since already lands is not new: it goes on)
-            if (rekeyed.has(it.name) && p.hold !== 'landing') {
+            if (
+                rekeyed.has(it.name) &&
+                !(p.hold === 'landing' && landingLive(it.name))
+            ) {
                 // a new identity snaps (§4.7)
                 forget(it.name)
                 // a snap is presented at the flush, though no frame has drawn since
