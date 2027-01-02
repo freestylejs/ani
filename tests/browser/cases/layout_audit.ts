@@ -9,10 +9,16 @@ import { Pan } from '@freestylejs/ani-gesture'
 import {
     createLayoutGroup,
     type LayoutReport,
+    type PresenceMotion,
     retimeViewTransition,
 } from '@freestylejs/ani-layout'
 import { AnimatePresence, usePresence } from '@freestylejs/ani-react/layout'
-import { createElement, useState } from 'react'
+import {
+    type CSSProperties,
+    createElement,
+    type HTMLAttributes,
+    useState,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
@@ -56,7 +62,10 @@ function expectBox(
 }
 /** Writes what `popLayout` gives an element that leaves, as React does. */
 function popOut(element: HTMLElement): void {
-    const given = popStyle(element, {} as PresenceContextValue)
+    const given: Record<string, string | number> = popStyle(
+        element,
+        {} as PresenceContextValue
+    )
     const style = element.style as unknown as Record<string, string>
     for (const [key, value] of Object.entries(given))
         style[key] = typeof value === 'number' ? `${value}px` : value
@@ -153,13 +162,7 @@ export function LA2(): string {
             block.scrollTop = 33
         }
         const was = boxOf(element)
-        const style = popStyle(element, {} as PresenceContextValue) as Record<
-            string,
-            string | number
-        >
-        for (const [key, value] of Object.entries(style))
-            (element.style as unknown as Record<string, string>)[key] =
-                typeof value === 'number' ? `${value}px` : value
+        popOut(element)
         try {
             expectBox(element, was, 0.2, name)
         } catch (error) {
@@ -659,8 +662,9 @@ export async function LA12(): Promise<string> {
                         ...boxOf(box).map((x, i) => Math.abs(x - was[i]!))
                     )
                     worst = Math.max(worst, jump)
+                    // a change of less than `threshold` is let through at once;
                     // sizes are laid out to 1/64 px, and that is drawn larger too
-                    if (jump > 0.5 + from / to / 32)
+                    if (jump > Math.max(1, 0.5 + from / to / 32))
                         wrong.push(
                             `${side} ${from} to ${to}, ${change} on the way: ${jump.toFixed(1)} px`
                         )
@@ -673,37 +677,90 @@ export async function LA12(): Promise<string> {
     return `at most ${worst.toFixed(2)} px`
 }
 
-/** A CSS transition on `all` has no part in an exit lifted out of the flow. */
-export async function LA13(): Promise<string> {
-    const wrong: string[] = []
-    const own = {
-        margin: 'margin: 12px 0 0 9px; width: 120px;',
-        'width in percent': 'width: 50%; padding: 7px;',
-        offset: 'position: relative; left: 14px; top: 3px; width: 120px;',
-    }
-    for (const [kind, css] of Object.entries(own))
-        for (const around of ['display: flow-root;', 'display: inline;']) {
-            const list = make(
-                `position: relative; left: 40px; width: 300px; ${around}`
-            )
-            const row = make(
-                `height: 40px; transition: all 400ms linear; ${css}`,
-                list
-            )
-            make('height: 40px;', list)
-            const was = boxOf(row)
-            popOut(row)
-            await frame()
-            await frame()
-            try {
-                expectBox(row, was, 0.6, `${kind} ${around}`)
-            } catch (error) {
-                wrong.push((error as Error).message)
+/** Rows that leave by `popLayout`, as a page has them. */
+function exits(
+    ids: readonly string[],
+    rowOf: (id: string, isPresent: boolean) => HTMLAttributes<HTMLDivElement>,
+    className = ''
+) {
+    const host = make('position: absolute; left: 30px; top: 20px; width: 300px;')
+    host.className = className
+    const Row = ({ id }: { readonly id: string }) => {
+        const { ref, style, isPresent } = usePresence<HTMLDivElement>(
+            { enter: { opacity: 1 }, exit: { opacity: 0 } } as PresenceMotion,
+            {
+                transition: ani.curve({ duration: 5, ease: 'linear' }),
+                render: ({ opacity }: { readonly opacity: number }) => ({
+                    opacity,
+                }),
             }
-            list.remove()
-        }
-    if (wrong.length > 0) throw new Error(wrong.join('\n'))
-    return `${Object.keys(own).length * 2} exits`
+        )
+        const own = rowOf(id, isPresent)
+        return createElement('div', {
+            ...own,
+            ref,
+            id,
+            style: { ...own.style, ...style },
+        })
+    }
+    let set: (shown: readonly string[]) => void = () => undefined
+    const List = () => {
+        const [shown, setShown] = useState(ids)
+        set = setShown
+        return createElement(
+            AnimatePresence,
+            { mode: 'popLayout', initial: false },
+            shown.map((id) => createElement(Row, { key: id, id }))
+        )
+    }
+    const root = createRoot(host)
+    flushSync(() => root.render(createElement(List)))
+    return {
+        host,
+        row: (id: string) => host.querySelector<HTMLElement>(`#${id}`)!,
+        show: (...shown: string[]) => flushSync(() => set(shown)),
+        dispose: () => {
+            root.unmount()
+            host.remove()
+        },
+    }
+}
+function sheetOf(css: string): HTMLStyleElement {
+    const sheet = document.createElement('style')
+    sheet.textContent = css
+    document.head.append(sheet)
+    return sheet
+}
+
+/** A row that leaves keeps the CSS transitions of its own, there and back. */
+export async function LA13(): Promise<string> {
+    const sheet = sheetOf(`
+        .la13 > * { height: 40px; transition: background-color 2s linear; background-color: rgb(0, 0, 0); }
+        .la13 > .leaves { background-color: rgb(200, 0, 0); }`)
+    const list = exits(
+        ['a', 'b', 'c'],
+        (_, isPresent) => ({ className: isPresent ? '' : 'leaves' }),
+        'la13'
+    )
+    const red = () =>
+        Number(
+            /\d+/.exec(getComputedStyle(list.row('b')).backgroundColor)?.[0]
+        )
+    await frame()
+    list.show('a', 'c')
+    await frame()
+    if (red() > 60) throw new Error(`it starts at ${red()} of 200`)
+    await sleep(600)
+    const half = red()
+    if (half < 30 || half > 170) throw new Error(`on its way at ${half}`)
+    list.show('a', 'b', 'c')
+    const back = red()
+    await frame()
+    if (Math.abs(back - half) > 25 || red() < half - 60)
+        throw new Error(`back from ${half} at ${back}, then ${red()}`)
+    list.dispose()
+    sheet.remove()
+    return `${half} of 200 as it turned back`
 }
 
 /** What stays does not start its CSS animation again as another is lifted out. */
@@ -744,55 +801,157 @@ export async function LA14(): Promise<string> {
 
 /** An exit turned back is in the flow at once, also under `transition: all`. */
 export async function LA15(): Promise<string> {
-    const host = make('position: absolute; left: 30px; top: 20px; width: 300px;')
-    const own = [
-        'margin: 12px 0 0 9px; width: 120px;',
-        'width: 50%; padding: 7px;',
-        'width: 120px; transition: all 400ms linear 0s !important;',
-    ]
-    const sheet = document.createElement('style')
-    sheet.textContent = `.la15 { height: 40px; transition: all 400ms linear; }
-        ${own.map((css, i) => `.la15-${i} { ${css} }`).join('\n')}`
-    document.head.append(sheet)
-    const Item = ({ at }: { readonly at: number }) => {
-        const { ref, style } = usePresence<HTMLDivElement>(
-            { enter: { opacity: 1 }, exit: { opacity: 0 } },
-            { transition: ani.curve({ duration: 5, ease: 'linear' }) }
-        )
-        return createElement('div', { ref, style, className: `la15 la15-${at}` })
+    const own: Record<string, string> = {
+        margin: 'margin: 12px 0 0 9px; width: 120px;',
+        percent: 'width: 50%; padding: 7px;',
+        offset: 'position: relative; left: 14px; top: 3px; width: 120px;',
+        important:
+            'width: 120px; transition: all 400ms linear 0s !important;',
     }
-    let show: (shown: readonly number[]) => void = () => undefined
-    const List = () => {
-        const [shown, setShown] = useState<readonly number[]>([0, 1, 2])
-        show = setShown
-        return createElement(
-            AnimatePresence,
-            { mode: 'popLayout', initial: false },
-            shown.map((at) => createElement(Item, { key: at, at }))
-        )
-    }
-    const root = createRoot(host)
-    flushSync(() => root.render(createElement(List)))
+    const ids = Object.keys(own)
+    const sheet = sheetOf(`.la15 > * { height: 40px; transition: all 400ms linear; }
+        ${ids.map((id) => `.la15 > #${id} { ${own[id]} }`).join('\n')}`)
+    const list = exits(ids, () => ({}), 'la15')
     const wrong: string[] = []
-    for (const [at, css] of own.entries()) {
-        const row = host.querySelector(`.la15-${at}`)!
-        const was = boxOf(row)
-        flushSync(() => show([0, 1, 2].filter((one) => one !== at)))
-        await frame()
-        await frame()
-        expectBox(row, was, 0.6, `lifted out, ${css}`)
-        flushSync(() => show([0, 1, 2]))
-        await frame()
+    for (const id of ids) {
+        const was = boxOf(list.row(id))
+        for (const shown of [ids.filter((one) => one !== id), ids]) {
+            list.show(...shown)
+            await frame()
+            await frame()
+            try {
+                expectBox(list.row(id), was, 0.6, `${id} of ${shown}`)
+            } catch (error) {
+                wrong.push((error as Error).message)
+            }
+        }
+    }
+    list.dispose()
+    sheet.remove()
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${ids.length} exits turned back`
+}
+
+/**
+ * What a rule that counts children plays on those that stay goes on as another
+ * is lifted out, and the page is told nothing of it.
+ */
+export async function LA16(): Promise<string> {
+    const sheet = sheetOf(`
+        @keyframes la16 { from { translate: 0px; } to { translate: 400px; } }
+        .la16 > * { height: 30px; }
+        .la16.moved > :last-child { transition: translate 4s linear; translate: 400px; }
+        .la16 > :nth-last-child(2) { animation: la16 4s linear infinite; }
+        .la16.held > * { animation-play-state: paused; }
+        .la16 > :nth-last-child(3) { animation: la16 200ms linear both; }
+        .la16 > :nth-last-child(4)::before { content: ''; animation: la16 4s linear; }`)
+    const list = exits(
+        ['leaves', 'before', 'over', 'loop', 'moves'],
+        () => ({}),
+        'la16'
+    )
+    const { host, row } = list
+    // and one in a shadow tree, by its part
+    const inner = document.createElement('span')
+    inner.setAttribute('part', 'dot')
+    inner.style.display = 'block'
+    const card = document.createElement('span')
+    card.className = 'la16-card'
+    card.attachShadow({ mode: 'open' }).append(inner)
+    row('moves').append(card)
+    sheet.textContent +=
+        '.la16 > :last-child .la16-card::part(dot) { animation: la16 4s linear; }'
+    await frame()
+    host.classList.add('moved')
+    await sleep(500)
+    host.classList.add('held')
+    await frame()
+    await frame()
+    const told: string[] = []
+    for (const type of ['run', 'start', 'end', 'cancel'])
+        for (const kind of ['animation', 'transition'])
+            host.addEventListener(kind + type, (event) =>
+                told.push(`${event.type} of ${(event.target as Element).id}`)
+            )
+    const times = () => {
+        const [dot] = inner.getAnimations()
+        return [
+            ...['before', 'over', 'loop', 'moves'].map(
+                (id) => row(id).getAnimations({ subtree: true })[0]
+            ),
+            dot,
+        ].map((one) => Number(one?.currentTime ?? Number.NaN))
+    }
+    const was = times()
+    const at = boxOf(row('moves'))[0]!
+    const began = performance.now()
+    list.show('before', 'over', 'loop', 'moves')
+    const wrong: string[] = []
+    const check = (when: string) => {
+        const late = performance.now() - began + 60
+        for (const [i, now] of times().entries())
+            if (!(now >= was[i]! - 1 && now <= was[i]! + late))
+                wrong.push(`${when}, ${i}: from ${was[i]} to ${now}`)
+        const now = boxOf(row('moves'))[0]!
+        if (now < at - 1 || now > at + late / 10 + 1)
+            wrong.push(`${when}: drawn at ${at}, then ${now}`)
+    }
+    check('at once')
+    await sleep(300)
+    check('later')
+    expectClose(times()[2]!, was[2]!, 1, 'the one a rule holds')
+    host.classList.remove('held')
+    await sleep(200)
+    if (times()[2]! < was[2]! + 50) wrong.push('the one held never runs again')
+    if (told.length > 0) wrong.push(told.join(', '))
+    list.dispose()
+    sheet.remove()
+    if (wrong.length > 0) throw new Error(wrong.join('\n'))
+    return `${was.length} went on`
+}
+
+/** An exit turned back has the page's own margins and offsets again. */
+export async function LA17(): Promise<string> {
+    const own: Record<string, CSSProperties> = {
+        longhand: { marginBottom: 8 },
+        two: { marginTop: 5, marginLeft: 9 },
+        none: { margin: 0 },
+        text: { margin: '0px', marginBottom: '0px' },
+        shorthand: { margin: '3px 0 8px 2px' },
+        logical: { marginInlineStart: 12, marginBlock: 4 },
+        inset: { position: 'relative', inset: '3px auto auto 14px' },
+        offset: { position: 'relative', left: 14, top: 3 },
+        size: { width: 120, boxSizing: 'content-box', padding: 4 },
+    }
+    const ids = Object.keys(own)
+    // a margin by the sheet, which one that is lost would bring out
+    const sheet = sheetOf('.la17 > * { height: 20px; margin: 6px; }')
+    const list = exits(ids, (id) => ({ style: own[id]! }), 'la17')
+    const wrong: string[] = []
+    const was = ids.map((id) => boxOf(list.row(id)))
+    const css = ids.map((id) => list.row(id).style.cssText)
+    for (const id of ids) {
+        list.show(...ids.filter((one) => one !== id))
         await frame()
         try {
-            expectBox(row, was, 0.6, `back, ${css}`)
+            expectBox(list.row(id), was[ids.indexOf(id)]!, 0.6, `${id} leaves`)
         } catch (error) {
             wrong.push((error as Error).message)
         }
+        list.show(...ids)
+        await frame()
+        for (const [i, one] of ids.entries()) {
+            const now = boxOf(list.row(one))
+            if (now.some((x, k) => Math.abs(x - was[i]![k]!) > 0.1))
+                wrong.push(`${one} at ${now}, not ${was[i]}, after ${id}`)
+        }
+        const now = list.row(id).style
+        for (const name of css[ids.indexOf(id)]!.matchAll(/([\w-]+):/g))
+            if (now.getPropertyValue(name[1]!) === '')
+                wrong.push(`${id} without its ${name[1]}: ${now.cssText}`)
     }
-    root.unmount()
+    list.dispose()
     sheet.remove()
-    host.remove()
     if (wrong.length > 0) throw new Error(wrong.join('\n'))
-    return `${own.length} exits turned back`
+    return `${ids.length} styles`
 }

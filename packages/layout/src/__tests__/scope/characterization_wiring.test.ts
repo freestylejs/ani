@@ -611,7 +611,9 @@ function nativeEndpoint(el: HTMLElement) {
         get currentTime() {
             return currentTime()
         },
-        set currentTime(_: number) {},
+        set currentTime(time: number) {
+            currentTime.mockReturnValue(time)
+        },
         playState: 'paused',
         pause: vi.fn(),
         play: vi.fn(),

@@ -28,50 +28,140 @@ export interface PresenceContextValue {
 /** How far apart a frame is measured, in px: far, as rects are rounded. */
 const SPAN = 1000
 
-/** CSS animations an element runs by a rule, as the browser lists them. */
+/** What an element runs by a rule: a CSS animation or a CSS transition. */
 interface RuleAnimation extends Animation {
     readonly animationName?: string
+    readonly transitionProperty?: string
+}
+
+const nameOf = ({ animationName, transitionProperty }: RuleAnimation) =>
+    animationName ?? transitionProperty
+
+/** One of them as it was before a measure, which may end it. */
+function snapshot(one: RuleAnimation) {
+    const { target, pseudoElement } = one.effect as KeyframeEffect
+    const { currentTime, pending, playState, playbackRate } = one
+    return {
+        one,
+        target,
+        pseudoElement,
+        currentTime,
+        pending,
+        playState,
+        playbackRate,
+    }
+}
+
+/** Where `node` is, and the open shadow trees beside it. */
+function treesOf(node: HTMLElement): (Document | ShadowRoot)[] {
+    const trees = [node.getRootNode() as Document | ShadowRoot]
+    const into = ({ shadowRoot }: Element) => {
+        if (!shadowRoot) return
+        trees.push(shadowRoot)
+        shadowRoot.querySelectorAll('*').forEach(into)
+    }
+    if (node.parentElement) into(node.parentElement)
+    node.parentNode?.querySelectorAll('*').forEach(into)
+    return trees
+}
+
+/**
+ * Keeps the next event of each of `types` about `one` from the page, which was
+ * told of it before.
+ */
+function hush(one: RuleAnimation, types: readonly string[]): void {
+    const { target, pseudoElement } = one.effect as KeyframeEffect
+    const view = target?.ownerDocument.defaultView
+    if (!view) return
+    const stop = (event: Event) => {
+        const { animationName, propertyName, pseudoElement: part } =
+            event as AnimationEvent & TransitionEvent
+        if (
+            event.target !== target ||
+            part !== (pseudoElement ?? '') ||
+            (animationName ?? propertyName) !== nameOf(one)
+        )
+            return
+        view.removeEventListener(event.type, stop, true)
+        // the page itself ended one that runs no more
+        const runs = target
+            ?.getAnimations({ subtree: true })
+            .some(
+                (now) =>
+                    nameOf(now) === nameOf(one) &&
+                    (now.effect as KeyframeEffect).pseudoElement ===
+                        pseudoElement
+            )
+        if (runs || !event.type.endsWith('cancel'))
+            event.stopImmediatePropagation()
+    }
+    for (const type of types) view.addEventListener(type, stop, true)
+    // they are sent as the next frame begins
+    view.requestAnimationFrame(() =>
+        view.requestAnimationFrame(() => {
+            for (const type of types) view.removeEventListener(type, stop, true)
+        })
+    )
 }
 
 /**
  * Runs `measure`, which sets an element among others for a moment. A rule that
- * counts children (`:last-child`) and animates has it start its animation anew
- * for that: each goes on from where it was, and one that was over stays over.
+ * counts children (`:last-child`) and animates has it start its animation or
+ * its transition anew for that: each goes on from where it was, and one that
+ * was over stays over.
  */
 function undisturbed<T>(node: HTMLElement, measure: () => T): T {
-    const root = node.getRootNode() as Document | ShadowRoot
+    const trees = treesOf(node)
     const listed = () =>
-        (root.getAnimations?.() ?? []).filter(
-            (one: RuleAnimation) => one.animationName !== undefined
-        ) as RuleAnimation[]
-    const was = listed().map((one) => {
-        const { target, pseudoElement } = one.effect as KeyframeEffect
-        const { animationName, currentTime, playState } = one
-        return {
-            one,
-            target,
-            pseudoElement,
-            animationName,
-            currentTime,
-            playState,
-        }
-    })
+        trees
+            .flatMap((tree): RuleAnimation[] => tree.getAnimations?.() ?? [])
+            .filter((one) => nameOf(one) !== undefined)
+    const was = listed().map(snapshot)
     const result = measure()
     const known = new Set<Animation>(was.map(({ one }) => one))
     for (const one of listed()) {
         if (known.has(one)) continue
-        const { target, pseudoElement } = one.effect as KeyframeEffect
+        const effect = one.effect as KeyframeEffect
         const at = was.findIndex(
             (past) =>
-                past.target === target &&
-                past.pseudoElement === pseudoElement &&
-                past.animationName === one.animationName
+                past.target === effect.target &&
+                past.pseudoElement === effect.pseudoElement &&
+                past.one.animationName === one.animationName &&
+                past.one.transitionProperty === one.transitionProperty
         )
         const [past] = at < 0 ? [] : was.splice(at, 1)
-        if (past) {
-            one.currentTime = past.currentTime
-            if (past.playState === 'paused') one.pause()
-        } else one.cancel()
+        if (!past) {
+            one.cancel()
+            continue
+        }
+        const before = past.one.effect as KeyframeEffect
+        const timing = before.getTiming()
+        // where a transition came from no rule says
+        if (one.transitionProperty) {
+            effect.setKeyframes(before.getKeyframes() as unknown as Keyframe[])
+            effect.updateTiming(timing as OptionalEffectTiming)
+        }
+        one.currentTime = past.currentTime
+        if (one.playbackRate !== past.playbackRate)
+            one.playbackRate = past.playbackRate
+        // one that a rule pauses is, and goes on as soon as the rule says
+        if (past.playState === 'paused' && one.playState !== 'paused')
+            one.pause()
+        // the page was told of none that waits for its first frame, and of an
+        // animation once its delay is over
+        if (past.pending) continue
+        const begun = Number(past.currentTime) > (timing.delay ?? 0)
+        const over = past.playState === 'finished'
+        const told = one.transitionProperty
+            ? ['transitionrun', 'transitioncancel', begun && 'transitionstart']
+            : [
+                  begun && 'animationstart',
+                  begun && (over ? 'animationend' : 'animationcancel'),
+              ]
+        hush(
+            one,
+            told.filter((type) => typeof type === 'string')
+        )
     }
     return result
 }
@@ -205,39 +295,54 @@ function carried(
 }
 
 /**
+ * A length as no page writes it. A framework writes again only what changed: a
+ * margin of the page that is the same here would be lost once this is gone.
+ */
+const spelled = (x: number) => `${x.toFixed(4)}px`
+const NONE = /*@__PURE__*/ spelled(0)
+
+/**
  * The style that lifts an exiting element out of the flow where it is
  * (`popLayout`). One inside another that is lifted with it stays where it is
- * in there.
+ * in there. Margins and insets are given by both their names: whichever of them
+ * the page has is written again as it comes back, after the other is taken away.
  */
 export function popStyle(element: HTMLElement, context: PresenceContextValue) {
     if (carried(element, context)) return {}
+    const { left, top, width, height } = popBox(element, popReaders())
+    const x = spelled(left)
+    const y = spelled(top)
     return {
         position: 'absolute',
-        ...popBox(element, popReaders()),
-        margin: 0,
+        inset: `${y} auto auto ${x}`,
+        top: y,
+        right: 'auto',
+        bottom: 'auto',
+        left: x,
+        width,
+        height,
+        margin: NONE,
+        marginTop: NONE,
+        marginRight: NONE,
+        marginBottom: NONE,
+        marginLeft: NONE,
         boxSizing: 'border-box',
         pointerEvents: 'none',
-        // one on `all` would start all of the above from what it was
-        transition: 'none',
     } as const
 }
 
+const PLACE =
+    /^(?:margin|inset|top|right|bottom|left|width|height|position|box-sizing|pointer-events)/
+
 /**
- * An exit that was lifted out and turned back is in the flow again at once: a
- * CSS `transition` on `all` would take its margins and its size there slowly.
+ * An element that was lifted out of the flow, or set back in it, is there at
+ * once: a CSS `transition` on `all` would take it there slowly. Those of its
+ * color and the like are the page's.
  */
-function landed(element: HTMLElement): void {
-    const { style } = element
-    // by its own name, or as the page wrote it, which may hold a `var()`
-    const name = style.getPropertyValue('transition')
-        ? 'transition'
-        : 'transition-property'
-    const value = style.getPropertyValue(name)
-    const priority = style.getPropertyPriority(name)
-    style.setProperty('transition-property', 'none', 'important')
-    void getComputedStyle(element).marginTop
-    style.removeProperty('transition-property')
-    if (value) style.setProperty(name, value, priority)
+function placed(element: HTMLElement): void {
+    for (const one of element.getAnimations?.() ?? [])
+        if (PLACE.test((one as RuleAnimation).transitionProperty ?? ''))
+            one.cancel()
 }
 
 /** The phase an element came in with: the one of now, or the one before an exit. */
@@ -331,10 +436,10 @@ export class PresenceBinding<E extends HTMLElement> {
         // the page changed
         forget()
         const { element } = this
-        if (this.#lifted && context.present && element) {
-            landed(element)
+        if (element && (context.present ? this.#lifted : context.popLayout)) {
+            placed(element)
             // a framework that writes the style after this is done by then
-            queueMicrotask(() => landed(element))
+            queueMicrotask(() => placed(element))
         }
         this.#lifted = !context.present && context.popLayout
         this.#started = phase
