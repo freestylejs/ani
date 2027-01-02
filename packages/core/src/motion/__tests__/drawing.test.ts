@@ -18,6 +18,49 @@ describe('drawing', () => {
         is([e.style.clipPath, e.style['--p']], ['inset(0 0% 0 0)', '1'])
     })
 
+    it('a color goes its way in any style, and counts as none of its lengths', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value(
+                { c: ani.color('#fff'), y: 0, b: 4 },
+                { clock: b.clock }
+            )
+        m.bind(
+            e,
+            ani.style<{ c: string; y: number; b: number }>({
+                color: ani.css`${'c'}`,
+                borderColor: ani.css`${'c'}`,
+                boxShadow: ani.css`${'c'} 0px ${'y'}px ${'b'}px`,
+            })
+        )
+        m.set({ c: '#00f', y: -3, b: -2 })
+        b.run(0.1)
+        // blue is below 0 on both of its axes
+        is(
+            [e.style.borderColor, e.style.boxShadow],
+            [e.style.color, `${e.style.color} 0px -3px 0px`]
+        )
+        is(/^oklab\(0\.45\d* -0\.03\d* -0\.31/.test(e.style.color!), true)
+    })
+
+    it('a color half transparent is the color still: CSS mixes them so', () => {
+        const b = bench(),
+            e = box(),
+            m = ani.value({ color: ani.color('red') }, { clock: b.clock })
+        m.bind(e)
+        m.to(
+            { color: 'transparent' },
+            ani.curve({ duration: 1, ease: 'linear' })
+        )
+        b.run(0.5)
+        is(
+            e.style.color,
+            ani.value({ color: ani.color('rgb(255 0 0 / 0.5)') }).value.color
+        )
+        b.run(0.6)
+        is(e.style.color, 'oklab(0 0 0 / 0)')
+    })
+
     it('a number past what CSS takes is drawn as the nearest it does', () => {
         const b = bench(),
             plain = box(),

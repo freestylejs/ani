@@ -558,16 +558,21 @@ function oklabToSrgb(
 }
 
 /**
- * OKLab `[L, a, b]` -> sRGB `0..1`, clamped, written at `out[at..at+2]`, with
- * nothing allocated: what a canvas or a shader takes.
+ * OKLab times its alpha (`mixed`) -> sRGB `0..1`, clamped, written at
+ * `out[at..at+2]`, with nothing allocated: what a canvas or a shader takes.
  */
-export function oklabIntoSrgb(
-    l: number,
-    a: number,
-    b: number,
+export function mixedIntoSrgb(
+    pl: number,
+    pa: number,
+    pb: number,
+    alpha: number,
     out: { [index: number]: number },
     at: number
 ): void {
+    const by = unmixed(alpha)
+    const l = pl * by
+    const a = pa * by
+    const b = pb * by
     const long = (l + 0.3963377773761749 * a + 0.2158037573099136 * b) ** 3
     const medium = (l - 0.1055613458156586 * a - 0.0638541728258133 * b) ** 3
     const short = (l - 0.0894841775298119 * a - 1.2914855480194092 * b) ** 3
@@ -669,4 +674,35 @@ export function colorIn(space: ColorSpace): Codec<string> {
  * The default color codec, in the OKLab space: `[L, a, b, alpha]` with `L`
  * and alpha in `0..1`. `decode` renders `oklab(L a b / A)`.
  */
-export const color: Codec<string> = /*@__PURE__*/ colorIn('oklab')
+const color: Codec<string> = /*@__PURE__*/ colorIn('oklab')
+
+/** What a number of a color counts by, for one kept times its alpha. */
+export const unmixed = (alpha: number): number => (alpha > 0 ? 1 / alpha : 0)
+
+/**
+ * The color a motion moves: OKLab, each number times the alpha, as CSS mixes
+ * colors. What is half `transparent` is half as much of the other color, not
+ * of a gray between it and a black nobody sees.
+ */
+export const mixed: Codec<string> = {
+    size: COLOR_SIZE,
+    encode(value) {
+        const [l, a, b, alpha] = color.encode(value) as [
+            number,
+            number,
+            number,
+            number,
+        ]
+        return [l * alpha, a * alpha, b * alpha, alpha]
+    },
+    decode(values) {
+        const alpha = values[3] ?? 0
+        const by = unmixed(alpha)
+        return color.decode([
+            values[0]! * by,
+            values[1]! * by,
+            values[2]! * by,
+            alpha,
+        ])
+    },
+}

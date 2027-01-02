@@ -5,7 +5,7 @@
  * browser's engine can be given it as it is.
  */
 import { camel, formOf, stepsOf } from '~/style/keys'
-import { type Reach, reachOf } from '~/style/reach'
+import { FREE, type Reach, reachOf } from '~/style/reach'
 import { fail, shown } from './fault'
 import type { Declaration, Part } from './look'
 import { after, compile } from './look'
@@ -223,10 +223,9 @@ function declare(
     const parts: Part[] = []
     const slots: Key[] = []
     let text = false
-    // what is said up to a slot, with a number in each before it
-    let said = ''
+    // what is said up to a slot, with a number or a color in each before it
+    let said = strings[0]!
     for (let i = 0; i < keys.length; i++) {
-        said += `${i === 0 ? '' : 1}${strings[i]}`
         const key = shape.byName.get(keys[i]!)
         if (key === undefined)
             fail(
@@ -250,11 +249,15 @@ function declare(
             key.text !== null && key.size === 1
                 ? key.text.decode([0]).replace(/^[\d.]+/, '')
                 : ''
-        const reach = reachOf(
-            camel(name),
-            said,
-            unit + strings.slice(i + 1).join('1')
-        )
+        const reach =
+            key.size > 1
+                ? FREE
+                : reachOf(
+                      camel(name),
+                      said,
+                      unit + strings.slice(i + 1).join('1')
+                  )
+        said += (key.size > 1 ? 'red' : '1') + strings[i + 1]!
         if (key.text !== null) {
             text = true
             for (let lane = 0; lane < key.size; lane++)

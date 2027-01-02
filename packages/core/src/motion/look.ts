@@ -2,7 +2,7 @@
 import { noteOwnedWrite, noteWriter, releaseWriter } from '~/dev'
 import { decimal } from '~/style/decimal'
 import { camel, cssOf, formOf, quantize } from '~/style/keys'
-import { type Reach, reachOf, within } from '~/style/reach'
+import { FREE, type Reach, reachOf, within } from '~/style/reach'
 import type { AniStyle } from './css'
 import type { Codec, Key, Shape, Values } from './shape'
 
@@ -43,11 +43,14 @@ export function compile(keys: readonly Key[]): readonly Declaration[] {
     for (const { name, first, size, text } of keys) {
         if (text !== null) {
             // a length says its unit
-            const reach = reachOf(
-                camel(name),
-                '',
-                size === 1 ? text.decode([0]).replace(/^[\d.]+/, '') : ''
-            )
+            const reach =
+                size === 1
+                    ? reachOf(
+                          camel(name),
+                          '',
+                          text.decode([0]).replace(/^[\d.]+/, '')
+                      )
+                    : FREE
             const parts = Array.from({ length: size }, (_, i) => ({
                 ...reach,
                 lane: first + i,

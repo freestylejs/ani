@@ -43,6 +43,7 @@ let toSrgb:
           l: number,
           a: number,
           b: number,
+          alpha: number,
           out: { [index: number]: number },
           at: number
       ) => void)
@@ -96,7 +97,7 @@ export function colorsOf(shape: Shape): readonly number[] {
     return colors
 }
 
-/** Writes OKLab colors already copied at `at` as sRGB, in place. */
+/** Writes colors already copied at `at` as sRGB, in place. */
 export function colorsToSrgb(
     colors: readonly number[],
     block: readonly number[],
@@ -110,6 +111,7 @@ export function colorsToSrgb(
             block[first]!,
             block[first + 1]!,
             block[first + 2]!,
+            block[first + 3]!,
             out,
             at + first
         )

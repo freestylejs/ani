@@ -19,7 +19,7 @@ export interface Reach {
 
 /** Styles of no number below 0. */
 const UPWARD =
-    /^(?:aspect|border|outline(?!O)|columnR|columns|flex|font(?:$|Size|Stretch)|perspective$|zoom|r[xy]?$|stroke(?:D.*y$|M))|padding|(?:width|height|size|radius|gap|basis)$/i
+    /^(?:aspect|border|outline(?!O)|columnR|columns|flex|font(?:$|Size|Stretch)|gridA.*s$|gridT|perspective$|shapeM|zoom|r[xy]?$|stroke(?:D.*y$|M))|padding|clipMargin|textStroke$|(?:width|height|size|radius|gap|basis|duration)$/i
 /**
  * Those the browser mixes in a way of its own, or not at all. Safari lets a line
  * height go below 0 between two keyframes, and draws the line as if none was set.
@@ -29,7 +29,7 @@ const UNEVEN =
 
 /** Functions of no number below 0, up to what is said in them. */
 const RISING =
-    /^(?:blur|brightness|contrast|saturate|perspective) $|^(?:circle|ellipse) (?!.*\bat\b)|^(?:inset|rect|xywh) .*\bround\b|^xywh \S+ \S+ |^radial-gradient (?:circle |ellipse )?(?:[-+.\d]\S* )?$/
+    /^(?:blur|brightness|contrast|saturate|perspective|minmax|fit-content) |^repeat [^,]*,|^(?:circle|ellipse) (?!.*\bat\b)|^(?:inset|rect|xywh) .*\bround\b|^xywh \S+ \S+ |^(?:repeating-)?radial-gradient (?:circle |ellipse )?(?:[-+.\d]\S* )?$/
 /** Functions of a part of a whole. */
 const PARTIAL = /^(?:grayscale|sepia|invert|opacity)$/
 /** Functions whose numbers the browser mixes otherwise. */
@@ -42,7 +42,8 @@ const INFINITE = Number.POSITIVE_INFINITY
 
 /**
  * The reach of a number in `style`, by its camelCase name, which says `before`
- * it and `after` it, with a number in place of each other slot.
+ * it and `after` it, with a number in place of each other slot, and a color in
+ * place of one that takes a color.
  */
 export function reachOf(style: string, before = '', after = ''): Reach {
     // what is closed by then says nothing of it
@@ -74,7 +75,13 @@ export function reachOf(style: string, before = '', after = ''): Reach {
             else if (style === 'fontWeight') {
                 least = 1
                 most = 1000
-            } else if (UPWARD.test(style)) least = 0
+            } else if (
+                UPWARD.test(style) ||
+                // the size a picture is drawn in
+                (/^(?:background|mask)$/.test(style) &&
+                    /\/\s*(?:[^\s,]+\s+)?$/.test(own))
+            )
+                least = 0
         } else if (PARTIAL.test(fn)) {
             least = 0
             most = whole
@@ -82,6 +89,9 @@ export function reachOf(style: string, before = '', after = ''): Reach {
     }
     return { least, most, even }
 }
+
+/** That of each number of a color, in any style: what is past a channel is another color. */
+export const FREE: Reach = { least: -INFINITE, most: INFINITE, even: true }
 
 /** `x`, or the nearest the browser takes. */
 export const within = ({ least, most }: Reach, x: number): number =>
