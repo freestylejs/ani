@@ -1,3 +1,4 @@
+import { isStill } from '../../drawn_velocity'
 import {
     type Box,
     carry,
@@ -279,7 +280,8 @@ export class FrameList {
             rates.set(p, velocities[i]!)
             if (
                 runs(d) &&
-                (d!.timeline !== null || d!.elapsed >= d!.track!.delay)
+                (d!.timeline !== null || d!.elapsed >= d!.track!.delay) &&
+                !isStill(velocities[i]!)
             )
                 moving.add(p)
         })

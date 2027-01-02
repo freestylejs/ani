@@ -83,6 +83,9 @@ export class DriveRelease {
             this.#ports.stats.rects += 1
             presented = rect
             const last = hold.lastDrawn
+            // a key restore since the last frame is not camera motion (§4.7)
+            const rebase = hold.keyRebase
+            hold.keyRebase = false
             // the element's own re-layout (its integer offset, its size) is
             // not camera motion, so the offsets are read when the rect moved
             let dx = 0
@@ -143,8 +146,8 @@ export class DriveRelease {
                     was,
                     g
                 )
-                hold.shiftX = shift.x
-                hold.shiftY = shift.y
+                hold.shiftX = rebase ? 0 : shift.x
+                hold.shiftY = rebase ? 0 : shift.y
             }
         }
         hold.state = reason

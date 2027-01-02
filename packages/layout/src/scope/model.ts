@@ -311,7 +311,7 @@ interface EngineState {
     readonly rates: Map<Participant, BoxVelocity>
     /** Per frame node, the time derivative of the pose it last wrote. */
     readonly poseRates: Map<Participant, Pose>
-    /** Nodes whose own track is moving (running, past its delay). */
+    /** Nodes whose own track moves them (running, past its delay, not still). */
     readonly moving: Set<Participant>
 }
 

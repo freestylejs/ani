@@ -21,6 +21,23 @@ export function originVelocity(
     return { x: v.x + fx * v.w, y: v.y + fy * v.h }
 }
 
+/** Below this rate, px/s, a channel is at rest. */
+const STILL_RATE = 1e-6
+
+/**
+ * Whether a drawn box stands still. A node that stands still at a flush is at
+ * rest (§4.5), also while its track has time left or while only its
+ * descendants move: its next track starts from rest.
+ */
+export function isStill({ x, y, w, h }: BoxVelocity): boolean {
+    return (
+        Math.abs(x) <= STILL_RATE &&
+        Math.abs(y) <= STILL_RATE &&
+        Math.abs(w) <= STILL_RATE &&
+        Math.abs(h) <= STILL_RATE
+    )
+}
+
 /** What decides whether a planned node starts with its drawn velocity. */
 export interface DrawnMotionState {
     /** The scope realizes on WAAPI, which has no velocity term (§10). */

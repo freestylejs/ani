@@ -1,4 +1,4 @@
-import { carriesDrawnVelocity } from '../../../drawn_velocity'
+import { carriesDrawnVelocity, isStill } from '../../../drawn_velocity'
 import { DEV } from '../../../env'
 import { supportsLinearEasing } from '../../../feature'
 import type { IdHistory, PlanNode } from '../../../plan'
@@ -212,7 +212,7 @@ export class PlanInput {
             node.fx = g?.fx ?? 0.5
             node.fy = g?.fy ?? 0.5
             node.before = before
-            node.velocity = carriesDrawnVelocity({
+            const drawn = carriesDrawnVelocity({
                 waapi: waapi,
                 ownTrack: moving,
                 delayed: holding,
@@ -221,6 +221,8 @@ export class PlanInput {
             })
                 ? (velocity.get(p) ?? null)
                 : null
+            // §4.5: one that stands still starts from rest
+            node.velocity = drawn && !isStill(drawn) ? drawn : null
             node.moving = moving
             node.track = moving ? d!.track : null
             node.trackTarget = moving ? d!.target : null
