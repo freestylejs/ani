@@ -1,0 +1,20 @@
+name: Sequence seeds
+on:
+  push:
+    branches: ['rehearsal/seeds-before']
+permissions:
+  contents: read
+jobs:
+  seeds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+        with: { run_install: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: git checkout 073d3964 -- packages/layout/src/scope/flush/read/plan_input.ts
+      - run: pnpm exec vitest run packages/layout/src/__tests__/sequence/seq_k3.test.ts
+        env: { ANI_SEQUENCE_SEEDS: 40000 }
